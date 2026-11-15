@@ -1,4 +1,4 @@
-FROM node:22.23.4-bookworm AS backend
+FROM node:22.23.5-bookworm AS backend
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -6,14 +6,14 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22.23.4-bookworm AS frontend
+FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
 COPY ui/package*.json ./
 RUN npm ci
 COPY ui ./
 RUN npm run build
 
-FROM node:22.23.4-bookworm-slim
+FROM node:22.23.5-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=9305 CONFIG_DIR=/config APP_DIR=/app \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
