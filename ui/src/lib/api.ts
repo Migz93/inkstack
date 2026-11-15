@@ -1,0 +1,233 @@
+const API_BASE = '';
+
+async function fetchApi<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Request failed' }));
+    throw new Error(error.error || 'Request failed');
+  }
+
+  return response.json();
+}
+
+export const api = {
+  // Auth
+  getSetupStatus: () => fetchApi<{ needsSetup: boolean }>('/auth/setup-status'),
+  setup: (data: { username: string; password: string }) =>
+    fetchApi<{ success: boolean }>('/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  login: (data: { username: string; password: string }) =>
+    fetchApi<{ success: boolean; user: { id: number; username: string } }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  logout: () => fetchApi<{ success: boolean }>('/auth/logout', { method: 'POST' }),
+  getMe: () => fetchApi<{ user: { id: number; username: string } }>('/auth/me'),
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    fetchApi<{ success: boolean }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  // Devices
+  getDevices: () => fetchApi<Device[]>('/api/devices'),
+  getDevice: (id: string) => fetchApi<Device>(`/api/devices/${id}`),
+  createDevice: (data: Partial<Device>) =>
+    fetchApi<Device>('/api/devices', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateDevice: (id: string, data: Partial<Device>) =>
+    fetchApi<Device>(`/api/devices/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteDevice: (id: string) =>
+    fetchApi<{ success: boolean }>(`/api/devices/${id}`, { method: 'DELETE' }),
+
+  // Screens
+  getScreens: (deviceId: string) => fetchApi<Screen[]>(`/api/devices/${deviceId}/screens`),
+  getScreen: (id: string) => fetchApi<Screen>(`/api/screens/${id}`),
+  createScreen: (deviceId: string, data: Partial<Screen>) =>
+    fetchApi<Screen>(`/api/devices/${deviceId}/screens`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateScreen: (id: string, data: Partial<Screen>) =>
+    fetchApi<Screen>(`/api/screens/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteScreen: (id: string) =>
+    fetchApi<{ success: boolean }>(`/api/screens/${id}`, { method: 'DELETE' }),
+  setScreenSources: (id: string, links: { slotId: string; sourceId: string }[]) =>
+    fetchApi<{ success: boolean }>(`/api/screens/${id}/sources`, {
+      method: 'PUT',
+      body: JSON.stringify({ links }),
+    }),
+  regenerateToken: (id: string) =>
+    fetchApi<{ publicToken: string }>(`/api/screens/${id}/regenerate-token`, { method: 'POST' }),
+
+  // Sources
+  getSources: () => fetchApi<Source[]>('/api/sources'),
+  getSource: (id: string) => fetchApi<Source>(`/api/sources/${id}`),
+  createSource: (data: Partial<Source>) =>
+    fetchApi<Source>('/api/sources', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateSource: (id: string, data: Partial<Source>) =>
+    fetchApi<Source>(`/api/sources/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteSource: (id: string) =>
+    fetchApi<{ success: boolean }>(`/api/sources/${id}`, { method: 'DELETE' }),
+
+  // Generation
+  generateDevice: (id: string) =>
+    fetchApi<{ success: boolean }>(`/api/generate/device/${id}`, { method: 'POST' }),
+  generateAll: () => fetchApi<{ success: boolean }>('/api/generate/all', { method: 'POST' }),
+  generateScreen: (id: string) =>
+    fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
+
+  // History
+  getDeviceHistory: (id: string) => fetchApi<HistoryRun[]>(`/api/devices/${id}/history`),
+  getDeviceRuns: (id: string) => fetchApi<Run[]>(`/api/devices/${id}/runs`),
+
+  // Settings
+  getSettings: () => fetchApi<Settings>('/api/settings'),
+  updateSettings: (data: Partial<Settings>) =>
+    fetchApi<Settings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  // Plugins
+  getProviderPlugins: () => fetchApi<ProviderPlugin[]>('/api/plugins/providers'),
+  getTemplatePlugins: () => fetchApi<TemplatePlugin[]>('/api/plugins/templates'),
+  setPluginEnabled: (type: 'provider' | 'template', id: string, enabled: boolean) =>
+    fetchApi<{ success: boolean }>(`/api/plugins/${type}/${id}/enabled`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+
+  // Fonts
+  getFonts: () => fetchApi<string[]>('/api/fonts'),
+
+  // Diagnostics
+  getDiagnostics: () => fetchApi<Diagnostics>('/api/diagnostics'),
+};
+
+// Types
+export interface Device {
+  id: string;
+  name: string;
+  enabled: boolean;
+  scheduleMode: 'global' | 'override';
+  scheduleCron: string | null;
+  defaultFontFamily: string;
+  createdAt: string;
+  updatedAt: string;
+  screenCount?: number;
+  screens?: { id: string; name: string; width: number; height: number }[];
+  latestRun?: Run;
+}
+
+export interface Screen {
+  id: string;
+  deviceId: string;
+  name: string;
+  width: number;
+  height: number;
+  templateId: string;
+  templateSettings: Record<string, unknown>;
+  fontFamilyOverride: string | null;
+  baseBodyFontPx: number;
+  publicToken: string;
+  einkProcessingEnabled: boolean;
+  flipOutput: boolean;
+  flipPreview: boolean;
+  createdAt: string;
+  updatedAt: string;
+  sourceLinks?: { slotId: string; sourceId: string; position: number }[];
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  providerId: string;
+  category: string;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Run {
+  id: string;
+  deviceId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'running' | 'success' | 'failed';
+  errorMessage: string | null;
+}
+
+export interface HistoryRun {
+  deviceId: string;
+  timestamp: string;
+  screens: string[];
+}
+
+export interface Settings {
+  globalCron: string;
+  generateOnStartup: boolean;
+  historyRetentionDays: number;
+  historyMaxRunsPerDevice: number;
+  locale: string;
+  timezone: string;
+  allowCustomProviders: boolean;
+  allowCustomTemplates: boolean;
+}
+
+export interface ProviderPlugin {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  category: string;
+  isBuiltIn: boolean;
+  enabled: boolean;
+  fields: { id: string; label: string; type: string; required?: boolean; options?: string[] }[];
+}
+
+export interface TemplatePlugin {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  isBuiltIn: boolean;
+  enabled: boolean;
+  slots: { slotId: string; category: string; min: number; max: number; label?: string }[];
+  settings: { id: string; label: string; type: string; options?: string[]; group?: string }[];
+}
+
+export interface Diagnostics {
+  sources: { total: number; enabled: number; builtIn: number; custom: number };
+  templates: { total: number; enabled: number; builtIn: number; custom: number };
+  playwright: { available: boolean };
+  environment: { nodeVersion: string; platform: string };
+}

@@ -1,0 +1,16 @@
+{
+  "id": "ical_url",
+  "name": "iCal Calendar (URL)",
+  "description": "Calendar events from an iCal/ICS URL",
+  "version": "1.0.0",
+  "category": "calendar",
+  "fields": [
+    {
+      "id": "url",
+      "label": "Calendar URL",
+      "type": "string",
+      "required": true,
+      "description": "URL to the .ics calendar file"
+    }
+  ]
+}

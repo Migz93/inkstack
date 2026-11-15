@@ -1,0 +1,39 @@
+{
+  "id": "openweathermap",
+  "name": "OpenWeatherMap",
+  "description": "Weather data from OpenWeatherMap API (requires API key)",
+  "version": "1.0.0",
+  "category": "weather",
+  "fields": [
+    {
+      "id": "apiKey",
+      "label": "API Key",
+      "type": "secret",
+      "required": true,
+      "description": "Your OpenWeatherMap API key"
+    },
+    {
+      "id": "lat",
+      "label": "Latitude",
+      "type": "number",
+      "required": true,
+      "description": "Location latitude"
+    },
+    {
+      "id": "lon",
+      "label": "Longitude",
+      "type": "number",
+      "required": true,
+      "description": "Location longitude"
+    },
+    {
+      "id": "units",
+      "label": "Units",
+      "type": "enum",
+      "required": true,
+      "default": "metric",
+      "options": ["metric", "imperial"],
+      "description": "Temperature and wind speed units"
+    }
+  ]
+}

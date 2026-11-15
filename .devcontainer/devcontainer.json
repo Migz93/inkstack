@@ -1,0 +1,44 @@
+{
+  "name": "Inkstack development",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "runArgs": [
+    "--name",
+    "zdev-inkstack",
+    "-p",
+    "127.0.0.1:9340:5600",
+    "-p",
+    "127.0.0.1:9341:5173"
+  ],
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/inkstack,type=bind,consistency=cached",
+  "workspaceFolder": "/workspaces/inkstack",
+  "mounts": [
+    "type=volume,target=/workspaces/inkstack/node_modules,volume-nocopy",
+    "type=volume,target=/workspaces/inkstack/ui/node_modules,volume-nocopy"
+  ],
+  "remoteUser": "node",
+  "containerUser": "node",
+  "updateRemoteUserUID": true,
+  "userEnvProbe": "none",
+  "init": true,
+  "shutdownAction": "stopContainer",
+  "containerEnv": {
+    "HOME": "/home/node",
+    "NPM_CONFIG_CACHE": "/home/node/.npm",
+    "CONFIG_DIR": "/tmp/inkstack-config",
+    "APP_DIR": "/tmp/inkstack-app",
+    "PORT": "5600"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "anthropic.claude-code",
+        "openai.chatgpt"
+      ]
+    }
+  }
+}

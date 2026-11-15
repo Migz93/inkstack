@@ -1,0 +1,66 @@
+import { getDeviceById } from '../db/repos/devicesRepo.js';
+import { getScreensByDeviceId } from '../db/repos/screensRepo.js';
+import { createRun, completeRun, addRunAsset } from '../db/repos/runsRepo.js';
+import { getHistoryImagePath } from '../storage/paths.js';
+import { generateScreen } from './generateScreen.js';
+import { saveToHistory, cleanupHistory } from '../storage/history.js';
+
+interface RunResult {
+  success: boolean;
+  error?: string;
+}
+
+const pendingByDevice = new Map<string, Promise<RunResult>>();
+
+export function generateDevice(deviceId: string, screenId?: string): Promise<RunResult> {
+  const previous = pendingByDevice.get(deviceId) ?? Promise.resolve();
+  const pending = previous.catch(() => undefined).then(() => runGeneration(deviceId, screenId)).finally(() => {
+    if (pendingByDevice.get(deviceId) === pending) pendingByDevice.delete(deviceId);
+  });
+  pendingByDevice.set(deviceId, pending);
+  return pending;
+}
+
+async function runGeneration(deviceId: string, screenId?: string): Promise<RunResult> {
+  const device = getDeviceById(deviceId);
+  if (!device) return { success: false, error: 'Device not found' };
+
+  const allScreens = getScreensByDeviceId(deviceId);
+  const screens = screenId ? allScreens.filter(screen => screen.id === screenId) : allScreens;
+  if (!screens.length) return { success: false, error: screenId ? 'Screen not found' : 'Device has no screens' };
+
+  const run = createRun(deviceId);
+  const timestamp = run.startedAt.replace(/[:.]/g, '-');
+  const errors: string[] = [];
+  const images = new Map<string, Buffer>();
+
+  try {
+    for (const screen of screens) {
+      try {
+        const result = await generateScreen(device, screen);
+        if (result.success && result.imageBuffer) {
+          images.set(screen.id, result.imageBuffer);
+        } else {
+          errors.push(screen.name + ': ' + (result.error ?? 'Render failed'));
+        }
+      } catch (error) {
+        errors.push(screen.name + ': ' + (error instanceof Error ? error.message : 'Render failed'));
+      }
+    }
+
+    if (images.size) {
+      await saveToHistory(deviceId, timestamp, images);
+      for (const screenId of images.keys()) {
+        addRunAsset(run.id, screenId, getHistoryImagePath(deviceId, timestamp, screenId));
+      }
+    }
+  } catch (error) {
+    console.error('Could not archive render', error);
+    errors.push('Could not archive render');
+  } finally {
+    await cleanupHistory().catch(error => console.error('Could not clean generation history', error));
+    completeRun(run.id, errors.length ? 'failed' : 'success', errors.join('; ') || undefined);
+  }
+
+  return errors.length ? { success: false, error: errors.join('; ') } : { success: true };
+}

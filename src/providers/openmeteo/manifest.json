@@ -1,0 +1,32 @@
+{
+  "id": "openmeteo",
+  "name": "Open-Meteo Weather",
+  "description": "Free weather data from Open-Meteo API (no API key required)",
+  "version": "1.0.0",
+  "category": "weather",
+  "fields": [
+    {
+      "id": "lat",
+      "label": "Latitude",
+      "type": "number",
+      "required": true,
+      "description": "Location latitude (e.g., 51.5074 for London)"
+    },
+    {
+      "id": "lon",
+      "label": "Longitude",
+      "type": "number",
+      "required": true,
+      "description": "Location longitude (e.g., -0.1278 for London)"
+    },
+    {
+      "id": "units",
+      "label": "Units",
+      "type": "enum",
+      "required": true,
+      "default": "metric",
+      "options": ["metric", "imperial"],
+      "description": "Temperature and wind speed units"
+    }
+  ]
+}

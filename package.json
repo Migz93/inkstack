@@ -1,0 +1,53 @@
+{
+  "name": "inkstack",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Self-hosted e-ink display management system",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "build:ui": "cd ui && npm run build",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "dev:ui": "cd ui && npm run dev",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "typecheck:ui": "tsc --noEmit -p ui/tsconfig.json",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "e-ink",
+    "display",
+    "dashboard",
+    "self-hosted"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "argon2": "^0.45.2",
+    "better-sqlite3": "^11.3.0",
+    "better-sqlite3-session-store": "^0.1.0",
+    "express": "^4.22.3",
+    "express-session": "^1.19.0",
+    "helmet": "^7.1.0",
+    "ical.js": "^2.0.1",
+    "node-cron": "^4.6.0",
+    "playwright": "^1.47.0",
+    "pngjs": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/express": "^4.17.21",
+    "@types/express-session": "^1.19.0",
+    "@types/node": "^22.20.1",
+    "@types/pngjs": "^6.0.5",
+    "eslint": "10.15.0",
+    "tsx": "^4.23.1",
+    "typescript": "^5.5.4",
+    "typescript-eslint": "8.72.2"
+  },
+  "engines": {
+    "node": ">=22.13.0 <23"
+  }
+}

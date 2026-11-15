@@ -1,0 +1,11 @@
+services:
+  inkstack:
+    build: .
+    ports:
+      - "9305:9305"
+    volumes:
+      - inkstack-data:/config
+    restart: unless-stopped
+
+volumes:
+  inkstack-data:

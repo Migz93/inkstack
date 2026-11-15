@@ -1,0 +1,16 @@
+{
+  "id": "url_image",
+  "name": "URL Image Source",
+  "description": "Image from a URL (downloaded and cached locally)",
+  "version": "1.0.0",
+  "category": "image",
+  "fields": [
+    {
+      "id": "url",
+      "label": "Image URL",
+      "type": "string",
+      "required": true,
+      "description": "URL to the image file"
+    }
+  ]
+}

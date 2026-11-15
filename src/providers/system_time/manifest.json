@@ -1,0 +1,17 @@
+{
+  "id": "system_time",
+  "name": "System Time",
+  "description": "Current date and time in a specified timezone",
+  "version": "1.0.0",
+  "category": "date_time",
+  "fields": [
+    {
+      "id": "timezone",
+      "label": "Timezone",
+      "type": "string",
+      "required": true,
+      "default": "UTC",
+      "description": "IANA timezone (e.g., Europe/London, America/New_York)"
+    }
+  ]
+}

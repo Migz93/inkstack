@@ -1,0 +1,12 @@
+.git
+.github
+.devcontainer
+**/node_modules
+**/dist
+**/__pycache__
+.env
+.env.*
+LOCAL.md
+**/*.db*
+test-results
+playwright-report

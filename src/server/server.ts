@@ -1,0 +1,93 @@
+import { createRequire } from 'node:module';
+import express from 'express';
+import helmet from 'helmet';
+import path from 'path';
+import { initializeSessionMiddleware } from '../auth/sessions.js';
+import { publicRouter } from './routes/public.js';
+import { authRouter } from './routes/auth.js';
+import { apiRouter } from './routes/api.js';
+import { needsSetup } from '../auth/setupWizard.js';
+import { UI_DIST_DIR } from '../storage/paths.js';
+import { existsSync } from 'fs';
+
+const { version } = createRequire(import.meta.url)('../../package.json') as { version: string };
+
+export function createServer(): express.Application {
+  const app = express();
+
+  // Security middleware
+  app.use(helmet({
+    contentSecurityPolicy: false, // Disable for SPA
+    crossOriginEmbedderPolicy: false,
+  }));
+  // The UI and API share an origin. JSON-only writes also reject cross-site forms.
+  app.use((req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+      res.status(415).json({ error: 'Use Content-Type: application/json' });
+      return;
+    }
+    next();
+  });
+  app.use(express.json());
+
+  // Sessions (initialized after database is ready)
+  app.use(initializeSessionMiddleware());
+
+  // Public routes (no auth required)
+  app.use('/images', publicRouter);
+
+
+  app.use('/health', (req, res) => {
+    res.json({
+      status: 'ok',
+      version,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Auth routes
+  app.use('/auth', authRouter);
+
+  // API routes (auth required)
+  app.use('/api', apiRouter);
+
+  // Serve static UI files
+  if (existsSync(UI_DIST_DIR)) {
+    app.use(express.static(UI_DIST_DIR));
+
+    // SPA fallback - serve index.html for all non-API routes
+    app.get('*', (req, res, next) => {
+      // Skip API, screen, and auth routes
+      if (req.path.startsWith('/api') || req.path.startsWith('/images') || req.path.startsWith('/auth') || req.path.startsWith('/health')) {
+        return next();
+      }
+
+      // Check if setup is needed
+      if (needsSetup() && !req.path.startsWith('/setup')) {
+        return res.redirect('/setup');
+      }
+
+      res.sendFile(path.join(UI_DIST_DIR, 'index.html'));
+    });
+  } else {
+    // No UI built - serve basic status page
+    app.get('/', (req, res) => {
+      if (needsSetup()) {
+        res.redirect('/auth/setup-status');
+      } else {
+        res.json({
+          message: 'InkStack API is running',
+          ui: 'UI not built. Run npm run build:ui to build the frontend.',
+        });
+      }
+    });
+  }
+
+  // Error handler
+  app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Server error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  return app;
+}

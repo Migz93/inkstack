@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [rebuild]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix ui ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run typecheck:ui
+      - run: npm run build
+      - run: npm run build:ui
+      - run: npm test
+      - run: python3 -m unittest discover -s .devcontainer -p test_manage.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: docker build -t inkstack:ci .
+      - name: Smoke test with disposable data
+        run: |
+          docker run -d --name inkstack-ci --publish 127.0.0.1:9305:9305 \
+            --tmpfs /config:rw,uid=1000,gid=1000,mode=0700 inkstack:ci
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:9305/health && curl -fsS http://127.0.0.1:9305/setup >/dev/null; then
+              docker exec inkstack-ci sh -c 'test "$(id -u)" = 1000'
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs inkstack-ci
+          exit 1
+      - name: Remove smoke test container
+        if: always()
+        run: docker rm -f inkstack-ci || true

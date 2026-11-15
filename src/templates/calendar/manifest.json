@@ -1,0 +1,62 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "description": "Calendar view with multiple display modes",
+  "version": "1.0.0",
+  "slots": [
+    {
+      "slotId": "calendars",
+      "category": "calendar",
+      "min": 1,
+      "max": 10,
+      "label": "Calendars",
+      "description": "Calendar sources to display"
+    }
+  ],
+  "settings": [
+    {
+      "id": "viewMode",
+      "label": "View Mode",
+      "type": "enum",
+      "options": ["day_5", "day_7", "day_14", "day_35", "month"],
+      "default": "day_7",
+      "group": "View"
+    },
+    {
+      "id": "showWeekdayHeader",
+      "label": "Show Weekday Header",
+      "type": "boolean",
+      "default": true,
+      "group": "Display"
+    },
+    {
+      "id": "showAllDay",
+      "label": "Show All-Day Events",
+      "type": "boolean",
+      "default": true,
+      "group": "Events"
+    },
+    {
+      "id": "showTimes",
+      "label": "Show Event Times",
+      "type": "boolean",
+      "default": true,
+      "group": "Events"
+    },
+    {
+      "id": "timeFormat",
+      "label": "Time Format",
+      "type": "enum",
+      "options": ["h12", "h24"],
+      "default": "h24",
+      "group": "Events"
+    },
+    {
+      "id": "maxEventsPerDay",
+      "label": "Max Events Per Day",
+      "type": "number",
+      "default": 6,
+      "group": "Events"
+    }
+  ]
+}

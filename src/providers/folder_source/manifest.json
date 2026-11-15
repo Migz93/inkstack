@@ -1,0 +1,25 @@
+{
+  "id": "folder_source",
+  "name": "Folder Image Source",
+  "description": "Images from a local folder with rotation options",
+  "version": "1.0.0",
+  "category": "image",
+  "fields": [
+    {
+      "id": "path",
+      "label": "Folder Path",
+      "type": "string",
+      "required": true,
+      "description": "Path to the folder containing images (e.g., /config/images)"
+    },
+    {
+      "id": "rotationMode",
+      "label": "Rotation Mode",
+      "type": "enum",
+      "required": true,
+      "default": "random",
+      "options": ["random", "alpha", "alpha_reverse"],
+      "description": "How to select the next image"
+    }
+  ]
+}

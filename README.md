@@ -1,0 +1,32 @@
+# Inkstack
+
+Inkstack is a self-hosted app for creating images for e-ink displays. Set up
+devices and screens, assign reusable sources, and publish a PNG on demand or
+on a schedule.
+
+- Hub screens combine an image, weather, and a clock.
+- Calendar screens combine iCal feeds in rolling or monthly views.
+- Built-in sources include Open-Meteo, OpenWeatherMap, iCal, URL images,
+  local photo folders, and system time.
+- Screen settings include typography, orientation, and an optional six-colour
+  e-ink palette. Each screen has a replaceable image link.
+- Device settings include schedule overrides, default fonts, and generation history.
+
+## Run with Docker
+
+```sh
+docker compose up --build -d
+```
+
+Open Inkstack on port 9305 and create the admin account. Compose gives this
+instance its own data volume. See [deployment](docs/deployment.md) for storage,
+image links, and local network access.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development container and
+[TESTING.md](TESTING.md) for the checks. The [architecture notes](docs/architecture.md)
+describe the render pipeline and planned ESP32 integration.
+
+The application is licensed under MIT. See [LICENSE](LICENSE) and
+[third-party notices](THIRD_PARTY_NOTICES.md).
