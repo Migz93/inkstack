@@ -186,13 +186,15 @@
     <!-- Content injected by template renderer -->
   </div>
   <script>
+    function escapeHtml(value) {
+      const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      return String(value).replace(/[&<>"']/g, character => entities[character]);
+    }
+
     function render(model) {
       const container = document.getElementById('container');
       const settings = model.templateSettings || {};
       const slots = model.sourceDataBySlot || {};
-
-      // Set CSS variables
-      document.documentElement.style.setProperty('--font-family', model.fontFamily || 'sans-serif');
 
       // Get all calendar events from all calendar sources
       const calendarsData = slots.calendars || [];
@@ -203,7 +205,7 @@
       const showAllDay = settings.showAllDay !== false;
       const showTimes = settings.showTimes !== false;
       const timeFormat = settings.timeFormat || 'h24';
-      const maxEventsPerDay = settings.maxEventsPerDay || 5;
+      const maxEventsPerDay = settings.maxEventsPerDay ?? 6;
 
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -247,15 +249,16 @@
       const endDate = new Date(lastDay);
       endDate.setDate(endDate.getDate() + (6 - endDate.getDay()));
 
-      const weeks = Math.ceil((endDate - startDate) / (7 * 24 * 60 * 60 * 1000));
+      const weeks = (Math.round((endDate - startDate) / 86_400_000) + 1) / 7;
 
       let html = '';
 
       if (options.showWeekdayHeader) {
         html += '<div class="weekday-header" style="grid-template-columns: repeat(7, 1fr);">';
-        const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        for (const name of dayNames) {
-          html += `<div class="day-name">${name}</div>`;
+        for (let index = 0; index < 7; index++) {
+          const date = new Date(startDate);
+          date.setDate(date.getDate() + index);
+          html += `<div class="day-name">${date.toLocaleDateString(undefined, { weekday: 'short' })}</div>`;
         }
         html += '</div>';
       }
@@ -281,7 +284,7 @@
         const overflow = dayEvents.length - displayEvents.length;
 
         for (const event of displayEvents) {
-          html += renderEvent(event, options, true);
+          html += renderEvent(event, options);
         }
 
         if (overflow > 0) {
@@ -298,38 +301,19 @@
     }
 
     function renderDayGridView(today, days, events, options) {
-      // Determine grid layout based on number of days
-      let cols, rows;
-      if (days === 5) {
-        cols = 5;
-        rows = 1;
-      } else if (days === 7) {
-        cols = 7;
-        rows = 1;
-      } else if (days === 14) {
-        cols = 7;
-        rows = 2;
-      } else if (days === 35) {
-        cols = 5;
-        rows = 7;
-      } else {
-        // Fallback for any other day count
-        cols = Math.min(days, 7);
-        rows = Math.ceil(days / cols);
-      }
+      const cols = Math.min(days, 7);
+      const rows = Math.ceil(days / cols);
 
       let html = '<div class="day-grid-container">';
 
       // Header row with weekday names
       if (options.showWeekdayHeader) {
         html += `<div class="day-grid-header" style="grid-template-columns: repeat(${cols}, 1fr);">`;
-        const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
         // For the header, show the weekday names for each column
         const currentDate = new Date(today);
         for (let i = 0; i < cols; i++) {
-          const dayIndex = currentDate.getDay();
-          html += `<div class="day-name">${dayNames[dayIndex]}</div>`;
+          html += `<div class="day-name">${currentDate.toLocaleDateString(undefined, { weekday: 'short' })}</div>`;
           currentDate.setDate(currentDate.getDate() + 1);
         }
         html += '</div>';
@@ -344,9 +328,9 @@
         const isToday = i === 0;
         const dayEvents = getEventsForDay(currentDate, events, options);
 
-        const dayName = currentDate.toLocaleDateString('en-US', { weekday: 'short' });
+        const dayName = currentDate.toLocaleDateString(undefined, { weekday: 'short' });
         const dateNum = currentDate.getDate();
-        const monthName = currentDate.toLocaleDateString('en-US', { month: 'short' });
+        const monthName = currentDate.toLocaleDateString(undefined, { month: 'short' });
 
         html += `<div class="day-grid-cell${isToday ? ' today' : ''}">`;
         html += `<div class="day-grid-date">${dayName} ${monthName} ${dateNum}</div>`;
@@ -356,7 +340,7 @@
         const overflow = dayEvents.length - displayEvents.length;
 
         for (const event of displayEvents) {
-          html += renderEvent(event, options, true);
+          html += renderEvent(event, options);
         }
 
         if (overflow > 0) {
@@ -375,41 +359,25 @@
     function getEventsForDay(date, events, options) {
       const dayStart = new Date(date);
       dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(date);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const targetDayValue = getLocalDayValue(date);
+      const nextDay = new Date(dayStart);
+      nextDay.setDate(nextDay.getDate() + 1);
+      const dateKey = [
+        dayStart.getFullYear(),
+        String(dayStart.getMonth() + 1).padStart(2, '0'),
+        String(dayStart.getDate()).padStart(2, '0'),
+      ].join('-');
 
       const dayEvents = events.filter(event => {
-        // Filter all-day events if disabled
-        if (event.allDay && !options.showAllDay) {
-          return false;
-        }
-
-        const eventStart = new Date(event.start);
-        const eventEnd = new Date(event.end);
-
-        // For all-day events, compare dates without time components
         if (event.allDay) {
-          const eventStartDayValue = getLocalDayValue(eventStart);
-          const eventEndDayValue = getLocalDayValue(eventEnd);
-
-          // iCal all-day events use an exclusive end date, so show the event on
-          // every day where start <= day < end. If an event has no duration,
-          // still show it on its start day.
-          if (eventEndDayValue <= eventStartDayValue) {
-            return targetDayValue === eventStartDayValue;
-          }
-
-          return targetDayValue >= eventStartDayValue && targetDayValue < eventEndDayValue;
+          if (!options.showAllDay) return false;
+          const start = event.start.slice(0, 10);
+          const end = event.end.slice(0, 10);
+          return dateKey === start || (start < dateKey && dateKey < end);
         }
 
-        // For timed events, check if event overlaps with this day
-        if (eventEnd < dayStart || eventStart > dayEnd) {
-          return false;
-        }
-
-        return true;
+        const start = new Date(event.start);
+        const end = new Date(event.end);
+        return start < nextDay && (end > dayStart || (start >= dayStart && +start === +end));
       });
 
       // Sort: all-day first, then by start time
@@ -422,7 +390,7 @@
       return dayEvents;
     }
 
-    function renderEvent(event, options, compact) {
+    function renderEvent(event, options) {
       const isAllDay = event.allDay;
 
       // Always use multi-line layout (3 lines max: 1 for time, 2 for title)
@@ -438,7 +406,7 @@
       }
 
       // Lines 2-3: Event title (wrapped, max 2 lines with ellipsis)
-      html += `<div class="event-title">${event.title}</div>`;
+      html += `<div class="event-title">${escapeHtml(event.title)}</div>`;
       html += '</div>';
       return html;
     }
@@ -449,11 +417,7 @@
         minute: '2-digit',
         hour12: format === 'h12',
       };
-      return date.toLocaleTimeString('en-US', options);
-    }
-
-    function getLocalDayValue(date) {
-      return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+      return date.toLocaleTimeString(undefined, options);
     }
 
     // Model will be injected by the renderer

@@ -12,8 +12,11 @@ npm test
 python3 -m unittest discover -s .devcontainer -p test_manage.py
 ```
 
-The browser test starts an isolated server and uses a local calendar fixture. It checks admin setup, source assignment, PNG delivery, history,
-and last-good delivery after a source failure.
+The integration test uses disposable storage and a local calendar. It exercises
+admin setup, PNG delivery, source assignment and failure, link replacement,
+template changes, scheduling, history, fonts, and custom plugin enablement.
+Provider tests cover the six built-ins using local files or mocked responses.
+Template tests exercise Hub settings and all Calendar views.
 
 For a Docker smoke test, build a uniquely tagged image and use a fresh volume or
 tmpfs for `/config`. Confirm the app runs as `node`, becomes healthy, and serves

@@ -110,6 +110,9 @@ export interface CreateScreenInput {
   templateSettings?: Record<string, unknown>;
   fontFamilyOverride?: string | null;
   baseBodyFontPx?: number;
+  einkProcessingEnabled?: boolean;
+  flipOutput?: boolean;
+  flipPreview?: boolean;
 }
 
 export function createScreen(input: CreateScreenInput): Screen {
@@ -129,9 +132,9 @@ export function createScreen(input: CreateScreenInput): Screen {
     fontFamilyOverride: input.fontFamilyOverride ?? null,
     baseBodyFontPx: input.baseBodyFontPx ?? calculateDefaultFontSize(input.width, input.height),
     publicToken,
-    einkProcessingEnabled: false,
-    flipOutput: false,
-    flipPreview: true,
+    einkProcessingEnabled: input.einkProcessingEnabled ?? false,
+    flipOutput: input.flipOutput ?? false,
+    flipPreview: input.flipPreview ?? true,
     createdAt: now,
     updatedAt: now,
   };
@@ -229,15 +232,6 @@ export function deleteScreen(id: string): boolean {
   db.prepare('DELETE FROM screen_source_links WHERE screen_id = ?').run(id);
   const result = db.prepare('DELETE FROM screens WHERE id = ?').run(id);
   return result.changes > 0;
-}
-
-export function deleteScreensByDeviceId(deviceId: string): void {
-  const db = getDb();
-  const screens = getScreensByDeviceId(deviceId);
-  for (const screen of screens) {
-    db.prepare('DELETE FROM screen_source_links WHERE screen_id = ?').run(screen.id);
-  }
-  db.prepare('DELETE FROM screens WHERE device_id = ?').run(deviceId);
 }
 
 export function regeneratePublicToken(screenId: string): string | null {

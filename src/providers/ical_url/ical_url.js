@@ -1,91 +1,79 @@
-// iCal URL Calendar Provider
-// Returns normalized CalendarEvent[]
-
 import ICAL from 'ical.js';
 
-export async function fetchData(config, instanceName) {
-  const { url } = config;
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_OCCURRENCES = 200_000;
 
+export async function fetchData({ url }, instanceName) {
   const response = await fetch(url, {
     headers: { 'User-Agent': 'InkStack/1.0' },
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(30_000),
   });
+  if (!response.ok) throw new Error('Calendar returned HTTP ' + response.status);
+  return parseCalendar(await response.text(), instanceName);
+}
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch calendar: ${response.status}`);
+export function parseCalendar(text, sourceName, now = new Date()) {
+  const calendar = new ICAL.Component(ICAL.parse(text));
+  const components = calendar.getAllSubcomponents('vevent');
+  const exceptionsByUid = new Map();
+  const nextEvents = [];
+  const start = new Date(now.getTime() - 8 * DAY);
+  const end = new Date(now.getTime() + 42 * DAY);
+
+  for (const component of components) {
+    if (!component.hasProperty('recurrence-id')) continue;
+    const exception = new ICAL.Event(component, { exceptions: [] });
+    const exceptions = exceptionsByUid.get(exception.uid) ?? [];
+    exceptions.push(exception);
+    exceptionsByUid.set(exception.uid, exceptions);
   }
 
-  const icsText = await response.text();
-  const jcalData = ICAL.parse(icsText);
-  const comp = new ICAL.Component(jcalData);
-  const vevents = comp.getAllSubcomponents('vevent');
+  const addEvent = (item, first, last) => {
+    if (!first || item.component.getFirstPropertyValue('status') === 'CANCELLED') return;
+    const allDay = first.isDate;
+    const endDate = last ?? first;
+    if (first.toJSDate() > end || endDate.toJSDate() < start) return;
 
-  const now = new Date();
-  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    nextEvents.push({
+      title: item.summary || 'Untitled',
+      start: allDay ? first.toString() : first.toJSDate().toISOString(),
+      end: allDay ? endDate.toString() : endDate.toJSDate().toISOString(),
+      allDay,
+      sourceName,
+      uid: item.uid,
+    });
+  };
 
-  const events = [];
+  for (const component of components) {
+    if (component.hasProperty('recurrence-id') || !component.hasProperty('dtstart')) continue;
+    const uid = component.getFirstPropertyValue('uid');
+    const exceptions = exceptionsByUid.get(uid) ?? [];
+    const event = new ICAL.Event(component, { exceptions });
+    if (component.getFirstPropertyValue('status') === 'CANCELLED') continue;
+    if (!event.isRecurring()) {
+      addEvent(event, event.startDate, event.endDate);
+      continue;
+    }
 
-  for (const vevent of vevents) {
-    const event = new ICAL.Event(vevent);
-
-    // Handle recurring events
-    if (event.isRecurring()) {
-      const iterator = event.iterator();
-      let next;
-      let count = 0;
-      const maxOccurrences = 100;
-
-      while ((next = iterator.next()) && count < maxOccurrences) {
-        const occurrence = next.toJSDate();
-
-        if (occurrence > thirtyDaysFromNow) break;
-        if (occurrence < thirtyDaysAgo) {
-          count++;
-          continue;
-        }
-
-        const duration = event.duration;
-        const endTime = new Date(occurrence.getTime() + (duration ? duration.toSeconds() * 1000 : 0));
-
-        events.push({
-          title: event.summary || 'Untitled',
-          start: occurrence.toISOString(),
-          end: endTime.toISOString(),
-          allDay: isAllDay(event),
-          sourceName: instanceName,
-          uid: event.uid,
-        });
-
-        count++;
-      }
-    } else {
-      // Non-recurring event
-      const startDate = event.startDate?.toJSDate();
-      const endDate = event.endDate?.toJSDate();
-
-      if (!startDate) continue;
-      if (startDate > thirtyDaysFromNow || (endDate && endDate < thirtyDaysAgo)) continue;
-
-      events.push({
-        title: event.summary || 'Untitled',
-        start: startDate.toISOString(),
-        end: endDate?.toISOString() || startDate.toISOString(),
-        allDay: isAllDay(event),
-        sourceName: instanceName,
-        uid: event.uid,
-      });
+    const iterator = event.iterator();
+    const matched = new Set();
+    const cancelled = new Set(exceptions
+      .filter(exception => exception.component.getFirstPropertyValue('status') === 'CANCELLED')
+      .map(exception => exception.recurrenceId.toString()));
+    let count = 0;
+    for (let occurrence = iterator.next(); occurrence; occurrence = iterator.next()) {
+      if (occurrence.toJSDate() > end) break;
+      if (++count > MAX_OCCURRENCES) throw new Error('Calendar recurrence is too large to expand');
+      if (cancelled.has(occurrence.toString())
+        || cancelled.has(occurrence.convertToZone(ICAL.Timezone.utcTimezone).toString())) continue;
+      const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
+      if (item !== event) matched.add(item);
+      addEvent(item, startDate, endDate);
+    }
+    for (const exception of exceptions) {
+      if (!matched.has(exception)) addEvent(exception, exception.startDate, exception.startDate && exception.endDate);
     }
   }
 
-  // Sort by start time
-  events.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
-
-  return events;
-}
-
-function isAllDay(event) {
-  const start = event.startDate;
-  if (!start) return false;
-  return start.isDate;
+  return nextEvents.sort((a, b) => a.start.localeCompare(b.start));
 }

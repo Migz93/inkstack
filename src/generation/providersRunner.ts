@@ -1,5 +1,6 @@
+import { resolveProviderConfig } from '../plugins/providerConfig.js';
 import type { Source, ProviderData } from '../types.js';
-import { getProviderPlugin } from '../plugins/registry.js';
+import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
 import path from 'path';
 
 // Cache for loaded provider modules
@@ -46,13 +47,11 @@ export async function fetchProviderData(source: Source): Promise<ProviderData | 
     return null;
   }
 
-  try {
-    const data = await module.fetchData(source.config, source.name, source.id);
-    return data;
-  } catch (err) {
-    console.error(`Error fetching data from provider ${source.providerId}:`, err);
-    throw err;
-  }
+  const manifest = getProviderManifest(source.providerId);
+  if (!manifest) return null;
+  const resolved = resolveProviderConfig(manifest, source.config);
+  if ('error' in resolved) throw new Error(resolved.error);
+  return module.fetchData(resolved.config, source.name, source.id);
 }
 
 export function clearProviderCache(): void {

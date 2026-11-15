@@ -1,9 +1,10 @@
 import { createServer } from './server/server.js';
-import { initializeDatabase, runMigrations } from './db/db.js';
+import { closeDatabase, initializeDatabase, runMigrations } from './db/db.js';
 import { initializeScheduler, stopScheduler } from './scheduler/scheduler.js';
 import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
-import { getSettings } from './db/repos/settingsRepo.js';
+import { failInterruptedRuns } from './db/repos/runsRepo.js';
+import { waitForDeviceQueue } from './generation/generateDevice.js';
 import { initializePlaywright, shutdownPlaywright } from './render/playwright.js';
 
 const PORT = parseInt(process.env.PORT || '9305', 10);
@@ -18,6 +19,7 @@ async function main() {
   console.log('📦 Initializing database...');
   initializeDatabase();
   runMigrations();
+  failInterruptedRuns();
 
   // Discover plugins (providers and templates)
   console.log('🔌 Discovering plugins...');
@@ -35,22 +37,22 @@ async function main() {
     if (address && typeof address !== 'string') console.log('InkStack running on port ' + address.port);
   });
 
-  // Initialize scheduler
-  const settings = getSettings();
-  if (settings.generateOnStartup) {
-    console.log('⏰ Generate on startup enabled, will trigger after scheduler init...');
-  }
   initializeScheduler();
 
-  // Graceful shutdown
-  const shutdown = async () => {
-    console.log('\n🛑 Shutting down InkStack...');
+  let stopping = false;
+  async function shutdown() {
+    if (stopping) return;
+    stopping = true;
     stopScheduler();
-    server.close();
+    const forceExit = setTimeout(() => process.exit(1), 8_000);
+    forceExit.unref();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await waitForDeviceQueue();
     await shutdownPlaywright();
+    closeDatabase();
+    clearTimeout(forceExit);
     process.exit(0);
-  };
-
+  }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }

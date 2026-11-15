@@ -211,7 +211,7 @@ export interface ProviderPlugin {
   category: string;
   isBuiltIn: boolean;
   enabled: boolean;
-  fields: { id: string; label: string; type: string; required?: boolean; options?: string[] }[];
+  fields: { id: string; label: string; type: 'string' | 'number' | 'boolean' | 'enum' | 'secret'; required?: boolean; options?: string[]; default?: unknown }[];
 }
 
 export interface TemplatePlugin {

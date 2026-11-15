@@ -1,19 +1,49 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
 
 test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 60_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const app = path.join(directory, 'app');
+  const config = path.join(directory, 'config');
+  const providerDir = path.join(config, 'providers', 'fixture_provider');
+  const templateDir = path.join(config, 'templates', 'fixture_template');
+  const fonts = path.join(config, 'fonts');
+  await Promise.all([providerDir, templateDir, fonts].map(folder => mkdir(folder, { recursive: true })));
+  const plugin = { name: 'Fixture', description: 'Integration test', version: '1.0.0' };
+  await Promise.all([
+    writeFile(path.join(providerDir, 'manifest.json'), JSON.stringify({
+      ...plugin, id: 'fixture_provider', category: 'custom',
+      fields: [{ id: 'enabled', label: 'Enabled', type: 'boolean', default: true }],
+    })),
+    writeFile(path.join(providerDir, 'fixture_provider.js'),
+      'export async function fetchData(config) {return { text: config.enabled ? "A typeface test" : "Unexpected default" };}'),
+    writeFile(path.join(templateDir, 'manifest.json'), JSON.stringify({
+      ...plugin, id: 'fixture_template', slots: [{ slotId: 'message', category: 'custom', min: 1, max: 1 }],
+      settings: [],
+    })),
+    writeFile(path.join(templateDir, 'index.html'), [
+      '<!doctype html><body><div></div><script>',
+      "document.body.style.fontSize = 'var(--font-body)';",
+      "document.querySelector('div').textContent = __INKSTACK_DATA__.message.text;",
+      "if (new Intl.DateTimeFormat().resolvedOptions().locale === 'fr-FR' &&",
+      "    new Intl.DateTimeFormat().resolvedOptions().timeZone === 'America/Los_Angeles')",
+      "  document.body.style.backgroundColor = 'rgb(255, 0, 0)';",
+      '</script>',
+    ].join('\n')),
+    copyFile(execFileSync('fc-match', ['-f', '%{file}', 'monospace'], { encoding: 'utf8' }),
+      path.join(fonts, 'Fixture Mono.ttf')),
+  ]);
   await mkdir(app);
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
@@ -36,7 +66,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   t.after(() => new Promise(resolve => calendar.close(resolve)));
 
   const server = spawn(process.execPath, ['dist/index.js'], {
-    env: { ...process.env, CONFIG_DIR: path.join(directory, 'config'), APP_DIR: app, PORT: '0' },
+    env: { ...process.env, CONFIG_DIR: config, APP_DIR: app, PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let serverLog = '';
@@ -60,6 +90,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   t.after(() => browser.close());
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
   const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
   const request = context.request;
   const password = randomBytes(18).toString('hex');
 
@@ -137,4 +168,101 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   }, imageUrl);
   assert.equal((await request.get(imageUrl)).status(), 404);
   assert.deepEqual(await (await request.get(await link.getAttribute('href'))).body(), png);
+
+  const batch = await request.post('/api/generate/all', { data: {} });
+  assert.equal(batch.status(), 422);
+  assert.match((await batch.json()).error, /Renamed display/);
+  const duplicateLinks = await request.put('/api/screens/' + screen.id + '/sources', {
+    data: { links: [{ slotId: 'calendars', sourceId: source.id }, { slotId: 'calendars', sourceId: source.id }] },
+  });
+  assert.equal(duplicateLinks.status(), 400);
+  assert.equal((await (await request.get('/api/screens/' + screen.id)).json()).sourceLinks.length, 1);
+
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await page.getByLabel('Template', { exact: true }).selectOption('hub');
+  await page.getByRole('button', { name: 'Save All Settings' }).click();
+  await page.getByRole('button', { name: 'Screen Settings' }).waitFor();
+  const switched = await (await request.get('/api/screens/' + screen.id)).json();
+  assert.equal(switched.templateId, 'hub');
+  assert.deepEqual(switched.sourceLinks, []);
+
+  const invalidSettings = await request.put('/api/settings', {
+    data: { timezone: 'Invalid/Timezone', historyMaxRunsPerDevice: 1 },
+  });
+  assert.equal(invalidSettings.status(), 400);
+  assert.notEqual((await (await request.get('/api/settings')).json()).historyMaxRunsPerDevice, 1);
+
+  await save('PUT', '/api/settings', {
+    allowCustomProviders: true, allowCustomTemplates: true, historyMaxRunsPerDevice: 1,
+    locale: 'fr-FR', timezone: 'America/Los_Angeles',
+  });
+  await save('PUT', '/api/plugins/provider/fixture_provider/enabled', { enabled: true });
+  await save('PUT', '/api/plugins/template/fixture_template/enabled', { enabled: true });
+  const customSource = await save('POST', '/api/sources', { name: 'Fixture source', providerId: 'fixture_provider' });
+  assert.deepEqual(customSource.config, { enabled: true });
+  const customScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
+    name: 'Fixture screen', width: 400, height: 240, baseBodyFontPx: 28, templateId: 'fixture_template',
+  });
+  await save('PUT', '/api/screens/' + customScreen.id + '/sources', {
+    links: [{ slotId: 'message', sourceId: customSource.id }],
+  });
+  const render = async () => {
+    await save('POST', '/api/generate/screen/' + customScreen.id, {});
+    return (await request.get('/images/' + customScreen.publicToken + '.png')).body();
+  };
+  const renderedDefault = await render();
+  assert.deepEqual([...PNG.sync.read(renderedDefault).data.subarray(0, 4)], [255, 0, 0, 255]);
+  const families = await (await request.get('/api/fonts')).json();
+  assert(families.includes('Fixture Mono'));
+  await save('PUT', '/api/screens/' + customScreen.id, { fontFamilyOverride: 'Fixture Mono' });
+  const withFont = await render();
+  assert.notDeepEqual(withFont, renderedDefault);
+
+  await save('PUT', '/api/screens/' + customScreen.id, { flipOutput: true });
+  const originalPixels = PNG.sync.read(withFont).data;
+  const flippedPixels = PNG.sync.read(await render()).data;
+  const expectedFlip = Buffer.alloc(originalPixels.length);
+  for (let offset = 0; offset < originalPixels.length; offset += 4) {
+    originalPixels.copy(expectedFlip, originalPixels.length - offset - 4, offset, offset + 4);
+  }
+  assert.deepEqual(flippedPixels, expectedFlip);
+  await save('PUT', '/api/screens/' + customScreen.id, { einkProcessingEnabled: true });
+  const processed = PNG.sync.read(await render()).data;
+  const expectedPalette = new Set(['000000', 'ffffff', 'ff0000', '00ff00', '0000ff', 'ffff00']);
+  for (let offset = 0; offset < processed.length; offset += 4) {
+    assert(expectedPalette.has(processed.toString('hex', offset, offset + 3)));
+  }
+  const archives = await (await request.get('/api/devices/' + device.id + '/history')).json();
+  assert.equal(archives.length, 1);
+
+  await save('PUT', '/api/settings', { allowCustomProviders: false });
+  const renderDisabled = await request.post('/api/generate/screen/' + customScreen.id, { data: {} });
+  assert.equal(renderDisabled.status(), 400);
+  await save('PUT', '/api/settings', { allowCustomProviders: true });
+  await render();
+
+  await save('DELETE', '/api/screens/' + customScreen.id, {});
+  assert.equal((await request.get('/images/' + customScreen.publicToken + '.png')).status(), 404);
+
+  const runsUrl = '/api/devices/' + device.id + '/runs';
+  const getLatest = async () => (await (await request.get(runsUrl)).json())[0];
+  const waitForRunAfter = async oldId => {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const latest = await getLatest();
+      if (latest.id !== oldId && latest.status === 'success') return latest.id;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    assert.fail('Expected a scheduled render');
+  };
+
+  let latest = (await getLatest()).id;
+  await save('PUT', '/api/settings', { globalCron: '*/2 * * * * *' });
+  await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'global' });
+  latest = await waitForRunAfter(latest);
+  await save('PUT', '/api/settings', { globalCron: '0 0 1 1 *' });
+  await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'override', scheduleCron: '*/2 * * * * *' });
+  await waitForRunAfter(latest);
+  await save('PUT', '/api/devices/' + device.id, { enabled: false });
+  await save('DELETE', '/api/devices/' + device.id, {});
+  assert.equal((await request.get('/api/devices/' + device.id)).status(), 404);
 });

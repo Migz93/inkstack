@@ -1,8 +1,7 @@
 // URL Image Source Provider
 // Returns normalized ImageData
 
-import { writeFile, mkdir } from 'fs/promises';
-import { existsSync } from 'fs';
+import { rename, rm, writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 
@@ -12,10 +11,7 @@ const VALID_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
 export async function fetchData(config, instanceName) {
   const { url } = config;
 
-  // Ensure cache directory exists
-  if (!existsSync(CACHE_DIR)) {
-    await mkdir(CACHE_DIR, { recursive: true });
-  }
+  await mkdir(CACHE_DIR, { recursive: true });
 
   const response = await fetch(url, {
     headers: { 'User-Agent': 'InkStack/1.0' },
@@ -46,7 +42,14 @@ export async function fetchData(config, instanceName) {
   const ext = getExtensionFromContentType(contentType);
   const cachePath = path.join(CACHE_DIR, `${urlHash}${ext}`);
 
-  await writeFile(cachePath, data);
+  const temp = cachePath + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    await writeFile(temp, data, { flag: 'wx' });
+    await rename(temp, cachePath);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
 
   return {
     imageLocalPath: cachePath,

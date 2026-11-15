@@ -182,30 +182,32 @@
     <!-- Content injected by template renderer -->
   </div>
   <script>
+    function escapeHtml(value) {
+      const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      return String(value).replace(/[&<>"']/g, character => entities[character]);
+    }
+
     function render(model) {
       const container = document.getElementById('container');
       const settings = model.templateSettings || {};
       const slots = model.sourceDataBySlot || {};
-
-      // Set CSS variables
-      document.documentElement.style.setProperty('--font-family', model.fontFamily || 'sans-serif');
 
       let html = '';
 
       // Background image
       const imageData = slots.image;
       if (settings.imageEnabled !== false && imageData && (imageData.imageDataUrl || imageData.imageLocalPath)) {
-        const fitClass = settings.imageFit || 'cover';
+        const fitClass = ['contain', 'stretch'].includes(settings.imageFit) ? settings.imageFit : 'cover';
         const imageSrc = imageData.imageDataUrl || imageData.imageLocalPath;
         html += `<div class="background-image ${fitClass}">
-          <img src="${imageSrc}" alt="">
+          <img src="${escapeHtml(imageSrc)}" alt="">
         </div>`;
       }
 
       // Panel or no-panel layout
       const panelEnabled = settings.panelEnabled !== false;
-      const panelPosition = settings.panelPosition || 'bottom';
-      const panelOpacity = settings.panelOpacity ?? 0.7;
+      const panelPosition = settings.panelPosition === 'left' ? 'left' : 'bottom';
+      const panelOpacity = Math.max(0, Math.min(1, Number(settings.panelOpacity ?? 0.7)));
       const displayMode = settings.displayMode || 'standard';
       const isCompact = displayMode === 'compact';
 
@@ -257,7 +259,7 @@
           hour12: timeFormat === 'h12',
           timeZone: data.timezone,
         };
-        const timeStr = date.toLocaleTimeString('en-US', timeOptions);
+        const timeStr = date.toLocaleTimeString(undefined, timeOptions);
         html += `<div class="time">${timeStr}</div>`;
       }
 
@@ -270,16 +272,16 @@
 
         if (dateStyle === 'day_name_only') {
           dateOptions.weekday = 'long';
-          dateStr = date.toLocaleDateString('en-US', dateOptions);
+          dateStr = date.toLocaleDateString(undefined, dateOptions);
         } else if (dateStyle === 'date_only') {
           dateOptions.month = 'long';
           dateOptions.day = 'numeric';
-          dateStr = date.toLocaleDateString('en-US', dateOptions);
+          dateStr = date.toLocaleDateString(undefined, dateOptions);
         } else {
           dateOptions.weekday = 'long';
           dateOptions.month = 'long';
           dateOptions.day = 'numeric';
-          dateStr = date.toLocaleDateString('en-US', dateOptions);
+          dateStr = date.toLocaleDateString(undefined, dateOptions);
         }
 
         html += `<div class="date">${dateStr}</div>`;
@@ -298,18 +300,18 @@
       }
 
       if (settings.showStatus !== false) {
-        html += `<div class="weather-status">${data.status}</div>`;
+        html += `<div class="weather-status">${escapeHtml(data.status)}</div>`;
       }
 
       const details = [];
       if (settings.showHumidity) {
-        details.push(`${data.humidity}% humidity`);
+        details.push(`${escapeHtml(data.humidity)}% humidity`);
       }
       if (settings.showWindSpeed) {
-        details.push(`Wind: ${data.windSpeed}`);
+        details.push(`Wind: ${escapeHtml(data.windSpeed)}`);
       }
       if (settings.showWindDirection) {
-        details.push(`${data.windDirection}°`);
+        details.push(`${escapeHtml(data.windDirection)}°`);
       }
 
       if (details.length > 0) {

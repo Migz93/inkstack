@@ -1,7 +1,7 @@
 import { mkdir, readdir, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
-import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir, HISTORY_DIR } from './paths.js';
+import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir } from './paths.js';
 import { atomicWriteFile } from './atomicWrite.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 
@@ -59,45 +59,18 @@ export async function listHistoryRuns(deviceId: string): Promise<HistoryRun[]> {
   return runs;
 }
 
-export async function cleanupHistory(): Promise<void> {
+export async function cleanupHistory(deviceId: string): Promise<void> {
   const settings = getSettings();
-  const { historyRetentionDays, historyMaxRunsPerDevice } = settings;
+  const days = settings.historyRetentionDays;
+  const count = settings.historyMaxRunsPerDevice;
+  if (!Number.isSafeInteger(days) || days <= 0 || days > 36500 || !Number.isSafeInteger(count) || count <= 0) return;
+  const history = await listHistoryRuns(deviceId);
+  const cutoff = new Date(Date.now() - days * 86_400_000)
+    .toISOString().replace(/[:.]/g, '-');
 
-  if (!existsSync(HISTORY_DIR)) {
-    return;
-  }
-
-  const cutoffDate = new Date();
-  cutoffDate.setDate(cutoffDate.getDate() - historyRetentionDays);
-  const cutoffTimestamp = cutoffDate.toISOString().replace(/[:.]/g, '-');
-
-  const deviceDirs = await readdir(HISTORY_DIR, { withFileTypes: true });
-
-  for (const deviceDir of deviceDirs) {
-    if (!deviceDir.isDirectory()) continue;
-
-    const deviceHistoryDir = path.join(HISTORY_DIR, deviceDir.name);
-    const runs = await readdir(deviceHistoryDir, { withFileTypes: true });
-
-    // Filter to only directories and sort by name (timestamp) descending
-    const runDirs = runs
-      .filter(r => r.isDirectory())
-      .map(r => r.name)
-      .sort((a, b) => b.localeCompare(a));
-
-    let kept = 0;
-    for (const runTimestamp of runDirs) {
-      const shouldDelete =
-        runTimestamp < cutoffTimestamp ||
-        kept >= historyMaxRunsPerDevice;
-
-      if (shouldDelete) {
-        const runPath = path.join(deviceHistoryDir, runTimestamp);
-        await rm(runPath, { recursive: true, force: true });
-        console.log(`🗑️  Cleaned up history run: ${runPath}`);
-      } else {
-        kept++;
-      }
+  for (const [index, run] of history.entries()) {
+    if (index >= count || run.timestamp < cutoff) {
+      await rm(getHistoryRunDir(deviceId, run.timestamp), { recursive: true, force: true });
     }
   }
 }

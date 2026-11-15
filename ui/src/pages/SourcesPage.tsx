@@ -6,7 +6,49 @@ import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Plus, Trash2, Settings } from 'lucide-react';
 
+function SourceFields({ plugin, prefix, config, onChange }: {
+  plugin: ProviderPlugin;
+  prefix: string;
+  config: Record<string, unknown>;
+  onChange: (config: Record<string, unknown>) => void;
+}) {
+  return (
+    <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
+      {plugin.fields.map(field => {
+        const id = prefix + field.id;
+        const value = config[field.id] ?? field.default;
+        const setValue = (next: unknown) => onChange({ ...config, [field.id]: next });
+        return (
+          <div key={id} className="space-y-2">
+            <Label htmlFor={id}>{field.label}</Label>
+            {field.type === 'enum' ? (
+              <select id={id} value={typeof value === 'string' ? value : ''}
+                className="block w-full rounded-md border bg-background p-2"
+                onChange={event => setValue(event.target.value)} required={field.required}>
+                <option value="">Select…</option>
+                {field.options?.map(option => <option key={option} value={option}>{option}</option>)}
+              </select>
+            ) : field.type === 'boolean' ? (
+              <input type="checkbox" id={id} checked={value === true}
+                onChange={event => setValue(event.target.checked)} />
+            ) : (
+              <Input id={id} required={field.required}
+                type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
+                step={field.type === 'number' ? 'any' : undefined}
+                value={typeof value === 'string' || typeof value === 'number' ? value : ''}
+                onChange={event => setValue(field.type === 'number'
+                  ? (event.target.value === '' ? undefined : event.target.valueAsNumber)
+                  : event.target.value)} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SourcesPage() {
+  const [error, setError] = useState('');
   const [sources, setSources] = useState<Source[]>([]);
   const [plugins, setPlugins] = useState<ProviderPlugin[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,9 +78,9 @@ export function SourcesPage() {
         api.getProviderPlugins(),
       ]);
       setSources(sourcesData);
-      setPlugins(pluginsData.filter(p => p.enabled));
+      setPlugins(pluginsData);
     } catch (err) {
-      console.error('Failed to load sources:', err);
+      setError(err instanceof Error ? err.message : 'Could not load sources.');
     } finally {
       setLoading(false);
     }
@@ -46,6 +88,7 @@ export function SourcesPage() {
 
   async function handleAddSource(e: React.FormEvent) {
     e.preventDefault();
+    setError('');
     if (!newSource.name || !newSource.providerId) return;
 
     const plugin = plugins.find(p => p.id === newSource.providerId);
@@ -62,7 +105,7 @@ export function SourcesPage() {
       setShowAddForm(false);
       await loadData();
     } catch (err) {
-      console.error('Failed to create source:', err);
+      setError(err instanceof Error ? err.message : 'Could not create the source.');
     }
   }
 
@@ -73,7 +116,7 @@ export function SourcesPage() {
       await api.deleteSource(id);
       await loadData();
     } catch (err) {
-      console.error('Failed to delete source:', err);
+      setError(err instanceof Error ? err.message : 'Could not delete the source.');
     }
   }
 
@@ -82,7 +125,7 @@ export function SourcesPage() {
       await api.updateSource(source.id, { enabled: !source.enabled });
       await loadData();
     } catch (err) {
-      console.error('Failed to update source:', err);
+      setError(err instanceof Error ? err.message : 'Could not update the source.');
     }
   }
 
@@ -99,6 +142,7 @@ export function SourcesPage() {
 
   async function handleUpdateSource(e: React.FormEvent) {
     e.preventDefault();
+    setError('');
     if (!editingSource || !editSource.name) return;
 
     try {
@@ -110,7 +154,7 @@ export function SourcesPage() {
       setEditSource({ name: '', providerId: '', category: '', config: {} });
       await loadData();
     } catch (err) {
-      console.error('Failed to update source:', err);
+      setError(err instanceof Error ? err.message : 'Could not update the source.');
     }
   }
 
@@ -131,6 +175,7 @@ export function SourcesPage() {
 
   return (
     <div className="space-y-6">
+      {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Sources</h1>
@@ -175,53 +220,8 @@ export function SourcesPage() {
                 </div>
               </div>
 
-              {editingPlugin && editingPlugin.fields.length > 0 && (
-                <div className="space-y-4 pt-4 border-t">
-                  <h4 className="font-medium">Configuration</h4>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {editingPlugin.fields.map((field) => (
-                      <div key={field.id} className="space-y-2">
-                        <Label htmlFor={`edit-${field.id}`}>
-                          {field.label}
-                          {field.required && <span className="text-destructive ml-1">*</span>}
-                        </Label>
-                        {field.type === 'enum' && field.options ? (
-                          <select
-                            id={`edit-${field.id}`}
-                            value={(editSource.config[field.id] as string) || ''}
-                            onChange={(e) => setEditSource({
-                              ...editSource,
-                              config: { ...editSource.config, [field.id]: e.target.value },
-                            })}
-                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            required={field.required}
-                          >
-                            <option value="">Select...</option>
-                            {field.options.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <Input
-                            id={`edit-${field.id}`}
-                            type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
-                            value={(editSource.config[field.id] as string) || ''}
-                            onChange={(e) => setEditSource({
-                              ...editSource,
-                              config: {
-                                ...editSource.config,
-                                [field.id]: field.type === 'number' ? parseFloat(e.target.value) : e.target.value
-                              },
-                            })}
-                            required={field.required}
-                            placeholder={field.type === 'secret' ? '••••••••' : ''}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {editingPlugin && <SourceFields plugin={editingPlugin} prefix="edit-" config={editSource.config}
+                onChange={config => setEditSource(current => ({ ...current, config }))} />}
 
               <div className="flex gap-2">
                 <Button type="submit">Update Source</Button>
@@ -270,7 +270,7 @@ export function SourcesPage() {
                     required
                   >
                     <option value="">Select provider...</option>
-                    {plugins.map((p) => (
+                    {plugins.filter(plugin => plugin.enabled).map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.category})
                       </option>
@@ -279,52 +279,8 @@ export function SourcesPage() {
                 </div>
               </div>
 
-              {selectedPlugin && selectedPlugin.fields.length > 0 && (
-                <div className="space-y-4 pt-4 border-t">
-                  <h4 className="font-medium">Configuration</h4>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {selectedPlugin.fields.map((field) => (
-                      <div key={field.id} className="space-y-2">
-                        <Label htmlFor={field.id}>
-                          {field.label}
-                          {field.required && <span className="text-destructive ml-1">*</span>}
-                        </Label>
-                        {field.type === 'enum' && field.options ? (
-                          <select
-                            id={field.id}
-                            value={(newSource.config[field.id] as string) || ''}
-                            onChange={(e) => setNewSource({
-                              ...newSource,
-                              config: { ...newSource.config, [field.id]: e.target.value },
-                            })}
-                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            required={field.required}
-                          >
-                            <option value="">Select...</option>
-                            {field.options.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <Input
-                            id={field.id}
-                            type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
-                            value={(newSource.config[field.id] as string) || ''}
-                            onChange={(e) => setNewSource({
-                              ...newSource,
-                              config: {
-                                ...newSource.config,
-                                [field.id]: field.type === 'number' ? parseFloat(e.target.value) : e.target.value
-                              },
-                            })}
-                            required={field.required}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {selectedPlugin && <SourceFields plugin={selectedPlugin} prefix="new-" config={newSource.config}
+                onChange={config => setNewSource(current => ({ ...current, config }))} />}
 
               <div className="flex gap-2">
                 <Button type="submit">Create Source</Button>

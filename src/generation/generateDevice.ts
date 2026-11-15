@@ -10,20 +10,29 @@ interface RunResult {
   error?: string;
 }
 
-const pendingByDevice = new Map<string, Promise<RunResult>>();
+const pendingByDevice = new Map<string, Promise<unknown>>();
 
-export function generateDevice(deviceId: string, screenId?: string): Promise<RunResult> {
+export function withDeviceQueue<T>(deviceId: string, operation: () => Promise<T>): Promise<T> {
   const previous = pendingByDevice.get(deviceId) ?? Promise.resolve();
-  const pending = previous.catch(() => undefined).then(() => runGeneration(deviceId, screenId)).finally(() => {
+  const pending = previous.catch(() => undefined).then(operation).finally(() => {
     if (pendingByDevice.get(deviceId) === pending) pendingByDevice.delete(deviceId);
   });
   pendingByDevice.set(deviceId, pending);
   return pending;
 }
 
-async function runGeneration(deviceId: string, screenId?: string): Promise<RunResult> {
+export async function waitForDeviceQueue(): Promise<void> {
+  await Promise.allSettled(pendingByDevice.values());
+}
+
+export function generateDevice(deviceId: string, screenId?: string, { onlyEnabled = false } = {}): Promise<RunResult> {
+  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, onlyEnabled));
+}
+
+async function runGeneration(deviceId: string, screenId: string | undefined, onlyEnabled: boolean): Promise<RunResult> {
   const device = getDeviceById(deviceId);
   if (!device) return { success: false, error: 'Device not found' };
+  if (onlyEnabled && !device.enabled) return { success: true };
 
   const allScreens = getScreensByDeviceId(deviceId);
   const screens = screenId ? allScreens.filter(screen => screen.id === screenId) : allScreens;
@@ -58,7 +67,7 @@ async function runGeneration(deviceId: string, screenId?: string): Promise<RunRe
     console.error('Could not archive render', error);
     errors.push('Could not archive render');
   } finally {
-    await cleanupHistory().catch(error => console.error('Could not clean generation history', error));
+    await cleanupHistory(deviceId).catch(error => console.error('Could not clean generation history', error));
     completeRun(run.id, errors.length ? 'failed' : 'success', errors.join('; ') || undefined);
   }
 

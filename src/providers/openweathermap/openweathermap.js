@@ -2,7 +2,7 @@
 // Returns normalized WeatherData
 
 export async function fetchData(config) {
-  const { apiKey, lat, lon, units } = config;
+  const { apiKey, lat, lon, units = 'metric' } = config;
 
   const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&units=${units}&appid=${apiKey}`;
 

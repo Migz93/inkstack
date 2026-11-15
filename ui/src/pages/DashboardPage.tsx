@@ -9,6 +9,7 @@ export function DashboardPage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [generationError, setGenerationError] = useState('');
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
@@ -31,12 +32,14 @@ export function DashboardPage() {
   }
 
   async function handleGenerateAll() {
+    setGenerationError('');
     setGenerating(true);
     try {
       await api.generateAll();
       await loadData();
     } catch (err) {
-      console.error('Generation failed:', err);
+      setGenerationError(err instanceof Error ? err.message : 'Generation failed.');
+      await loadData();
     } finally {
       setGenerating(false);
     }
@@ -51,6 +54,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {generationError && <p role="alert" className="text-destructive">{generationError}</p>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Dashboard</h1>

@@ -1,25 +1,21 @@
 import type { GlobalSettings } from '../types.js';
 
-function isValidTimezone(timezone: string): boolean {
+export function resolveAppTimezone(settings: Pick<GlobalSettings, 'timezone'>): string | undefined {
+  const timezone = typeof settings.timezone === 'string' ? settings.timezone.trim() : undefined;
+  if (!timezone || timezone === 'auto') return undefined;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
-    return true;
+    return new Intl.DateTimeFormat(undefined, { timeZone: timezone }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-export function resolveAppTimezone(settings: Pick<GlobalSettings, 'timezone'>): string | undefined {
-  const timezone = settings.timezone?.trim();
-
-  if (!timezone || timezone === 'auto') {
+export function resolveAppLocale(settings: Pick<GlobalSettings, 'locale'>): string | undefined {
+  const locale = typeof settings.locale === 'string' ? settings.locale.trim() : undefined;
+  if (!locale || locale === 'auto') return undefined;
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf(locale)[0];
+  } catch {
     return undefined;
   }
-
-  if (!isValidTimezone(timezone)) {
-    console.warn(`⚠️ Invalid configured timezone "${timezone}", falling back to system timezone`);
-    return undefined;
-  }
-
-  return timezone;
 }

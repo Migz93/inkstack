@@ -38,6 +38,7 @@ export function DeviceDetailPage() {
     name: string;
     width: number;
     height: number;
+    templateId: string;
     fontFamilyOverride: string | null;
     baseBodyFontPx: number;
     einkProcessingEnabled: boolean;
@@ -123,6 +124,7 @@ export function DeviceDetailPage() {
 
   async function handleSaveSources() {
     if (!editingScreen) return;
+    setPageError('');
 
     try {
       const links: { slotId: string; sourceId: string }[] = [];
@@ -136,7 +138,7 @@ export function DeviceDetailPage() {
       setEditingScreen(null);
       await loadData();
     } catch (err) {
-      console.error('Failed to save sources:', err);
+      setPageError(err instanceof Error ? err.message : 'Could not assign sources.');
     }
   }
 
@@ -160,6 +162,7 @@ export function DeviceDetailPage() {
       name: editingScreen.name,
       width: editingScreen.width,
       height: editingScreen.height,
+      templateId: editingScreen.templateId,
       fontFamilyOverride: editingScreen.fontFamilyOverride,
       baseBodyFontPx: editingScreen.baseBodyFontPx,
       einkProcessingEnabled: editingScreen.einkProcessingEnabled ?? false,
@@ -172,6 +175,7 @@ export function DeviceDetailPage() {
 
   async function handleSaveScreenSettings() {
     if (!editingScreen || !screenEditForm) return;
+    setPageError('');
 
     try {
       // Save both screen properties and template settings
@@ -186,11 +190,10 @@ export function DeviceDetailPage() {
       const updatedScreens = await api.getScreens(id!);
       const updatedScreen = updatedScreens.find(s => s.id === editingScreen.id);
       if (updatedScreen) {
-        setEditingScreen(updatedScreen);
-        setTemplateSettings(updatedScreen.templateSettings || {});
+        handleEditScreen(updatedScreen);
       }
     } catch (err) {
-      console.error('Failed to save screen settings:', err);
+      setPageError(err instanceof Error ? err.message : 'Could not save screen settings.');
     }
   }
 
@@ -642,7 +645,7 @@ export function DeviceDetailPage() {
                 >
                   Screen
                 </button>
-                {getSettingsGroups(editingScreen.templateId).map(group => (
+                {getSettingsGroups(screenEditForm.templateId).map(group => (
                   <button
                     key={group}
                     onClick={() => setActiveSettingsTab(group)}
@@ -679,6 +682,23 @@ export function DeviceDetailPage() {
                       value={screenEditForm.name}
                       onChange={(e) => setScreenEditForm({ ...screenEditForm, name: e.target.value })}
                     />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="screen-template-edit">Template</Label>
+                    <select id="screen-template-edit" className="block rounded-md border bg-background p-2"
+                      value={screenEditForm.templateId} onChange={event => {
+                        const templateId = event.target.value;
+                        setScreenEditForm({ ...screenEditForm, templateId });
+                        setTemplateSettings(templateId === editingScreen.templateId ? editingScreen.templateSettings : {});
+                      }}>
+                      {!templates.some(template => template.id === editingScreen.templateId) && (
+                        <option value={editingScreen.templateId}>{editingScreen.templateId} (disabled)</option>
+                      )}
+                      {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+                    </select>
+                    {screenEditForm.templateId !== editingScreen.templateId && (
+                      <p className="text-sm text-muted-foreground">Changing the template clears the screen’s source assignments.</p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
@@ -821,10 +841,10 @@ export function DeviceDetailPage() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {getSettingsByGroup(editingScreen.templateId, activeSettingsTab).map((setting: any) =>
+                  {getSettingsByGroup(screenEditForm.templateId, activeSettingsTab).map((setting: any) =>
                     renderSettingField(setting)
                   )}
-                  {getSettingsByGroup(editingScreen.templateId, activeSettingsTab).length === 0 && (
+                  {getSettingsByGroup(screenEditForm.templateId, activeSettingsTab).length === 0 && (
                     <p className="text-sm text-muted-foreground italic">
                       No settings available for this group.
                     </p>

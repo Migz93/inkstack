@@ -104,27 +104,7 @@ export function addRunAsset(runId: string, screenId: string, filePath: string): 
   ).run(runId, screenId, filePath);
 }
 
-export function deleteRunsByDeviceId(deviceId: string): void {
-  const db = getDb();
-  const runs = getRunsByDeviceId(deviceId, 10000);
-  for (const run of runs) {
-    db.prepare('DELETE FROM run_assets WHERE run_id = ?').run(run.id);
-  }
-  db.prepare('DELETE FROM runs WHERE device_id = ?').run(deviceId);
-}
-
-export function deleteOldRuns(deviceId: string, keepCount: number): void {
-  const db = getDb();
-
-  // Get runs to delete (older than keepCount)
-  const runsToDelete = db
-    .prepare(
-      `SELECT id FROM runs WHERE device_id = ? ORDER BY started_at DESC LIMIT -1 OFFSET ?`
-    )
-    .all(deviceId, keepCount) as Array<{ id: string }>;
-
-  for (const run of runsToDelete) {
-    db.prepare('DELETE FROM run_assets WHERE run_id = ?').run(run.id);
-    db.prepare('DELETE FROM runs WHERE id = ?').run(run.id);
-  }
+export function failInterruptedRuns(): void {
+  getDb().prepare("UPDATE runs SET status = 'failed', finished_at = ?, error_message = ? WHERE status = 'running'")
+    .run(new Date().toISOString(), 'Generation interrupted by restart');
 }

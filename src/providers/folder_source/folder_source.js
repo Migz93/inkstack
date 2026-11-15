@@ -1,7 +1,7 @@
 // Folder Image Source Provider
 // Returns normalized ImageData
 
-import { readdir, stat } from 'fs/promises';
+import { readdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
 
@@ -11,7 +11,7 @@ const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.bmp'];
 const cursors = new Map();
 
 export async function fetchData(config, instanceName, instanceId) {
-  const { path: folderPath, rotationMode } = config;
+  const { path: folderPath, rotationMode = 'random' } = config;
 
   if (!existsSync(folderPath)) {
     throw new Error(`Folder not found: ${folderPath}`);

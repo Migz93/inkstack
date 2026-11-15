@@ -23,7 +23,7 @@ export function getSettings(): GlobalSettings {
 
   for (const row of rows) {
     const key = row.key as keyof GlobalSettings;
-    if (key in settings) {
+    if (Object.hasOwn(settings, key)) {
       try {
         (settings as Record<string, unknown>)[key] = JSON.parse(row.value_json);
       } catch {
@@ -66,9 +66,11 @@ export function setSetting<K extends keyof GlobalSettings>(
 }
 
 export function updateSettings(updates: Partial<GlobalSettings>): void {
-  for (const [key, value] of Object.entries(updates)) {
-    if (key in DEFAULT_SETTINGS) {
-      setSetting(key as keyof GlobalSettings, value as GlobalSettings[keyof GlobalSettings]);
+  getDb().transaction(() => {
+    for (const [key, value] of Object.entries(updates)) {
+      if (Object.hasOwn(DEFAULT_SETTINGS, key)) {
+        setSetting(key as keyof GlobalSettings, value as GlobalSettings[keyof GlobalSettings]);
+      }
     }
-  }
+  })();
 }
