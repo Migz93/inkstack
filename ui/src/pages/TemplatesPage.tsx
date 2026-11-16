@@ -49,14 +49,14 @@ export function TemplatesPage() {
                     <CardDescription>{template.description}</CardDescription>
                   </div>
                   <div className="flex gap-2">
-                    <span className={`px-2 py-1 rounded text-xs ${
+                    <span className={`px-2 py-1 rounded-sm text-xs ${
                       template.isBuiltIn
                         ? 'bg-blue-100 text-blue-800'
                         : 'bg-purple-100 text-purple-800'
                     }`}>
                       {template.isBuiltIn ? 'Built-in' : 'Custom'}
                     </span>
-                    <span className={`px-2 py-1 rounded text-xs ${
+                    <span className={`px-2 py-1 rounded-sm text-xs ${
                       template.enabled
                         ? 'bg-green-100 text-green-800'
                         : 'bg-gray-100 text-gray-800'
@@ -76,7 +76,7 @@ export function TemplatesPage() {
                       {template.slots.map((slot) => (
                         <span
                           key={slot.slotId}
-                          className="px-2 py-1 bg-muted rounded text-xs"
+                          className="px-2 py-1 bg-muted rounded-sm text-xs"
                         >
                           {slot.label || slot.slotId} ({slot.category})
                           {slot.min > 0 && <span className="text-destructive ml-1">*</span>}

@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [rebuild]
   push:
     branches: [rebuild]
   workflow_dispatch:

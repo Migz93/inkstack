@@ -142,7 +142,7 @@ export function DevicesPage() {
                   </div>
                   <button
                     onClick={() => handleToggleEnabled(device)}
-                    className={`px-2 py-1 rounded text-xs font-medium ${
+                    className={`px-2 py-1 rounded-sm text-xs font-medium ${
                       device.enabled
                         ? 'bg-green-100 text-green-800 hover:bg-green-200'
                         : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
@@ -159,7 +159,7 @@ export function DevicesPage() {
                       {device.screens.map((screen) => (
                         <span
                           key={screen.id}
-                          className="px-2 py-1 bg-muted rounded text-xs"
+                          className="px-2 py-1 bg-muted rounded-sm text-xs"
                         >
                           {screen.name} ({screen.width}×{screen.height})
                         </span>

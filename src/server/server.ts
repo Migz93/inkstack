@@ -28,7 +28,11 @@ export function createServer(): express.Application {
     }
     next();
   });
-  app.use(express.json());
+  app.use(express.json(), (req, _res, next) => {
+    // Express 5 leaves the body undefined when there is no payload.
+    req.body ??= {};
+    next();
+  });
 
   // Sessions (initialized after database is ready)
   app.use(initializeSessionMiddleware());
@@ -56,7 +60,7 @@ export function createServer(): express.Application {
     app.use(express.static(UI_DIST_DIR));
 
     // SPA fallback - serve index.html for all non-API routes
-    app.get('*', (req, res, next) => {
+    app.get('/{*path}', (req, res, next) => {
       // Skip API, screen, and auth routes
       if (req.path.startsWith('/api') || req.path.startsWith('/images') || req.path.startsWith('/auth') || req.path.startsWith('/health')) {
         return next();
