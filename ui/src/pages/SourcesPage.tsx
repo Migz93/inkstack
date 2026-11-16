@@ -323,7 +323,7 @@ export function SourcesPage() {
                           </div>
                           <button
                             onClick={() => handleToggleEnabled(source)}
-                            className={`px-2 py-1 rounded text-xs font-medium ${
+                            className={`px-2 py-1 rounded-sm text-xs font-medium ${
                               source.enabled
                                 ? 'bg-green-100 text-green-800 hover:bg-green-200'
                                 : 'bg-gray-100 text-gray-800 hover:bg-gray-200'

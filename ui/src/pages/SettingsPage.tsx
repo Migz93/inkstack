@@ -346,7 +346,7 @@ export function SettingsPage() {
                             {plugin.slots.map((slot) => (
                               <span
                                 key={slot.slotId}
-                                className="text-xs px-2 py-1 bg-secondary rounded"
+                                className="text-xs px-2 py-1 bg-secondary rounded-sm"
                               >
                                 {slot.label || slot.slotId} ({slot.category})
                               </span>

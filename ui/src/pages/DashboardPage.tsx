@@ -157,7 +157,7 @@ export function DashboardPage() {
                         {device.screenCount || 0} screen(s)
                       </div>
                     </div>
-                    <div className={`px-2 py-1 rounded text-xs ${
+                    <div className={`px-2 py-1 rounded-sm text-xs ${
                       device.enabled
                         ? 'bg-green-100 text-green-800'
                         : 'bg-gray-100 text-gray-800'
@@ -185,7 +185,7 @@ export function DashboardPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm">Playwright</span>
-                <span className={`px-2 py-1 rounded text-xs ${
+                <span className={`px-2 py-1 rounded-sm text-xs ${
                   diagnostics?.playwright.available
                     ? 'bg-green-100 text-green-800'
                     : 'bg-red-100 text-red-800'

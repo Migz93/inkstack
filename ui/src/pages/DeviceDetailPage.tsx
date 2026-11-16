@@ -493,7 +493,7 @@ export function DeviceDetailPage() {
                     key={imageReloadKey}
                     src={`${baseUrl}/images/${screen.publicToken}.png?t=${imageReloadKey}`}
                     alt={`Preview of ${screen.name}`}
-                    className="w-full h-auto border rounded cursor-pointer hover:opacity-80 transition-opacity"
+                    className="w-full h-auto border rounded-sm cursor-pointer hover:opacity-80 transition-opacity"
                     style={{
                       transform: screen.flipOutput && screen.flipPreview ? 'rotate(180deg)' : 'none'
                     }}
