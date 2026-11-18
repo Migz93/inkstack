@@ -11,7 +11,7 @@ on a schedule.
 - Screen settings include typography, orientation, and an optional six-colour
   e-ink palette. Each screen has a replaceable image link.
 - Device settings include schedule overrides, default fonts, and generation history.
-- The [EE04 USB bench build](docs/ee04-setup.md) can check in and fetch an assigned PNG.
+- [Flash and pair an EE04 from the browser](docs/ee04-setup.md), then have it check in and fetch an assigned PNG.
 
 ## Run with Docker
 

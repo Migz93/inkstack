@@ -15,7 +15,9 @@ python3 -m unittest discover -s .devcontainer -p test_manage.py
 The integration test uses disposable storage and a local calendar. It exercises
 admin setup, PNG delivery, source assignment and failure, link replacement,
 template changes, scheduling, history, fonts, and custom plugin enablement.
-The EE04 simulation checks registration, assignments, PNG downloads, telemetry, and credential rotation.
+The EE04 simulation checks browser flashing orchestration with a mock flasher,
+USB provisioning, assignments, PNG downloads, telemetry, and credential
+rotation. Flashing a physical board still requires a hardware test.
 Provider tests cover the six built-ins using local files or mocked responses.
 Template tests exercise Hub settings and all Calendar views.
 

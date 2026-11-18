@@ -45,6 +45,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       path.join(fonts, 'Fixture Mono.ttf')),
   ]);
   await mkdir(app);
+  const binaries = path.join(app, 'firmware', 'seeed-ee04');
+  await mkdir(binaries, { recursive: true });
+  for (const name of ['bootloader.bin', 'partitions.bin', 'boot-app.bin', 'application.bin']) {
+    await writeFile(path.join(binaries, name), Buffer.from([0xe9, 1, 2, 3]));
+  }
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
     symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
@@ -148,11 +153,75 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('button', { name: 'Hardware' }).click();
     await page.getByLabel('Board', { exact: true }).selectOption(boardId);
     await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
-    await page.getByRole('button', { name: 'Create setup credential' }).click();
-    const command = page.getByLabel('USB setup command');
-    await command.waitFor();
-    const { token } = JSON.parse(await command.inputValue());
+    await page.getByRole('button', { name: 'Flash & Pair' }).click();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'serial', {
+        configurable: true,
+        value: { requestPort: async () => { throw new DOMException('No selection', 'NotFoundError'); } },
+      });
+    });
+    await page.getByLabel('Wi-Fi network name').fill('Fixture Wi-Fi');
+    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.getByLabel('Inkstack HTTP address').fill('http://inkstack.example:9305');
+    await page.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await page.getByText('Select the board’s USB port to continue.').waitFor();
+    assert.equal(await (await request.get(hardwarePath)).json(), null);
+    assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/not-a-firmware-file')).status(), 404);
+    await page.route('**/assets/lib-*.js', route => route.fulfill({
+      contentType: 'text/javascript',
+      body: [
+        'export class Transport { async disconnect() {} }',
+        'export class ESPLoader {',
+        '  chip = { CHIP_NAME: "ESP32-S3" };',
+        '  async main() {}',
+        '  async writeFlash(options) {',
+        '    window.flashedAddresses = options.fileArray.map(file => file.address);',
+        '    options.fileArray.forEach((file, i) => options.reportProgress(i, file.data.length, file.data.length));',
+        '  }',
+        '  async after() {}',
+        '}',
+      ].join('\n'),
+    }));
+    await page.evaluate(({ bench, checkInPath }) => {
+      const encoder = new TextEncoder();
+      let inbox;
+      const port = {
+        readable: new ReadableStream({ start(controller) { inbox = controller; } }),
+        writable: new WritableStream({
+          async write(bytes) {
+            const line = new TextDecoder().decode(bytes).trim();
+            if (line === 'INKSTACK_HELLO') {
+              inbox.enqueue(encoder.encode('INKSTACK_READY seeed-ee04\n'));
+              return;
+            }
+            const config = JSON.parse(line);
+            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password') {
+              inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
+              return;
+            }
+            window.fixtureDeviceToken = config.token;
+            await fetch(checkInPath, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token },
+              body: JSON.stringify(bench),
+            });
+            inbox.enqueue(encoder.encode('INKSTACK_SAVED\n'));
+          },
+        }),
+        async open() {},
+        async close() {},
+      };
+      Object.defineProperty(navigator, 'serial', {
+        configurable: true,
+        value: { requestPort: async () => port },
+      });
+    }, { bench, checkInPath });
+    await page.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await page.getByText('The board is paired and has checked in to Inkstack.').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.flashedAddresses), [0x0, 0x8000, 0xe000, 0x10000]);
+    const token = await page.evaluate(() => window.fixtureDeviceToken);
     assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
 
     const headers = { Authorization: 'Bearer ' + token };
     const post = (data = bench) => request.post(checkInPath, { data, headers });

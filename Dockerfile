@@ -1,3 +1,24 @@
+FROM --platform=$BUILDPLATFORM node:22.23.5-bookworm AS firmware
+ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino/data \
+    ARDUINO_DIRECTORIES_DOWNLOADS=/opt/arduino/downloads \
+    ARDUINO_DIRECTORIES_USER=/opt/arduino/user \
+    ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+RUN set -eu; \
+    case "$(uname -m)" in x86_64) asset=Linux_64bit ;; aarch64) asset=Linux_ARM64 ;; *) exit 1 ;; esac; \
+    curl --fail --silent --show-error --retry 3 --location \
+      "https://downloads.arduino.cc/arduino-cli/arduino-cli_1.2.2_$asset.tar.gz" -o /tmp/arduino-cli.tar.gz; \
+    tar -xzf /tmp/arduino-cli.tar.gz -C /usr/local/bin arduino-cli; \
+    arduino-cli core update-index; \
+    arduino-cli core install esp32:esp32@3.3.11; \
+    arduino-cli lib install ArduinoJson@7.4.2
+COPY firmware/inkstack_ee04 /src/inkstack_ee04
+RUN arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3_Plus --output-dir /tmp/ee04 /src/inkstack_ee04 \
+    && install -d /out/seeed-ee04 \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bootloader.bin /out/seeed-ee04/bootloader.bin \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.partitions.bin /out/seeed-ee04/partitions.bin \
+    && install -m 644 /opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin /out/seeed-ee04/boot-app.bin \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bin /out/seeed-ee04/application.bin
+
 FROM node:22.23.5-bookworm AS backend
 WORKDIR /app
 COPY package*.json ./
@@ -28,6 +49,7 @@ RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && install -d -o node -g node -m 700 /config \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=firmware /out ./firmware
 USER node
 EXPOSE 9305
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s \

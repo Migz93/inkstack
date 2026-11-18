@@ -11,4 +11,4 @@ LOCAL.md
 test-results
 playwright-report
 
-firmware
+firmware/**/build

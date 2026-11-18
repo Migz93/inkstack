@@ -1,3 +1,4 @@
+import { FlashDevice } from './FlashDevice';
 import { useEffect, useState } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
 import { Button } from './ui/button';
@@ -95,7 +96,11 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                 </a>
               </div>
             )}
-            <div className="flex flex-wrap gap-2">
+            {board && <FlashDevice key={board.id} deviceId={deviceId} board={board}
+              alreadyPaired={!!connection} onConnection={setConnection} />}
+            <details className="space-y-3">
+              <summary className="cursor-pointer text-sm">Manual USB setup</summary>
+              <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !board} onClick={() => {
                 if (connection && !window.confirm('Replace the credential? The previously configured board will lose access.')) return;
                 void update(async () => {
@@ -131,6 +136,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   onFocus={event => event.target.select()} />
               </div>
             )}
+            </details>
             {hardwareMatchesSelection && (
               <>
                 <dl className="grid gap-3 text-sm sm:grid-cols-2">

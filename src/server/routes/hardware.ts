@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
@@ -6,7 +7,7 @@ import { boards, getBoard } from '../../hardware/boards.js';
 import {
   authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment,
 } from '../../hardware/devices.js';
-import { getOutputPath } from '../../storage/paths.js';
+import { APP_DIR, getOutputPath } from '../../storage/paths.js';
 
 const boardInput = z.object({ boardId: z.string() });
 const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
@@ -32,6 +33,20 @@ hardwareAdminRouter.use((_req, res, next) => {
 });
 
 hardwareAdminRouter.get('/boards', (_req, res) => res.json(boards));
+hardwareAdminRouter.get('/firmware/:boardId/:file', (req, res, next) => {
+  const board = getBoard(req.params.boardId);
+  const file = board?.flash.files.find(entry => entry.name === req.params.file);
+  if (!board || !file) return res.sendStatus(404);
+
+  res.sendFile(path.resolve(APP_DIR, 'firmware', board.id, file.name), { cacheControl: false }, error => {
+    if (!error) return;
+    if ('status' in error && error.status === 404 && !res.headersSent) {
+      return res.status(404).json({ error: 'This Inkstack image does not contain the board firmware.' });
+    }
+    next(error);
+  });
+});
+
 hardwareAdminRouter.get('/devices/:id', (req, res) => {
   if (!getDeviceById(req.params.id)) return res.status(404).json({ error: 'Device not found' });
   res.json(getHardware(req.params.id));

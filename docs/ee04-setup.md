@@ -5,7 +5,37 @@ with a XIAO ESP32-S3 Plus. For the USB bench test, connect the board with a
 USB-C data cable and leave the display connections empty. The firmware leaves
 the display pins idle and sends a check-in every 30 seconds while it is online.
 
-## Flash the test build
+## Flash & Pair in Inkstack
+
+1. Open Inkstack in desktop Chrome or Edge over HTTPS or through localhost.
+   Connect the EE04 to the computer running the browser with a USB data cable.
+2. Open the Inkstack device, select **Hardware**, choose the EE04, then click
+   **Flash & Pair**. Enter the Wi-Fi network name and password.
+3. Click **Select USB board and flash** and choose its serial port. Inkstack
+   installs the board firmware, provisions Wi-Fi over USB, and waits for the
+   first check-in. If the browser loses the USB port when the board resets,
+   use **Reconnect USB and retry Wi-Fi setup** to finish pairing.
+4. Assign a screen and generate its image to see **PNG received** on a
+   subsequent check-in.
+
+The Wi-Fi password is sent directly over USB. If Inkstack is behind a proxy
+or opened through localhost, check **Board’s Inkstack address**. Use the
+local HTTP address that the board can reach from Wi-Fi.
+
+Browser USB access requires a secure browser origin. If your Inkstack
+installation is HTTP-only and you already have SSH access to the server,
+run the following on the computer with the USB cable, replacing the account
+and host with your own. Open `http://localhost:9305` in the browser and
+enter the server's actual LAN HTTP address in **Board’s Inkstack address**.
+
+```sh
+ssh -N -L 9305:127.0.0.1:9305 user@inkstack-server
+```
+
+[Chrome Web Serial requirements](https://developer.chrome.com/docs/capabilities/serial)
+
+## Manual USB fallback
+### Flash the test build
 
 In Arduino IDE, add Espressif's ESP32 board index, install **esp32 3.3.11**,
 and install **ArduinoJson 7.4.2** from the library manager. Open
@@ -25,10 +55,10 @@ arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3_Plus --output-dir /tmp/inkst
 [Seeed board setup](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) ·
 [Espressif USB flashing](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/esptool/basic-commands.html)
 
-## Pair and check in
+### Pair and check in
 
 1. In Inkstack, open a device and select **Hardware**. Select the EE04 and
-   create a setup credential.
+   open **Manual USB setup**, and create a setup credential.
 2. Copy the JSON line from Inkstack. On your computer, fill in the Wi-Fi
    network name and password. Set `server` to the reachable Inkstack HTTP
    address on your local network. Use the trusted LAN for this bench firmware.

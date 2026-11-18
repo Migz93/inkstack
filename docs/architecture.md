@@ -20,10 +20,10 @@ checks in, receives the current assignments, retrieves their PNGs, and reports
 the transfer results. Administrative registration and assignment changes use
 the regular signed-in UI.
 
-The first firmware build supports the XIAO EE04 over USB provisioning. See
+The first firmware build supports the XIAO EE04 with browser USB flashing and provisioning. See
 the [bench setup guide](ee04-setup.md). Further board builds can reuse the
-same API with their own GPIO profiles and panel drivers. Panel decoding,
-battery measurements, and browser-based flashing remain separate work.
+same API with their own GPIO profiles and panel drivers. Panel decoding and
+battery measurements remain separate work.
 
 ## Future features
 

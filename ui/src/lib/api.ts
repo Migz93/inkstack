@@ -250,6 +250,7 @@ export interface BoardProfile {
   id: string;
   name: string;
   chip: string;
+  flash: { chip: string; files: { name: string; address: number }[] };
   guideUrl: string;
   connectors: string[];
   setup: string;

@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.1.0-setup";
+constexpr char FIRMWARE_VERSION[] = "0.2.0-setup";
 constexpr uint32_t CHECK_IN_INTERVAL_MS = 30000;
 constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 15000;
 constexpr size_t MAX_COMMAND = 1024;
@@ -99,10 +99,12 @@ void connectWifi() {
 void configureFromUsb(const String &json) {
   Settings candidate;
   if (!readSettings(json, candidate)) {
+    Serial.println("INKSTACK_CONFIG_ERROR");
     Serial.println("Invalid setup JSON. Expected server, ssid, password and token.");
     return;
   }
   if (storage.putString("config", json) == 0) {
+    Serial.println("INKSTACK_CONFIG_ERROR");
     Serial.println("Could not save configuration.");
     return;
   }
@@ -111,6 +113,7 @@ void configureFromUsb(const String &json) {
   for (auto &report : reports) report = {};
   WiFi.disconnect();
   connectWifi();
+  Serial.println("INKSTACK_SAVED");
   Serial.println("Configuration saved. Connecting to Wi-Fi.");
 }
 
@@ -119,6 +122,7 @@ void readUsb() {
     const int byte = Serial.read();
     if (byte == '\n') {
       if (oversized) Serial.println("Setup line too long.");
+      else if (command == "INKSTACK_HELLO") Serial.printf("INKSTACK_READY %s\n", BOARD_ID);
       else if (!command.isEmpty()) configureFromUsb(command);
       command = "";
       oversized = false;
