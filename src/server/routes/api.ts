@@ -1,4 +1,5 @@
 import cron from 'node-cron';
+import { hardwareAdminRouter } from './hardware.js';
 import { z } from 'zod';
 import { resolveProviderConfig } from '../../plugins/providerConfig.js';
 import { getDb } from '../../db/db.js';
@@ -64,6 +65,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 }
 
 apiRouter.use(requireAuth);
+apiRouter.use('/hardware', hardwareAdminRouter);
 
 const cronExpression = z.string().trim().refine(value => cron.validate(value), 'Enter a valid cron schedule');
 const label = z.string().trim().min(1);

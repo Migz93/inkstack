@@ -1,0 +1,111 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { getDeviceById } from '../../db/repos/devicesRepo.js';
+import { getScreenById } from '../../db/repos/screensRepo.js';
+import { boards, getBoard } from '../../hardware/boards.js';
+import {
+  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment,
+} from '../../hardware/devices.js';
+import { getOutputPath } from '../../storage/paths.js';
+
+const boardInput = z.object({ boardId: z.string() });
+const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
+const checkInInput = z.object({
+  boardId: z.string(),
+  firmwareVersion: z.string().trim().min(1).max(64),
+  wifiRssi: z.number().int().min(-127).max(0).optional(),
+  uptimeSeconds: z.number().int().nonnegative().max(4_294_967_295).optional(),
+  batteryMv: z.number().int().min(1).max(6000).optional(),
+  results: z.array(z.object({
+    outputId: z.string().min(1).max(32),
+    screenId: z.uuid(),
+    status: z.enum(['received', 'unavailable', 'failed']),
+  })).max(8).default([]),
+});
+
+export const hardwareAdminRouter = Router();
+export const firmwareRouter = Router();
+
+hardwareAdminRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+hardwareAdminRouter.get('/boards', (_req, res) => res.json(boards));
+hardwareAdminRouter.get('/devices/:id', (req, res) => {
+  if (!getDeviceById(req.params.id)) return res.status(404).json({ error: 'Device not found' });
+  res.json(getHardware(req.params.id));
+});
+
+hardwareAdminRouter.post('/devices/:id/credential', (req, res) => {
+  const device = getDeviceById(req.params.id);
+  if (!device) return res.status(404).json({ error: 'Device not found' });
+  const input = boardInput.safeParse(req.body);
+  if (!input.success || !getBoard(input.data.boardId)) return res.status(400).json({ error: 'Select a supported board' });
+  res.json({ credential: issueCredential(device.id, input.data.boardId) });
+});
+
+hardwareAdminRouter.put('/devices/:id/assignment', (req, res) => {
+  const hardware = getHardware(req.params.id);
+  if (!hardware) return res.status(404).json({ error: 'Set up a board first' });
+  const input = assignmentInput.safeParse(req.body);
+  if (!input.success || !getBoard(hardware.boardId)?.outputs.some(output => output.id === input.data.outputId)) {
+    return res.status(400).json({ error: 'Choose a supported display output' });
+  }
+  if (input.data.screenId && getScreenById(input.data.screenId)?.deviceId !== hardware.deviceId) {
+    return res.status(400).json({ error: 'Choose a screen belonging to this device' });
+  }
+  setAssignment(hardware.deviceId, input.data.outputId, input.data.screenId);
+  res.json(getHardware(hardware.deviceId));
+});
+
+hardwareAdminRouter.delete('/devices/:id', (req, res) => {
+  if (!getDeviceById(req.params.id)) return res.status(404).json({ error: 'Device not found' });
+  removeHardware(req.params.id);
+  res.json({ success: true });
+});
+
+firmwareRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+firmwareRouter.post('/check-in', (req, res) => {
+  const device = authenticateDevice(req.get('Authorization'));
+  if (!device) return res.status(401).json({ error: 'Invalid device credential' });
+  const input = checkInInput.safeParse(req.body);
+  const board = getBoard(device.boardId);
+  if (!input.success || !board || board.id !== input.data.boardId) {
+    return res.status(400).json({ error: 'Invalid check-in for this board' });
+  }
+  saveCheckIn(device.deviceId, input.data);
+  const hardware = getHardware(device.deviceId)!;
+  res.json({
+    deviceId: device.deviceId,
+    outputs: board.outputs.map(output => {
+      const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;
+      const screen = screenId ? getScreenById(screenId) : null;
+      return {
+        id: output.id,
+        screen: screen ? {
+          id: screen.id, name: screen.name, width: screen.width, height: screen.height,
+          imagePath: '/api/firmware/v1/outputs/' + output.id + '/' + screen.id + '.png',
+        } : null,
+      };
+    }),
+  });
+});
+
+firmwareRouter.get('/outputs/:outputId/:screenId.png', (req, res, next) => {
+  const device = authenticateDevice(req.get('Authorization'));
+  if (!device) return res.status(401).json({ error: 'Invalid device credential' });
+  const assignment = getHardware(device.deviceId)?.assignments.find(item => item.outputId === req.params.outputId);
+  const screen = assignment?.screenId === req.params.screenId ? getScreenById(req.params.screenId) : null;
+  if (screen?.deviceId !== device.deviceId) return res.sendStatus(404);
+
+  res.sendFile(getOutputPath(device.deviceId, screen.id), { cacheControl: false }, error => {
+    if (!error) return;
+    if ('status' in error && error.status === 404 && !res.headersSent) return res.sendStatus(404);
+    next(error);
+  });
+});

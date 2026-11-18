@@ -1,3 +1,4 @@
+import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceSettings } from '../components/DeviceSettings';
 import { DeviceHistory } from '../components/DeviceHistory';
 import { useState, useEffect } from 'react';
@@ -12,7 +13,7 @@ import { ArrowLeft, Plus, Play, RefreshCw, Trash2, Settings, X } from 'lucide-re
 export function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [fonts, setFonts] = useState<string[]>([]);
-  const [devicePanel, setDevicePanel] = useState<'settings' | 'history' | null>(null);
+  const [devicePanel, setDevicePanel] = useState<'settings' | 'history' | 'hardware' | null>(null);
   const [pageError, setPageError] = useState('');
   const [device, setDevice] = useState<Device | null>(null);
   const [screens, setScreens] = useState<Screen[]>([]);
@@ -345,7 +346,12 @@ export function DeviceDetailPage() {
           onClick={() => setDevicePanel(devicePanel === 'history' ? null : 'history')}>
           Generation history
         </Button>
+        <Button variant="outline" size="sm" aria-expanded={devicePanel === 'hardware'}
+          onClick={() => setDevicePanel(devicePanel === 'hardware' ? null : 'hardware')}>
+          Hardware
+        </Button>
       </div>
+      {devicePanel === 'hardware' && <DeviceHardware key={device.id} deviceId={device.id} screens={screens} />}
       {devicePanel === 'settings' && <DeviceSettings key={device.id} device={device} fonts={fonts} onSaved={loadData} />}
       {devicePanel === 'history' && <DeviceHistory key={imageReloadKey} deviceId={device.id} screens={screens} />}
 

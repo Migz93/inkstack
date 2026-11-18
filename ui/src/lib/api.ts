@@ -22,6 +22,20 @@ async function fetchApi<T>(
 }
 
 export const api = {
+  getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
+  getHardware: (id: string, signal?: AbortSignal) =>
+    fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal }),
+  createDeviceCredential: (id: string, boardId: string) =>
+    fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
+      method: 'POST', body: JSON.stringify({ boardId }),
+    }),
+  setHardwareAssignment: (id: string, outputId: string, screenId: string | null) =>
+    fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/assignment', {
+      method: 'PUT', body: JSON.stringify({ outputId, screenId }),
+    }),
+  removeHardware: (id: string) =>
+    fetchApi<{ success: boolean }>('/api/hardware/devices/' + id, { method: 'DELETE' }),
+
   // Auth
   getSetupStatus: () => fetchApi<{ needsSetup: boolean }>('/auth/setup-status'),
   setup: (data: { username: string; password: string }) =>
@@ -230,4 +244,29 @@ export interface Diagnostics {
   templates: { total: number; enabled: number; builtIn: number; custom: number };
   playwright: { available: boolean };
   environment: { nodeVersion: string; platform: string };
+}
+
+export interface BoardProfile {
+  id: string;
+  name: string;
+  chip: string;
+  guideUrl: string;
+  connectors: string[];
+  setup: string;
+  outputs: { id: string; label: string }[];
+}
+
+export interface HardwareConnection {
+  boardId: string;
+  lastSeenAt: string | null;
+  firmwareVersion: string | null;
+  wifiRssi: number | null;
+  uptimeSeconds: number | null;
+  batteryMv: number | null;
+  assignments: {
+    outputId: string;
+    screenId: string | null;
+    status: 'received' | 'unavailable' | 'failed' | null;
+    reportedAt: string | null;
+  }[];
 }

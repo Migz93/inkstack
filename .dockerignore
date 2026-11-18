@@ -10,3 +10,5 @@ LOCAL.md
 **/*.db*
 test-results
 playwright-report
+
+firmware

@@ -6,6 +6,7 @@ import { initializeSessionMiddleware } from '../auth/sessions.js';
 import { publicRouter } from './routes/public.js';
 import { authRouter } from './routes/auth.js';
 import { apiRouter } from './routes/api.js';
+import { firmwareRouter } from './routes/hardware.js';
 import { needsSetup } from '../auth/setupWizard.js';
 import { UI_DIST_DIR } from '../storage/paths.js';
 import { existsSync } from 'fs';
@@ -53,6 +54,7 @@ export function createServer(): express.Application {
   app.use('/auth', authRouter);
 
   // API routes (auth required)
+  app.use('/api/firmware/v1', firmwareRouter);
   app.use('/api', apiRouter);
 
   // Serve static UI files

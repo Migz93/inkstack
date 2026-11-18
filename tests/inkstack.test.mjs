@@ -138,6 +138,77 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(png.readUInt32BE(16), 800);
   assert.equal(png.readUInt32BE(20), 480);
 
+  await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {
+    const boardId = 'seeed-ee04';
+    const bench = { boardId, firmwareVersion: '0.1.0-setup', wifiRssi: -61, uptimeSeconds: 5 };
+    const hardwarePath = '/api/hardware/devices/' + device.id;
+    const checkInPath = '/api/firmware/v1/check-in';
+
+    assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
+    await page.getByRole('button', { name: 'Hardware' }).click();
+    await page.getByLabel('Board', { exact: true }).selectOption(boardId);
+    await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
+    await page.getByRole('button', { name: 'Create setup credential' }).click();
+    const command = page.getByLabel('USB setup command');
+    await command.waitFor();
+    const { token } = JSON.parse(await command.inputValue());
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+
+    const headers = { Authorization: 'Bearer ' + token };
+    const post = (data = bench) => request.post(checkInPath, { data, headers });
+    let checkIn = await post();
+    assert.equal(checkIn.status(), 200);
+    assert.deepEqual((await checkIn.json()).outputs, [{ id: 'display', screen: null }]);
+    assert.equal((await post({ ...bench, boardId: 'unsupported' })).status(), 400);
+
+    await page.getByLabel('Display assignment').selectOption(screen.id);
+    const outputUrl = '/api/firmware/v1/outputs/display/' + screen.id + '.png';
+    checkIn = await post();
+    const assigned = (await checkIn.json()).outputs[0].screen;
+    assert.equal(assigned.imagePath, outputUrl);
+    assert.equal(assigned.id, screen.id);
+    assert.equal((await request.get(outputUrl)).status(), 401);
+
+    const image = await request.get(outputUrl, { headers });
+    assert.equal(image.status(), 200);
+    assert.deepEqual(await image.body(), png);
+
+    const other = await save('POST', '/api/devices', { name: 'Other board' });
+    const otherScreen = await save('POST', '/api/devices/' + other.id + '/screens', {
+      name: 'Other screen', width: 400, height: 240, templateId: 'hub',
+    });
+    const otherImage = '/api/firmware/v1/outputs/display/' + otherScreen.id + '.png';
+    assert.equal((await request.get(otherImage, { headers })).status(), 404);
+    const invalid = await request.put(hardwarePath + '/assignment', {
+      data: { outputId: 'display', screenId: otherScreen.id },
+    });
+    assert.equal(invalid.status(), 400);
+
+    checkIn = await post({ ...bench, results: [{ outputId: 'display', screenId: screen.id, status: 'received' }] });
+    assert.equal(checkIn.status(), 200);
+    const status = await (await request.get(hardwarePath)).json();
+    assert.equal(status.wifiRssi, bench.wifiRssi);
+    assert.equal(status.firmwareVersion, bench.firmwareVersion);
+    assert(status.lastSeenAt);
+    assert.equal(status.assignments[0].status, 'received');
+    assert(!JSON.stringify(status).includes(token));
+    await page.getByText('-61 dBm', { exact: true }).waitFor();
+    await page.getByText(/PNG received/).waitFor();
+
+    await save('PUT', hardwarePath + '/assignment', { outputId: 'display', screenId: null });
+    const stale = await post({ ...bench, results: [{ outputId: 'display', screenId: screen.id, status: 'received' }] });
+    assert.deepEqual((await stale.json()).outputs, [{ id: 'display', screen: null }]);
+    assert.equal((await request.get(outputUrl, { headers })).status(), 404);
+    const cleared = await (await request.get(hardwarePath)).json();
+    assert.equal(cleared.assignments[0].status, null);
+
+    await save('POST', hardwarePath + '/credential', { boardId });
+    assert.equal((await post()).status(), 401);
+    await save('DELETE', hardwarePath, {});
+    await save('DELETE', '/api/devices/' + other.id, {});
+    await page.getByRole('button', { name: 'Hardware' }).click();
+  });
+
   await page.getByRole('button', { name: 'Device settings' }).click();
   await page.getByLabel('Device name').fill('Renamed display');
   await page.getByLabel('Generation schedule').selectOption('override');
@@ -145,7 +216,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('button', { name: 'Save device settings' }).click();
   await page.getByRole('heading', { name: 'Renamed display - Screens' }).waitFor();
   await page.getByRole('button', { name: 'Generation history' }).click();
-  const archive = page.getByRole('link', { name: 'Agenda · PNG' });
+  const archive = page.getByRole('link', { name: 'Agenda · PNG' }).first();
   await archive.waitFor();
   const archiveResponse = await request.get(await archive.getAttribute('href'));
   assert.deepEqual(await archiveResponse.body(), png);
