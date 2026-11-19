@@ -153,7 +153,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('button', { name: 'Hardware' }).click();
     await page.getByLabel('Board', { exact: true }).selectOption(boardId);
     await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
-    await page.getByRole('button', { name: 'Flash & Pair' }).click();
+    await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'serial', {
         configurable: true,
@@ -163,10 +163,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByLabel('Wi-Fi network name').fill('Fixture Wi-Fi');
     await page.getByLabel('Wi-Fi password').fill('fixture password');
     await page.getByLabel('Inkstack HTTP address').fill('http://inkstack.example:9305');
-    await page.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
     await page.getByText('Select the board’s USB port to continue.').waitFor();
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/not-a-firmware-file')).status(), 404);
+    await page.getByRole('region', { name: 'Flash and pair' }).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Flash & Pair' }).click();
+    await page.getByLabel('Wi-Fi password').fill('fixture password');
     await page.route('**/assets/lib-*.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: [
@@ -185,11 +188,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.evaluate(({ bench, checkInPath }) => {
       const encoder = new TextEncoder();
       let inbox;
+      let signalsReady = false;
       const port = {
         readable: new ReadableStream({ start(controller) { inbox = controller; } }),
         writable: new WritableStream({
           async write(bytes) {
             const line = new TextDecoder().decode(bytes).trim();
+            if (!signalsReady) return;
             if (line === 'INKSTACK_HELLO') {
               inbox.enqueue(encoder.encode('INKSTACK_READY seeed-ee04\n'));
               return;
@@ -208,6 +213,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
             inbox.enqueue(encoder.encode('INKSTACK_SAVED\n'));
           },
         }),
+        async setSignals(signals) {
+          signalsReady = signals.dataTerminalReady === true && signals.requestToSend === true;
+        },
         async open() {},
         async close() {},
       };

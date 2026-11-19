@@ -14,9 +14,13 @@ the display pins idle and sends a check-in every 30 seconds while it is online.
 3. Click **Select USB board and flash** and choose its serial port. Inkstack
    installs the board firmware, provisions Wi-Fi over USB, and waits for the
    first check-in. If the browser loses the USB port when the board resets,
-   use **Reconnect USB and retry Wi-Fi setup** to finish pairing.
+   press Reset once and use **Connect USB and save Wi-Fi settings** to finish pairing.
 4. Assign a screen and generate its image to see **PNG received** on a
    subsequent check-in.
+
+For a board already flashed with Inkstack, choose **Set up Wi-Fi** in the
+Hardware tab. This also lets you retry setup after reopening the page. Press
+Reset once and select the board's current port if it was just flashed.
 
 The Wi-Fi password is sent directly over USB. If Inkstack is behind a proxy
 or opened through localhost, check **Board’s Inkstack address**. Use the

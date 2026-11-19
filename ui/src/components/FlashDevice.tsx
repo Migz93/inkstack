@@ -111,7 +111,14 @@ export function FlashDevice({ deviceId, board, alreadyPaired, onConnection }: {
     credential.current = '';
   }
 
-  if (!open) return <Button onClick={() => setOpen(true)}>Flash &amp; Pair</Button>;
+  if (!open) return (
+    <div className="flex flex-wrap gap-2">
+      <Button onClick={() => setOpen(true)}>Flash &amp; Pair</Button>
+      <Button variant="outline" onClick={() => { setCompletedFlash(true); setOpen(true); }}>
+        Set up Wi-Fi
+      </Button>
+    </div>
+  );
 
   const supported = window.isSecureContext && !!getSerial();
   return (
@@ -126,6 +133,9 @@ export function FlashDevice({ deviceId, board, alreadyPaired, onConnection }: {
       ) : (
         <form onSubmit={submit} className="space-y-4">
           <p className="text-sm text-muted-foreground">Connect the EE04 to this computer with a USB data cable.</p>
+          {completedFlash && <p className="text-sm text-muted-foreground">
+            Use the board’s current USB port to send Wi-Fi settings to the installed Inkstack firmware.
+          </p>}
           {!completedFlash && <p className="text-sm text-muted-foreground">
             Flashing installs Inkstack firmware on the selected board{alreadyPaired ? ' and replaces this device’s pairing' : ''}.
           </p>}
@@ -157,7 +167,7 @@ export function FlashDevice({ deviceId, board, alreadyPaired, onConnection }: {
           )}
           {stage === 'provisioning' && <p role="status" className="text-sm">Sending Wi-Fi settings over USB…</p>}
           {stage === 'verifying' && <p role="status" className="text-sm">Waiting for the first check-in…</p>}
-          <Button type="submit" disabled={busy}>{completedFlash ? 'Reconnect USB and retry Wi-Fi setup' : 'Select USB board and flash'}</Button>
+          <Button type="submit" disabled={busy}>{completedFlash ? 'Connect USB and save Wi-Fi settings' : 'Select USB board and flash'}</Button>
         </form>
       )}
       <Button variant="outline" disabled={busy} onClick={close}>{stage === 'done' ? 'Done' : 'Close'}</Button>

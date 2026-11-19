@@ -69,6 +69,8 @@ export async function provisionFirmware(
   }
 
   try {
+    // TinyUSB CDC needs the host control lines asserted before it can reply.
+    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
     const reader = port.readable?.getReader();
     const writer = port.writable?.getWriter();
     if (!reader || !writer) {
@@ -85,7 +87,7 @@ export async function provisionFirmware(
       const send = (text: string) => writer.write(encoder.encode(text + '\n'));
 
       async function receive(expected: string, retry?: () => Promise<void>) {
-        const deadline = Date.now() + 6000;
+        const deadline = Date.now() + 12000;
         let retryAt = 0;
         while (Date.now() < deadline) {
           let newline = buffer.indexOf('\n');
@@ -110,7 +112,7 @@ export async function provisionFirmware(
           buffer = (buffer + decoder.decode(data.value, { stream: true })).slice(-4096);
           pending = reader!.read().catch(() => ({ done: true, value: undefined }) as const);
         }
-        throw new Error('The board did not respond over USB. Press Reset, then reconnect it to finish setup.');
+        throw new Error('The firmware did not respond on this USB port. Press Reset once, wait for the board to reconnect, then choose its current USB port using Set up Wi-Fi.');
       }
 
       await receive('INKSTACK_READY ' + boardId, () => send('INKSTACK_HELLO'));
