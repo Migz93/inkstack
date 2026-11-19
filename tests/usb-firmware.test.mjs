@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { provisionFirmware } from '../ui/src/lib/usbFirmware.ts';
 
-function fakeBoard(id) {
+function fakeBoard(id, beforeReady = 'log output\r\n', acknowledge = true) {
   const encoder = new TextEncoder();
   const commands = [];
   let inbox;
@@ -16,10 +16,14 @@ function fakeBoard(id) {
         commands.push(line);
         if (!signalsReady) return;
         if (line === 'INKSTACK_HELLO') {
-          inbox.enqueue(encoder.encode('log output\r\nINKSTACK_'));
+          const midway = Math.floor(beforeReady.length / 2);
+          inbox.enqueue(encoder.encode(beforeReady.slice(0, midway)));
+          inbox.enqueue(encoder.encode(beforeReady.slice(midway) + 'INKSTACK_'));
           inbox.enqueue(encoder.encode('READY ' + id + '\r\n'));
         } else {
-          inbox.enqueue(encoder.encode('INKSTACK_SAVED\r\n'));
+          if (acknowledge === 'reject') inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\r\n'));
+          else if (acknowledge) inbox.enqueue(encoder.encode('INKSTACK_SAVED\r\n'));
+          else inbox.close();
         }
       },
     }),
@@ -65,5 +69,56 @@ test('a failed USB control signal stops setup before issuing a credential and re
   }, async () => assert.fail('No credential should be issued before the firmware responds')),
   /USB signals unavailable/);
   assert.deepEqual(board.commands, []);
+  assert(board.isClosed());
+});
+
+
+test('USB diagnostics hide split credential echoes and retain useful firmware messages', async () => {
+  globalThis.window = { setTimeout };
+  const wifi = { ssid: 'private-ssid', password: 'private-password', server: 'http://private-host:9305' };
+  const token = 'private-token';
+  const board = fakeBoard('seeed-ee04', JSON.stringify({ ...wifi, token }) + '\r\nInkstack check-in failed (401).\r\n');
+  const events = [];
+  await provisionFirmware(board.port, 'seeed-ee04', wifi, async () => token, event => events.push(event));
+  const log = JSON.stringify(events);
+  for (const secret of [...Object.values(wifi), token]) assert(!log.includes(secret));
+  assert.match(log, /content hidden for privacy/);
+  assert.match(log, /check-in failure \(code 401\)/);
+  assert.deepEqual(events.filter(event => event.phase).map(event => event.phase), ['opening', 'handshake', 'sending', 'saved']);
+  assert.match(events.at(-1).message, /USB port released/);
+});
+
+test('USB disconnect after sending settings is distinguishable from unsent configuration', async () => {
+  const board = fakeBoard('seeed-ee04', '', false);
+  const events = [];
+  await assert.rejects(provisionFirmware(board.port, 'seeed-ee04', {
+    ssid: 'fixture', password: '', server: 'http://inkstack.example:9305',
+  }, async () => 'fixture-token', event => events.push(event)), /USB port disconnected/);
+  assert(events.some(event => event.phase === 'sending'));
+  assert(!events.some(event => event.phase === 'saved'));
+  assert(board.isClosed());
+});
+
+test('USB silence times out with useful diagnostics and no credential issuance', async t => {
+  let clock = 0;
+  t.mock.method(Date, 'now', () => { clock += 13000; return clock; });
+  const board = fakeBoard('seeed-ee04');
+  const events = [];
+  await assert.rejects(provisionFirmware(board.port, 'seeed-ee04', {
+    ssid: 'fixture', password: '', server: 'http://inkstack.example:9305',
+  }, async () => assert.fail('Silent firmware must not receive credentials'), event => events.push(event)), /firmware did not respond/);
+  assert(events.some(event => /no serial bytes/.test(event.message)));
+  assert(board.isClosed());
+});
+
+
+test('an explicit settings rejection is distinct from losing the saved acknowledgement', async () => {
+  const board = fakeBoard('seeed-ee04', '', 'reject');
+  const events = [];
+  await assert.rejects(provisionFirmware(board.port, 'seeed-ee04', {
+    ssid: 'fixture', password: '', server: 'http://inkstack.example:9305',
+  }, async () => 'fixture-token', event => events.push(event)), /could not save/);
+  assert(events.some(event => event.phase === 'rejected'));
+  assert(!events.some(event => event.phase === 'saved'));
   assert(board.isClosed());
 });

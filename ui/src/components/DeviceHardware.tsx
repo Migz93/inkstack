@@ -1,8 +1,9 @@
 import { FlashDevice } from './FlashDevice';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
+import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Label } from './ui/label';
 
 const downloadLabels = {
@@ -17,11 +18,25 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [boardId, setBoardId] = useState('');
   const [credential, setCredential] = useState('');
   const [busy, setBusy] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
+  const [pollError, setPollError] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const controlsBusy = busy || setupBusy;
+  const receiveConnection = useCallback((value: HardwareConnection | null) => {
+    setConnection(value);
+    setPollError(false);
+    setNow(Date.now());
+  }, []);
 
   useEffect(() => {
     let active = true;
+    setLoaded(false);
+    setCredential('');
+    setConnection(null);
+    setError('');
+    setPollError(false);
     Promise.all([api.getBoardProfiles(), api.getHardware(deviceId)]).then(([profiles, hardware]) => {
       if (!active) return;
       setBoards(profiles);
@@ -33,30 +48,36 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   }, [deviceId]);
 
   useEffect(() => {
-    if (!loaded || busy) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded || controlsBusy) return;
     const controller = new AbortController();
+    let fetching = false;
     const timer = window.setInterval(() => {
-      api.getHardware(deviceId, controller.signal).then(value => {
-        if (!controller.signal.aborted) setConnection(value);
-      }).catch(error => { if (!controller.signal.aborted) setError(error.message); });
+      if (fetching) return;
+      fetching = true;
+      api.getHardware(deviceId, AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])).then(value => {
+        if (!controller.signal.aborted) { setConnection(value); setPollError(false); }
+      }).catch(() => { if (!controller.signal.aborted) setPollError(true); })
+        .finally(() => { fetching = false; });
     }, 5000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [deviceId, loaded, busy]);
+  }, [deviceId, loaded, controlsBusy]);
 
   async function update(operation: () => Promise<void>) {
     setError('');
     setBusy(true);
-    try {
-      await operation();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not update hardware settings.');
-    } finally {
-      setBusy(false);
-    }
+    try { await operation(); }
+    catch (error) { setError(error instanceof Error ? error.message : 'Could not update hardware settings.'); }
+    finally { setBusy(false); }
   }
 
   const board = boards.find(profile => profile.id === boardId);
   const hardwareMatchesSelection = connection && connection.boardId === boardId;
+  const status = pollError ? 'Status unavailable' : connectionStatus(connection?.lastSeenAt ?? null, now);
   const provisionCommand = JSON.stringify({
     server: window.location.protocol === 'http:' ? window.location.origin : 'http://INKSTACK-HOST:9305',
     ssid: '', password: '', token: credential,
@@ -64,112 +85,123 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
   return (
     <Card>
-      <CardHeader><CardTitle>Hardware</CardTitle></CardHeader>
-      <CardContent className="space-y-5">
+      <CardHeader>
+        <CardTitle>Hardware</CardTitle>
+        <CardDescription>Connect a board, assign a screen, and monitor image delivery.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {!loaded && !error && <p>Loading hardware settings…</p>}
-        {loaded && (
-          <>
+        {loaded && <>
+          {hardwareMatchesSelection && <section aria-label="Device connection" className="space-y-3 rounded-md border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">Connection</h3>
+              <span role="status" className={'rounded-full border px-3 py-1 text-xs font-medium ' +
+                (status === 'Online' ? 'border-green-600/40 bg-green-600/10' : status === 'Offline' ? 'border-amber-600/40 bg-amber-600/10' : 'bg-muted')}>
+                {status}
+              </span>
+            </div>
+            {pollError ? <p role="alert" className="text-sm">Could not refresh device status. Showing the last known details; retrying automatically.</p>
+              : <p className="text-xs text-muted-foreground">Boards check in every 30 seconds. Offline means no check-in for over 90 seconds.</p>}
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-muted-foreground">Last check-in</dt><dd>{connection.lastSeenAt
+                ? <time dateTime={connection.lastSeenAt} title={new Date(connection.lastSeenAt).toLocaleString()}>{timeAgo(connection.lastSeenAt, now)}</time>
+                : 'None yet'}</dd></div>
+              <div><dt className="text-muted-foreground">Firmware</dt><dd>{connection.firmwareVersion ?? 'Not reported yet'}</dd></div>
+              <div><dt className="text-muted-foreground">Wi-Fi signal</dt><dd>{connection.wifiRssi === null ? 'Not reported yet' : <>
+                <span>{connection.wifiRssi} dBm</span> · {connection.wifiRssi >= -67 ? 'Good' : connection.wifiRssi >= -75 ? 'Fair' : 'Weak'}
+              </>}</dd></div>
+              <div><dt className="text-muted-foreground">Uptime at last check-in</dt><dd>{connection.uptimeSeconds === null ? 'Not reported yet' : formatUptime(connection.uptimeSeconds)}</dd></div>
+              {connection.batteryMv !== null && <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{(connection.batteryMv / 1000).toFixed(2)} V</dd></div>}
+            </dl>
+          </section>}
+
+          {hardwareMatchesSelection && board && <section aria-label="Image delivery" className="space-y-4">
+            <div>
+              <h3 className="font-medium">Image delivery</h3>
+              <p className="text-sm text-muted-foreground">Assign a screen and generate its image. The board fetches it at its next check-in.</p>
+            </div>
+            {!screens.length && <p className="text-sm">Create a screen for this device before assigning an image.</p>}
+            {board.outputs.map(output => {
+              const assignment = connection.assignments.find(item => item.outputId === output.id);
+              const selectedScreen = screens.find(screen => screen.id === assignment?.screenId);
+              return <div key={output.id} className="space-y-2 rounded-md border p-4">
+                <Label htmlFor={'hardware-output-' + output.id}>{output.label} assignment</Label>
+                <select id={'hardware-output-' + output.id} value={selectedScreen?.id ?? ''} disabled={controlsBusy || !screens.length}
+                  className="block w-full rounded-md border bg-background p-2"
+                  onChange={event => {
+                    const screenId = event.target.value || null;
+                    void update(async () => setConnection(await api.setHardwareAssignment(deviceId, output.id, screenId)));
+                  }}>
+                  <option value="">Unassigned</option>
+                  {screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name} · {screen.width} × {screen.height}</option>)}
+                </select>
+                <div className="text-sm" aria-label={output.label + ' download status'}>
+                  {!selectedScreen ? <p>No image assigned.</p> : assignment?.status && assignment.reportedAt ? <>
+                    <p className="font-medium">{downloadLabels[assignment.status]}</p>
+                    <p className="text-xs text-muted-foreground">Last report: <time dateTime={assignment.reportedAt} title={new Date(assignment.reportedAt).toLocaleString()}>{timeAgo(assignment.reportedAt, now)}</time></p>
+                    {assignment.status === 'unavailable' && <p>Generate this screen’s image in Inkstack. The board will retry automatically.</p>}
+                    {assignment.status === 'failed' && <p>The board could not complete the download. Check network access and the generated image; it will retry automatically.</p>}
+                  </> : <p>Waiting for download report. Allow up to two check-ins after assigning a generated image.</p>}
+                </div>
+              </div>;
+            })}
+            <p className="text-xs text-muted-foreground">PNG received confirms image delivery. Panel rendering is not implemented in the current bench firmware.</p>
+          </section>}
+
+          <section aria-label="Board setup" className="space-y-4 border-t pt-5">
+            <h3 className="font-medium">{connection ? 'Board setup and maintenance' : 'Set up your board'}</h3>
+            {!connection && <p className="text-sm text-muted-foreground">Choose your board, install Inkstack firmware, and connect it to Wi-Fi.</p>}
             <div className="space-y-2">
               <Label htmlFor="hardware-board">Board</Label>
-              <select id="hardware-board" value={boardId} disabled={busy}
+              <select id="hardware-board" value={boardId} disabled={controlsBusy}
                 className="block w-full rounded-md border bg-background p-2"
                 onChange={event => { setBoardId(event.target.value); setCredential(''); }}>
                 {boards.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
             </div>
-            {board && (
-              <div className="space-y-3 rounded-md border p-4">
-                <div className="flex flex-wrap items-center gap-2 text-sm" aria-label="Display connection guide">
-                  <div className="rounded border bg-muted px-3 py-2">
-                    <div className="font-medium">{board.name}</div>
-                    <div className="text-muted-foreground">{board.chip}</div>
-                  </div>
-                  <span aria-hidden>→</span>
-                  <div className="rounded border px-3 py-2">
-                    {board.connectors.join(' or ')}
-                  </div>
+            {board && <FlashDevice key={deviceId + board.id} deviceId={deviceId} board={board}
+              alreadyPaired={!!connection} onConnection={receiveConnection} onBusyChange={setSetupBusy} disabled={busy} />}
+            {board && <details className="space-y-3 rounded-md border p-3">
+              <summary className="cursor-pointer text-sm font-medium">Display connection guide</summary>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <div className="rounded border bg-muted px-3 py-2">
+                  <div className="font-medium">{board.name}</div>
+                  <div className="text-muted-foreground">{board.chip}</div>
                 </div>
-                <p className="text-sm">{board.setup}</p>
-                <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">
-                  Board photos and wiring guide
-                </a>
+                <span aria-hidden>→</span>
+                <div className="rounded border px-3 py-2">{board.connectors.join(' or ')}</div>
               </div>
-            )}
-            {board && <FlashDevice key={board.id} deviceId={deviceId} board={board}
-              alreadyPaired={!!connection} onConnection={setConnection} />}
+              <p className="text-sm">{board.setup}</p>
+              <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">Board photos and wiring guide</a>
+            </details>}
             <details className="space-y-3">
               <summary className="cursor-pointer text-sm">Manual USB setup</summary>
+              <p className="text-sm text-muted-foreground">Advanced fallback for an already flashed board. Use Flash &amp; Pair or Set up Wi-Fi for guided browser setup.</p>
               <div className="flex flex-wrap gap-2">
-              <Button disabled={busy || !board} onClick={() => {
-                if (connection && !window.confirm('Replace the credential? The previously configured board will lose access.')) return;
-                void update(async () => {
-                  setCredential('');
-                  const { credential } = await api.createDeviceCredential(deviceId, boardId);
-                  setCredential(credential);
-                  setConnection(await api.getHardware(deviceId));
-                });
-              }}>
-                {connection ? 'Replace setup credential' : 'Create setup credential'}
-              </Button>
-              {connection && (
-                <Button variant="outline" disabled={busy} onClick={() => {
-                  if (!window.confirm('Unpair this board and revoke its credential?')) return;
+                <Button disabled={controlsBusy || !board} onClick={() => {
+                  if (connection && !window.confirm('Replace the credential? The previously configured board will lose access.')) return;
                   void update(async () => {
-                    await api.removeHardware(deviceId);
                     setCredential('');
-                    setConnection(null);
+                    const { credential } = await api.createDeviceCredential(deviceId, boardId);
+                    setCredential(credential);
+                    setConnection(await api.getHardware(deviceId));
                   });
-                }}>
-                  Unpair board
-                </Button>
-              )}
-            </div>
-            {credential && (
-              <div className="space-y-2">
-                <Label htmlFor="device-provisioning">USB setup command</Label>
-                <p className="text-sm text-muted-foreground">
-                  Copy this one-time display of the credential. Fill in the Wi-Fi fields locally, then send the JSON line to the flashed board’s serial monitor at 115200 baud.
-                </p>
-                <textarea id="device-provisioning" readOnly value={provisionCommand} rows={3}
-                  className="w-full rounded-md border bg-background p-2 font-mono text-sm"
-                  onFocus={event => event.target.select()} />
+                }}>{connection ? 'Replace setup credential' : 'Create setup credential'}</Button>
+                {connection && <Button variant="outline" disabled={controlsBusy} onClick={() => {
+                  if (!window.confirm('Unpair this board and revoke its credential?')) return;
+                  void update(async () => { await api.removeHardware(deviceId); setCredential(''); setConnection(null); });
+                }}>Unpair board</Button>}
               </div>
-            )}
+              {credential && <div className="space-y-2">
+                <Label htmlFor="device-provisioning">USB setup command</Label>
+                <p className="text-sm text-muted-foreground">Copy this one-time display of the credential. Fill in the Wi-Fi fields locally, then send the JSON line to the flashed board’s serial monitor at 115200 baud.</p>
+                <textarea id="device-provisioning" readOnly value={provisionCommand} rows={3}
+                  className="w-full rounded-md border bg-background p-2 font-mono text-sm" onFocus={event => event.target.select()} />
+              </div>}
             </details>
-            {hardwareMatchesSelection && (
-              <>
-                <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                  <div><dt className="font-medium">Last seen</dt><dd>{connection.lastSeenAt ? new Date(connection.lastSeenAt).toLocaleString() : 'Waiting for first check-in'}</dd></div>
-                  <div><dt className="font-medium">Firmware</dt><dd>{connection.firmwareVersion ?? '—'}</dd></div>
-                  <div><dt className="font-medium">Wi-Fi signal</dt><dd>{connection.wifiRssi === null ? '—' : connection.wifiRssi + ' dBm'}</dd></div>
-                  <div><dt className="font-medium">Battery voltage</dt><dd>{connection.batteryMv === null ? '—' : (connection.batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
-                </dl>
-                {board?.outputs.map(output => {
-                  const assignment = connection.assignments.find(item => item.outputId === output.id);
-                  const selected = screens.some(screen => screen.id === assignment?.screenId) ? assignment?.screenId : '';
-                  return (
-                    <div key={output.id} className="space-y-2">
-                      <Label htmlFor={'hardware-output-' + output.id}>{output.label} assignment</Label>
-                      <select id={'hardware-output-' + output.id} value={selected ?? ''} disabled={busy}
-                        className="block w-full rounded-md border bg-background p-2"
-                        onChange={event => {
-                          const screenId = event.target.value || null;
-                          void update(async () => setConnection(await api.setHardwareAssignment(deviceId, output.id, screenId)));
-                        }}>
-                        <option value="">Unassigned</option>
-                        {screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name}</option>)}
-                      </select>
-                      {assignment?.status && assignment.reportedAt && (
-                        <p className="text-sm">{downloadLabels[assignment.status]} · {new Date(assignment.reportedAt).toLocaleString()}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </>
-            )}
-          </>
-        )}
+          </section>
+        </>}
       </CardContent>
     </Card>
   );

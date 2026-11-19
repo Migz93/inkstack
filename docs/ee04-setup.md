@@ -10,11 +10,10 @@ the display pins idle and sends a check-in every 30 seconds while it is online.
 1. Open Inkstack in desktop Chrome or Edge over HTTPS or through localhost.
    Connect the EE04 to the computer running the browser with a USB data cable.
 2. Open the Inkstack device, select **Hardware**, choose the EE04, then click
-   **Flash & Pair**. Enter the Wi-Fi network name and password.
+   **Flash & Pair**. Enter the Wi-Fi network name, password, and the local HTTP address the board will use to reach Inkstack. Attach the Wi-Fi antenna and use a 2.4 GHz network.
 3. Click **Select USB board and flash** and choose its serial port. Inkstack
    installs the board firmware, provisions Wi-Fi over USB, and waits for the
-   first check-in. If the browser loses the USB port when the board resets,
-   press Reset once and use **Connect USB and save Wi-Fi settings** to finish pairing.
+   first check-in. The progress steps separate firmware installation, Wi-Fi setup and the network check-in. If the USB port changes after flashing, press Reset once and use **Connect USB and save Wi-Fi settings** with the current port; firmware does not need to be written again.
 4. Assign a screen and generate its image to see **PNG received** on a
    subsequent check-in.
 
@@ -24,7 +23,34 @@ Reset once and select the board's current port if it was just flashed.
 
 The Wi-Fi password is sent directly over USB. If Inkstack is behind a proxy
 or opened through localhost, check **Board’s Inkstack address**. Use the
-local HTTP address that the board can reach from Wi-Fi.
+local HTTP address that the board can reach from Wi-Fi. For separate networks or VLANs, allow the board to reach the Inkstack host and port. A board joining Wi-Fi does not prove it can reach Inkstack.
+
+## Connection status and diagnostics
+
+The Hardware tab shows connection status separately from image delivery:
+
+- **Online** means a check-in arrived within the last 90 seconds. The current
+  firmware checks in every 30 seconds; **Offline** means that window elapsed.
+- **Waiting for first check-in** means the paired board has not contacted
+  Inkstack yet. Firmware version, Wi-Fi signal and uptime appear when reported.
+- **Status unavailable** means the browser could not refresh Inkstack status.
+  The displayed details are cached; this does not establish that the board is offline.
+- **PNG received** is the last reported successful image download, with its
+  report time. It does not prove a panel refreshed. A missing image needs to
+  be generated first; failed downloads retry automatically.
+
+Expand **Setup diagnostics** in Flash & Pair or Set up Wi-Fi to see the USB
+stage, firmware replies and network verification. Errors open this log
+for you. **Copy diagnostics** copies only the bounded, page-local log. Wi-Fi
+values and pairing credentials are excluded; arbitrary serial output is hidden
+rather than copied into the log.
+
+If settings were sent but USB disconnected before acknowledging them, Inkstack
+checks for a new Wi-Fi check-in before declaring setup incomplete. Verification
+requires a new check-in, so an earlier connection cannot count as success.
+After the wait, **Check connection again** retries without flashing or changing
+settings. **Retry Wi-Fi setup** lets you correct the settings. **Check later**
+stops waiting and returns to the Hardware tab while the board keeps running.
 
 Browser USB access requires a secure browser origin. If your Inkstack
 installation is HTTP-only and you already have SSH access to the server,

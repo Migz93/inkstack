@@ -1,0 +1,29 @@
+// The bench firmware checks in every 30 seconds. Allow three missed intervals.
+export const OFFLINE_AFTER_MS = 90_000;
+
+export function connectionStatus(lastSeenAt: string | null, now = Date.now()) {
+  if (!lastSeenAt || !Number.isFinite(Date.parse(lastSeenAt))) return 'Waiting for first check-in';
+  return now - Date.parse(lastSeenAt) > OFFLINE_AFTER_MS ? 'Offline' : 'Online';
+}
+
+export function timeAgo(timestamp: string, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 1000));
+  if (!Number.isFinite(seconds)) return 'Unknown';
+  if (seconds < 5) return 'Just now';
+  if (seconds < 60) return seconds + ' seconds ago';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes + (minutes === 1 ? ' minute ago' : ' minutes ago');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + (hours === 1 ? ' hour ago' : ' hours ago');
+  const days = Math.floor(hours / 24);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+
+export function formatUptime(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return Math.floor(seconds) + 's';
+  if (minutes < 60) return minutes + 'm';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + 'h ' + minutes % 60 + 'm';
+  return Math.floor(hours / 24) + 'd ' + hours % 24 + 'h';
+}

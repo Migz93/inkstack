@@ -4,6 +4,34 @@ type FlashProfile = BoardProfile['flash'];
 type Port = ConstructorParameters<typeof import('esptool-js').Transport>[0];
 type Serial = { requestPort(): Promise<Port> };
 
+export interface UsbDiagnostic {
+  message: string;
+  phase?: 'opening' | 'handshake' | 'sending' | 'saved' | 'rejected';
+}
+export type UsbObserver = (event: UsbDiagnostic) => void;
+const ignoreDiagnostic: UsbObserver = () => {};
+
+// Only known firmware messages reach the log. Never echo arbitrary serial data:
+// a board could echo the setup JSON, including credentials, across several reads.
+function boardMessage(line: string, boardId: string): string {
+  if (line === 'INKSTACK_READY ' + boardId) return 'Board identified as the selected Inkstack board.';
+  const known: Record<string, string> = {
+    INKSTACK_SAVED: 'Board confirmed that Wi-Fi settings were saved.',
+    INKSTACK_CONFIG_ERROR: 'Board rejected the setup settings.',
+    'Configuration saved. Connecting to Wi-Fi.': 'Board is connecting to Wi-Fi.',
+    'Inkstack check-in accepted.': 'Board reported an accepted Inkstack check-in.',
+    'Inkstack returned an invalid screen assignment.': 'Board could not read its screen assignment.',
+    'Could not open configuration storage.': 'Board could not open its configuration storage.',
+    'Could not save configuration.': 'Board could not save its configuration.',
+    'Setup line too long.': 'Board rejected an oversized setup command.',
+  };
+  if (Object.prototype.hasOwnProperty.call(known, line)) return known[line];
+  const failure = /^Inkstack check-in failed \((-?\d{1,4})\)\.$/.exec(line);
+  if (failure) return 'Board reported a check-in failure (code ' + failure[1] + ').';
+  if (/^display PNG: (received|unavailable|failed)$/.test(line)) return 'Board reported ' + line + '.';
+  return 'Additional serial output received; content hidden for privacy.';
+}
+
 export function getSerial(): Serial | undefined {
   return (navigator as Navigator & { serial?: Serial }).serial;
 }
@@ -18,7 +46,9 @@ const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(res
 
 export async function flashFirmware(
   port: Port, boardId: string, profile: FlashProfile, progress: (percent: number) => void,
+  observe: UsbObserver = ignoreDiagnostic,
 ) {
+  observe({ message: 'Loading firmware files from Inkstack.' });
   const files = await Promise.all(profile.files.map(async file => {
     const response = await fetch('/api/hardware/firmware/' + encodeURIComponent(boardId) + '/' + encodeURIComponent(file.name));
     if (!response.ok) throw new Error('Inkstack could not load the firmware for this board.');
@@ -30,10 +60,12 @@ export async function flashFirmware(
   const transport = new Transport(port);
   const loader = new ESPLoader({ transport, baudrate: 115200 });
   try {
+    observe({ message: 'Connecting to the USB bootloader.' });
     await loader.main();
     if (loader.chip.CHIP_NAME !== profile.chip) {
       throw new Error('Inkstack expected ' + profile.chip + ' but found ' + loader.chip.CHIP_NAME + '.');
     }
+    observe({ message: 'Correct chip detected. Writing firmware.' });
     const total = files.reduce((sum, file) => sum + file.data.length, 0);
     await loader.writeFlash({
       fileArray: files,
@@ -48,7 +80,10 @@ export async function flashFirmware(
       },
     });
     // Native USB may disappear when the ROM reboots into the installed firmware.
-    await loader.after('hard_reset').catch(() => undefined);
+    observe({ message: 'Firmware written. Restarting the board.' });
+    await loader.after('hard_reset').catch(() => {
+      observe({ message: 'Automatic reset was not confirmed. The board may need its Reset button.' });
+    });
   } finally {
     await transport.disconnect().catch(() => undefined);
   }
@@ -56,14 +91,20 @@ export async function flashFirmware(
 
 export async function provisionFirmware(
   port: Port, boardId: string, wifi: WifiSettings, getCredential: () => Promise<string>,
+  observe: UsbObserver = ignoreDiagnostic,
 ) {
+  observe({ phase: 'opening', message: 'Opening USB serial at 115200 baud.' });
   // After a reset, the browser may briefly retain a stale USB handle.
   for (let attempt = 0; ; attempt += 1) {
     try {
       await port.open({ baudRate: 115200 });
       break;
     } catch (error) {
-      if (attempt >= 3) throw error;
+      if (attempt >= 3) {
+        observe({ message: 'The USB port could not be opened. Close other serial monitors and select the current port.' });
+        throw error;
+      }
+      observe({ message: 'USB is reconnecting after reset. Retrying the port.' });
       await pause(400);
     }
   }
@@ -71,6 +112,7 @@ export async function provisionFirmware(
   try {
     // TinyUSB CDC needs the host control lines asserted before it can reply.
     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    observe({ phase: 'handshake', message: 'USB opened and control signals enabled. Waiting for Inkstack firmware.' });
     const reader = port.readable?.getReader();
     const writer = port.writable?.getWriter();
     if (!reader || !writer) {
@@ -83,6 +125,7 @@ export async function provisionFirmware(
       const decoder = new TextDecoder();
       const encoder = new TextEncoder();
       let buffer = '';
+      let receivedBytes = 0;
       let pending = reader.read().catch(() => ({ done: true, value: undefined }) as const);
       const send = (text: string) => writer.write(encoder.encode(text + '\n'));
 
@@ -94,11 +137,15 @@ export async function provisionFirmware(
           while (newline !== -1) {
             const line = buffer.slice(0, newline).trim();
             buffer = buffer.slice(newline + 1);
+            if (line) observe({ message: boardMessage(line, boardId) });
             if (line === expected) return;
             if (line.startsWith('INKSTACK_READY ') && expected.startsWith('INKSTACK_READY ')) {
               throw new Error('This USB port belongs to a different Inkstack board.');
             }
-            if (line === 'INKSTACK_CONFIG_ERROR') throw new Error('The board could not save the Wi-Fi settings.');
+            if (line === 'INKSTACK_CONFIG_ERROR') {
+              observe({ phase: 'rejected', message: 'Setup settings were not saved by the board.' });
+              throw new Error('The board could not save the Wi-Fi settings.');
+            }
             newline = buffer.indexOf('\n');
           }
 
@@ -108,17 +155,26 @@ export async function provisionFirmware(
           }
           const data = await Promise.race([pending, pause(150).then(() => undefined)]);
           if (!data) continue;
-          if (data.done) throw new Error('The USB port disconnected. Reconnect the board to finish Wi-Fi setup.');
+          if (data.done) {
+            observe({ message: 'USB disconnected while waiting for the firmware reply.' });
+            throw new Error('The USB port disconnected. Reconnect the board to finish Wi-Fi setup.');
+          }
+          receivedBytes += data.value.byteLength;
           buffer = (buffer + decoder.decode(data.value, { stream: true })).slice(-4096);
           pending = reader!.read().catch(() => ({ done: true, value: undefined }) as const);
         }
+        observe({ message: receivedBytes === 0
+          ? 'Timed out: no serial bytes were received from the board.'
+          : 'Timed out: serial data arrived, but the expected Inkstack reply was missing.' });
         throw new Error('The firmware did not respond on this USB port. Press Reset once, wait for the board to reconnect, then choose its current USB port using Set up Wi-Fi.');
       }
 
       await receive('INKSTACK_READY ' + boardId, () => send('INKSTACK_HELLO'));
       const token = await getCredential();
+      observe({ phase: 'sending', message: 'Sending Wi-Fi settings and pairing credential over USB. Values are hidden.' });
       await send(JSON.stringify({ ...wifi, token }));
       await receive('INKSTACK_SAVED');
+      observe({ phase: 'saved', message: 'USB setup completed.' });
     } finally {
       await reader.cancel().catch(() => undefined);
       reader.releaseLock();
@@ -126,5 +182,6 @@ export async function provisionFirmware(
     }
   } finally {
     await port.close().catch(() => undefined);
+    observe({ message: 'USB port released.' });
   }
 }

@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 
-test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 60_000 }, async t => {
+test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 90_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -152,6 +152,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
     await page.getByRole('button', { name: 'Hardware' }).click();
     await page.getByLabel('Board', { exact: true }).selectOption(boardId);
+    await page.getByText('Display connection guide', { exact: true }).click();
     await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.evaluate(() => {
@@ -162,9 +163,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     await page.getByLabel('Wi-Fi network name').fill('Fixture Wi-Fi');
     await page.getByLabel('Wi-Fi password').fill('fixture password');
-    await page.getByLabel('Inkstack HTTP address').fill('http://inkstack.example:9305');
+    await page.getByLabel('Board’s Inkstack address').fill('http://inkstack.example:9305');
     await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
     await page.getByText('Select the board’s USB port to continue.').waitFor();
+    assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /stopped before Wi-Fi settings were sent/);
+    assert(!await page.getByLabel('Setup diagnostic log').inputValue().then(value => value.includes('fixture password')));
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/not-a-firmware-file')).status(), 404);
     await page.getByRole('region', { name: 'Flash and pair' }).getByRole('button', { name: 'Close' }).click();
@@ -196,7 +199,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
             const line = new TextDecoder().decode(bytes).trim();
             if (!signalsReady) return;
             if (line === 'INKSTACK_HELLO') {
-              inbox.enqueue(encoder.encode('INKSTACK_READY seeed-ee04\n'));
+              inbox.enqueue(encoder.encode('private serial output must stay hidden\nINKSTACK_READY seeed-ee04\n'));
               return;
             }
             const config = JSON.parse(line);
@@ -229,9 +232,45 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.deepEqual(await page.evaluate(() => window.flashedAddresses), [0x0, 0x8000, 0xe000, 0x10000]);
     const token = await page.evaluate(() => window.fixtureDeviceToken);
     assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+    const diagnostics = await page.getByLabel('Setup diagnostic log').inputValue();
+    for (const hidden of ['Fixture Wi-Fi', 'fixture password', 'inkstack.example', token, 'private serial output']) assert(!diagnostics.includes(hidden));
+    assert.match(diagnostics, /New board check-in received/);
+    await page.getByRole('region', { name: 'Device connection' }).getByText('Online', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-    const headers = { Authorization: 'Bearer ' + token };
+    const previousConnection = await (await request.get(hardwarePath)).json();
+    await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
+    await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
+    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.evaluate(({ bench, checkInPath }) => {
+      const encoder = new TextEncoder();
+      let inbox;
+      const port = {
+        readable: new ReadableStream({ start(controller) { inbox = controller; } }),
+        writable: new WritableStream({ async write(bytes) {
+          const line = new TextDecoder().decode(bytes).trim();
+          if (line === 'INKSTACK_HELLO') { inbox.enqueue(encoder.encode('INKSTACK_READY seeed-ee04\n')); return; }
+          const config = JSON.parse(line);
+          window.fixtureDeviceToken = config.token;
+          await fetch(checkInPath, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token }, body: JSON.stringify(bench) });
+          inbox.close(); // Settings worked, but USB disappeared before INKSTACK_SAVED.
+        } }),
+        async setSignals() {}, async open() {}, async close() {},
+      };
+      Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => port } });
+    }, { bench, checkInPath });
+    await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
+    await page.getByText(/Waiting for a new check-in over Wi-Fi/).waitFor();
+    assert.equal(await page.getByText('The board is paired and has checked in to Inkstack.').count(), 0);
+    await page.unroute('**' + hardwarePath);
+    await page.getByText('The board is paired and has checked in to Inkstack.').waitFor();
+    assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /USB did not confirm setup/);
+    const replacementToken = await page.evaluate(() => window.fixtureDeviceToken);
+    assert.notEqual(replacementToken, token);
+    assert.equal((await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } })).status(), 401);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    const headers = { Authorization: 'Bearer ' + replacementToken };
     const post = (data = bench) => request.post(checkInPath, { data, headers });
     let checkIn = await post();
     assert.equal(checkIn.status(), 200);
@@ -270,7 +309,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(status.assignments[0].status, 'received');
     assert(!JSON.stringify(status).includes(token));
     await page.getByText('-61 dBm', { exact: true }).waitFor();
-    await page.getByText(/PNG received/).waitFor();
+    await page.getByText('PNG received', { exact: true }).waitFor();
+    const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
+    await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
+    await page.getByRole('region', { name: 'Device connection' }).getByText('Offline', { exact: true }).waitFor();
+    await page.unroute('**' + hardwarePath);
+    await page.route('**' + hardwarePath, route => route.abort());
+    await page.getByText('Status unavailable', { exact: true }).waitFor();
+    await page.getByText(/Showing the last known details/).waitFor();
+    await page.unroute('**' + hardwarePath);
+    await post();
+    await page.getByRole('region', { name: 'Device connection' }).getByText('Online', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Showing the last known details/).count(), 0);
 
     await save('PUT', hardwarePath + '/assignment', { outputId: 'display', screenId: null });
     const stale = await post({ ...bench, results: [{ outputId: 'display', screenId: screen.id, status: 'received' }] });
