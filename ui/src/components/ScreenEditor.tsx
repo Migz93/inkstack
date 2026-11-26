@@ -8,7 +8,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 
 const selectClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm';
-const tabs = [{ id: 'content', label: 'Content' }, { id: 'display', label: 'Display' }, { id: 'image-link', label: 'Image link' }];
+const tabs = [{ id: 'content', label: 'Content' }, { id: 'display', label: 'Display' }];
 
 function initialLinks(screen: Screen) {
   const links: Record<string, string[]> = {};
@@ -75,12 +75,10 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
   const [settings, setSettings] = useState(screen.templateSettings);
   const [links, setLinks] = useState(() => initialLinks(screen));
   const [linksEdited, setLinksEdited] = useState(false);
-  const [publicToken, setPublicToken] = useState(screen.publicToken);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const template = templates.find(item => item.id === templateId);
   const templateChanged = templateId !== screen.templateId;
-  const publicUrl = '/images/' + publicToken + '.png';
   const groups = [...new Set(template?.settings.map(setting => setting.group || 'General'))];
 
   function selectTemplate(id: string) {
@@ -113,20 +111,6 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
       onClose();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not save the screen.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function replaceLink() {
-    if (!window.confirm('Replace this link? The current link will stop working.')) return;
-    setBusy(true);
-    setError('');
-    try {
-      setPublicToken((await api.regenerateToken(screen.id)).publicToken);
-      await onUpdated();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not replace the link.');
     } finally {
       setBusy(false);
     }
@@ -231,13 +215,6 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                   {display.flipOutput && <label className="flex items-center justify-between gap-3 text-sm">Rotate the preview back
                     <input type="checkbox" className="accent-primary" checked={display.flipPreview} onChange={event => setDisplay({ ...display, flipPreview: event.target.checked })} />
                   </label>}
-                </Tabs.Content>
-                <Tabs.Content value="image-link" className="space-y-3">
-                  <p className="text-sm text-muted-foreground">Anyone with this link can open the latest generated PNG.</p>
-                  <a className="block break-all text-sm underline" target="_blank" rel="noreferrer" href={publicUrl}>
-                    {window.location.origin + publicUrl}
-                  </a>
-                  <Button variant="outline" onClick={replaceLink}>Replace image link</Button>
                 </Tabs.Content>
               </fieldset>
             </div>

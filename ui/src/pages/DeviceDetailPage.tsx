@@ -7,7 +7,7 @@ import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceHistory } from '../components/DeviceHistory';
 import { DeviceSettings } from '../components/DeviceSettings';
 import { ScreenEditor } from '../components/ScreenEditor';
-import { ScreenPreview, previewUrl } from '../components/ScreenPreview';
+import { ScreenImagePreview } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -52,6 +52,13 @@ function DeviceDetail({ id }: { id: string }) {
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not load this device.');
     }
+  }
+
+  function updateScreenLink(screenId: string, publicToken: string) {
+    setData(current => current && {
+      ...current,
+      screens: current.screens.map(screen => screen.id === screenId ? { ...screen, publicToken } : screen),
+    });
   }
 
   function changeTab(value: string) {
@@ -177,12 +184,7 @@ function DeviceDetail({ id }: { id: string }) {
               <div className="grid gap-4 lg:grid-cols-2">
                 {screens.map(screen => (
                   <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
-                    {screen.previewUpdatedAt ? (
-                      <a href={previewUrl(screen)} target="_blank" rel="noreferrer" className="block rounded-lg hover:opacity-90"
-                        aria-label={`Open latest generated image for ${screen.name}`}>
-                        <ScreenPreview screen={screen} />
-                      </a>
-                    ) : <ScreenPreview screen={screen} />}
+                    <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
                     <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                       <div className="min-w-0">
                         <h3 className="break-words text-base font-semibold">{screen.name}</h3>

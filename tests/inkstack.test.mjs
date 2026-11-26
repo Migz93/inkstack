@@ -173,6 +173,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     name: 'Agenda', width: 800, height: 480, templateId: 'calendar',
   });
   await page.goto('/devices/' + device.id);
+  const imageUrl = '/images/' + screen.publicToken + '.png';
+  const previewScreen = page.getByRole('button', { name: 'Preview Agenda' });
+  const screenDialog = page.getByRole('dialog', { name: 'Preview: Agenda' });
+  const imageLink = screenDialog.getByRole('link', { name: /\/images\/.+\.png$/ });
+  await previewScreen.click();
+  await screenDialog.getByText('No image generated yet.').waitFor();
+  assert.equal(await imageLink.getAttribute('href'), imageUrl);
+  await page.keyboard.press('Escape');
+  await screenDialog.waitFor({ state: 'hidden' });
   const editScreen = page.getByRole('button', { name: 'Edit screen: Agenda' });
   async function generateScreen() {
     await page.getByRole('button', { name: 'Actions for Agenda' }).click();
@@ -189,7 +198,6 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const preview = document.querySelector('img[alt="Latest generated image for Agenda"]');
     return preview?.complete && preview.naturalWidth === 800 && preview.naturalHeight === 480;
   });
-  const imageUrl = '/images/' + screen.publicToken + '.png';
   const response = await request.get(imageUrl);
   assert.equal(response.status(), 200);
   assert.match(response.headers()['content-type'], /image\/png/);
@@ -524,16 +532,33 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('list', { name: 'Generation runs' }).getByText('Unable to load source', { exact: false }).waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Screens' }).click();
   await editScreen.click();
-  await page.getByRole('tab', { name: 'Image link' }).click();
+  assert.equal(await page.getByRole('tab', { name: 'Image link' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Edit screen: Agenda' }).waitFor({ state: 'hidden' });
+
+  const previewTabCount = context.pages().length;
+  await previewScreen.click();
+  const latestImage = screenDialog.getByRole('img', { name: 'Latest generated PNG for Agenda' });
+  await latestImage.evaluate(image => image.decode());
+  assert.equal(context.pages().length, previewTabCount);
+  assert.match(await latestImage.getAttribute('src'), /\/api\/screens\/.+\/preview\.png/);
+  assert.equal(await imageLink.getAttribute('href'), imageUrl);
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Replace image link' }).click();
-  const link = page.getByRole('link', { name: /\/images\/.+\.png$/ });
+  await screenDialog.getByRole('button', { name: 'Replace image link' }).click();
   await page.waitForFunction(old => {
-    const link = [...document.querySelectorAll('a')].find(element => element.getAttribute('href')?.startsWith('/images/'));
+    const link = document.querySelector('[role="dialog"] a[href^="/images/"]');
     return link && link.getAttribute('href') !== old;
   }, imageUrl);
+  const replacement = await imageLink.getAttribute('href');
   assert.equal((await request.get(imageUrl)).status(), 404);
-  assert.deepEqual(await (await request.get(await link.getAttribute('href'))).body(), png);
+  assert.deepEqual(await (await request.get(replacement)).body(), png);
+  await screenDialog.getByRole('button', { name: 'Close preview' }).click();
+  await screenDialog.waitFor({ state: 'hidden' });
+  await previewScreen.click();
+  assert.equal(await imageLink.getAttribute('href'), replacement);
+  await page.keyboard.press('Escape');
+  await screenDialog.waitFor({ state: 'hidden' });
+  await editScreen.click();
 
   const batch = await request.post('/api/generate/all', { data: {} });
   assert.equal(batch.status(), 422);
