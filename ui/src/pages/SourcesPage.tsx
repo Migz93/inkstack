@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionMenu } from '../components/ActionMenu';
 import { api, Source, ProviderPlugin } from '../lib/api';
@@ -50,29 +50,36 @@ function SourceFields({ plugin, prefix, config, onChange }: {
   );
 }
 
-function SourceEditor({ source, plugin, onClose, onSaved }: {
-  source: Source;
-  plugin?: ProviderPlugin;
+function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
+  source?: Source;
+  plugins: ProviderPlugin[];
   onClose: () => void;
+  restoreFocus: () => void;
   onSaved: () => Promise<void>;
 }) {
   const nameInput = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(source.name);
-  const [config, setConfig] = useState(source.config);
+  const [name, setName] = useState(source?.name ?? '');
+  const [providerId, setProviderId] = useState(source?.providerId ?? '');
+  const [config, setConfig] = useState(source?.config ?? {});
+  const plugin = plugins.find(item => item.id === providerId);
+  const prefix = source ? 'edit-' : 'new-';
+  const nameId = source ? 'editSourceName' : 'sourceName';
+  const providerIdField = source ? 'editProviderType' : 'providerType';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || saving) return;
+    if (!name.trim() || (!source && !plugin?.enabled) || saving) return;
     setError('');
     setSaving(true);
     try {
-      await api.updateSource(source.id, { name, config });
+      if (source) await api.updateSource(source.id, { name, config });
+      else await api.createSource({ name, providerId, config });
       await onSaved();
       onClose();
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not update the source.');
+      setError(error instanceof Error ? error.message : 'Could not save the source.');
     } finally {
       setSaving(false);
     }
@@ -89,11 +96,11 @@ function SourceEditor({ source, plugin, onClose, onSaved }: {
           }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            document.getElementById('edit-source-' + source.id)?.focus();
+            restoreFocus();
           }}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
           <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
-            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">Edit source: {source.name}</Dialog.Title>
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">{source ? `Edit source: ${source.name}` : 'Add Source'}</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" size="icon" variant="ghost" aria-label="Close editor" disabled={saving}>
                 <X size={18} aria-hidden />
@@ -105,22 +112,38 @@ function SourceEditor({ source, plugin, onClose, onSaved }: {
               <fieldset disabled={saving} className="min-w-0 space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="min-w-0 space-y-2">
-                    <Label htmlFor="editSourceName">Source Name</Label>
-                    <Input id="editSourceName" ref={nameInput} value={name} required
+                    <Label htmlFor={nameId}>Source Name</Label>
+                    <Input id={nameId} ref={nameInput} value={name} required
                       onChange={event => setName(event.target.value)} />
                   </div>
                   <div className="min-w-0 space-y-2">
-                    <Label htmlFor="editProviderType">Provider Type</Label>
-                    <Input id="editProviderType" value={plugin?.name ?? source.providerId} disabled className="bg-muted" />
+                    <Label htmlFor={providerIdField}>Provider Type</Label>
+                    {source ? (
+                      <Input id={providerIdField} value={plugin?.name ?? source.providerId} disabled className="bg-muted" />
+                    ) : (
+                      <select id={providerIdField} value={providerId} required
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        onChange={event => {
+                          setProviderId(event.target.value);
+                          setConfig({});
+                        }}>
+                        <option value="">Choose a provider</option>
+                        {plugins.filter(item => item.enabled).map(item => (
+                          <option key={item.id} value={item.id}>{item.name} ({item.category})</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
-                {plugin && <SourceFields plugin={plugin} prefix="edit-" config={config} onChange={setConfig} />}
+                {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={setConfig} />}
               </fieldset>
             </div>
             {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
             <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
               <Dialog.Close asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></Dialog.Close>
-              <Button type="submit" disabled={saving || !name.trim()}>{saving ? 'Saving…' : 'Save source'}</Button>
+              <Button type="submit" disabled={saving || !name.trim() || (!source && !plugin?.enabled)}>
+                {saving ? 'Saving…' : source ? 'Save source' : 'Create Source'}
+              </Button>
             </div>
           </form>
         </Dialog.Content>
@@ -134,14 +157,13 @@ export function SourcesPage() {
   const [sources, setSources] = useState<Source[]>([]);
   const [plugins, setPlugins] = useState<ProviderPlugin[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingSource, setEditingSource] = useState<Source | null>(null);
-  const [newSource, setNewSource] = useState({
-    name: '',
-    providerId: '',
-    category: '',
-    config: {} as Record<string, unknown>,
-  });
+  const [editor, setEditor] = useState<{ source?: Source; trigger: HTMLButtonElement } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  function openAdd(event: MouseEvent<HTMLButtonElement>) {
+    setEditor({ trigger: event.currentTarget });
+  }
+
   useEffect(() => {
     loadData();
   }, []);
@@ -158,29 +180,6 @@ export function SourcesPage() {
       setError(err instanceof Error ? err.message : 'Could not load sources.');
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function handleAddSource(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    if (!newSource.name || !newSource.providerId) return;
-
-    const plugin = plugins.find(p => p.id === newSource.providerId);
-    if (!plugin) return;
-
-    try {
-      await api.createSource({
-        name: newSource.name,
-        providerId: newSource.providerId,
-        category: plugin.category,
-        config: newSource.config,
-      });
-      setNewSource({ name: '', providerId: '', category: '', config: {} });
-      setShowAddForm(false);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the source.');
     }
   }
 
@@ -208,8 +207,6 @@ export function SourcesPage() {
     }
   }
 
-  const selectedPlugin = plugins.find(p => p.id === newSource.providerId);
-
   if (loading) {
     return <div className="text-muted-foreground">Loading...</div>;
   }
@@ -232,77 +229,21 @@ export function SourcesPage() {
           <h1 className="text-2xl font-bold">Sources</h1>
           <p className="mt-1 text-sm text-muted-foreground">Configure data sources for your templates</p>
         </div>
-        <Button onClick={() => setShowAddForm(true)}>
+        <Button id="add-source" ref={addButton} aria-haspopup="dialog" onClick={openAdd}>
           <Plus className="mr-2 h-4 w-4" />
           Add Source
         </Button>
       </div>
 
-      {editingSource && <SourceEditor source={editingSource}
-        plugin={plugins.find(plugin => plugin.id === editingSource.providerId)}
-        onClose={() => setEditingSource(null)} onSaved={loadData} />}
-
-      {showAddForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Add Source</CardTitle>
-            <CardDescription>Create a new data source configuration</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleAddSource} className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="sourceName">Source Name</Label>
-                  <Input
-                    id="sourceName"
-                    value={newSource.name}
-                    onChange={(e) => setNewSource({ ...newSource, name: e.target.value })}
-                    placeholder="e.g., Home Weather, Work Calendar"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="providerType">Provider Type</Label>
-                  <select
-                    id="providerType"
-                    value={newSource.providerId}
-                    onChange={(e) => setNewSource({
-                      ...newSource,
-                      providerId: e.target.value,
-                      config: {},
-                    })}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    required
-                  >
-                    <option value="">Select provider...</option>
-                    {plugins.filter(plugin => plugin.enabled).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.category})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {selectedPlugin && <SourceFields plugin={selectedPlugin} prefix="new-" config={newSource.config}
-                onChange={config => setNewSource(current => ({ ...current, config }))} />}
-
-              <div className="flex gap-2">
-                <Button type="submit">Create Source</Button>
-                <Button type="button" variant="outline" onClick={() => setShowAddForm(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      )}
+      {editor && <SourceEditor source={editor.source} plugins={plugins}
+        onClose={() => setEditor(null)} onSaved={loadData}
+        restoreFocus={() => (editor.trigger.isConnected ? editor.trigger : addButton.current)?.focus()} />}
 
       {sources.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="text-muted-foreground mb-4">No sources configured yet</p>
-            <Button onClick={() => setShowAddForm(true)}>
+            <Button aria-haspopup="dialog" onClick={openAdd}>
               <Plus className="mr-2 h-4 w-4" />
               Add First Source
             </Button>
@@ -349,7 +290,7 @@ export function SourcesPage() {
                         </div>
                         <div className="mt-auto flex items-center justify-between border-t pt-2">
                           <Button variant="outline" size="sm" className="gap-2" id={'edit-source-' + source.id}
-                            aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} onClick={() => setEditingSource(source)}>
+                            aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} onClick={event => setEditor({ source, trigger: event.currentTarget })}>
                             <Pencil size={14} aria-hidden /> Edit source
                           </Button>
                           <ActionMenu label={`Actions for ${source.name}`} actions={[

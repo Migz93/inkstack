@@ -119,11 +119,28 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   }
 
   const device = await save('POST', '/api/devices', { name: 'Test Display' });
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
+  const addSource = page.getByRole('button', { name: 'Add Source', exact: true });
+  const addDialog = page.getByRole('dialog', { name: 'Add Source' });
+  await addSource.click();
+  await addDialog.getByLabel('Source Name').fill('Discard this source');
+  await addDialog.getByRole('button', { name: 'Cancel' }).click();
+  await addDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'add-source');
+  await page.getByRole('button', { name: 'Add First Source' }).click();
+  assert.equal(await addDialog.getByLabel('Source Name').inputValue(), '');
+  await addDialog.getByLabel('Source Name').fill('System clock');
+  await addDialog.getByLabel('Provider Type').selectOption('system_time');
+  await addDialog.getByRole('button', { name: 'Create Source' }).click();
+  await addDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'System clock', exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'add-source');
+  const clockSource = (await (await request.get('/api/sources')).json()).find(item => item.name === 'System clock');
+  assert.equal(clockSource.providerId, 'system_time');
   const source = await save('POST', '/api/sources', {
     name: 'Test Calendar', providerId: 'ical_url', category: 'calendar',
     config: { url: 'http://127.0.0.1:' + calendar.address().port + '/calendar.ics' },
   });
-  const clockSource = await save('POST', '/api/sources', { name: 'System clock', providerId: 'system_time' });
   const screen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Agenda', width: 800, height: 480, templateId: 'calendar',
   });
