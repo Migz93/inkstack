@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Device } from '../lib/api';
+import { FontPicker } from './FontPicker';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
@@ -47,13 +48,7 @@ export function DeviceSettings({ device, fonts, onSaved }: Props) {
             <Label htmlFor="device-name">Device name</Label>
             <Input id="device-name" required value={name} onChange={event => setName(event.target.value)} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="device-font">Default font</Label>
-            <Input id="device-font" list="device-fonts" value={font} onChange={event => setFont(event.target.value)} />
-            <datalist id="device-fonts">
-              {fonts.map(family => <option key={family} value={family} />)}
-            </datalist>
-          </div>
+          <FontPicker id="device-font" label="Default font" fonts={fonts} value={font} disabled={saving} onChange={setFont} />
           <div className="space-y-2">
             <Label htmlFor="device-schedule">Generation schedule</Label>
             <select id="device-schedule" className="block rounded-md border bg-background p-2"

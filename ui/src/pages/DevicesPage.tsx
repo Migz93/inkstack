@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Monitor, Pencil, Plus } from 'lucide-react';
 import { api, type Device } from '../lib/api';
 import { FormDialog } from '../components/FormDialog';
+import { useGenerationNotice } from '../components/GenerationNotice';
 import { ActionMenu } from '../components/ActionMenu';
 import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
@@ -60,6 +61,8 @@ export function DevicesPage() {
   const addButton = useRef<HTMLButtonElement>(null);
   const firstDeviceButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
+  const [generatingDevice, setGeneratingDevice] = useState<string>();
+  const { generationNotice, setGenerationNotice } = useGenerationNotice();
   const [error, setError] = useState('');
   const adding = search.get('add') === '1';
 
@@ -82,16 +85,22 @@ export function DevicesPage() {
     }, { replace: true });
   }
 
-  async function mutate(work: () => Promise<unknown>) {
+  async function mutate(work: () => Promise<unknown>, generation?: Device) {
     setBusy(true);
     setError('');
+    setGenerationNotice('');
+    setGeneratingDevice(generation?.id);
+    let completed = false;
     try {
       await work();
+      completed = true;
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not update the device.');
     } finally {
       await loadDevices();
       setBusy(false);
+      setGeneratingDevice(undefined);
+      if (completed && generation) setGenerationNotice(`Generated screen images for “${generation.name}”.`);
     }
   }
 
@@ -103,6 +112,7 @@ export function DevicesPage() {
           <Button ref={addButton} aria-haspopup="dialog" disabled={busy} className="gap-2" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add device</Button>
         )}
       </header>
+      {generationNotice}
       {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
       {devices === null && (error ? (
         <Button variant="outline" onClick={() => { setError(''); void loadDevices(); }}>Try again</Button>
@@ -145,6 +155,7 @@ export function DevicesPage() {
                     {device.enabled ? 'Enabled' : 'Disabled'}
                   </span>
                 </div>
+                {generatingDevice === device.id && <p role="status" className="px-1 text-xs text-muted-foreground">Generating…</p>}
                 {screen?.previewUpdatedAt && <p className="px-1 text-xs text-muted-foreground">
                   Latest generated image · <time dateTime={screen.previewUpdatedAt}>{new Date(screen.previewUpdatedAt).toLocaleString()}</time>
                 </p>}
@@ -160,7 +171,7 @@ export function DevicesPage() {
                     </Link>
                   </Button>
                   <ActionMenu label={`Actions for ${device.name}`} actions={[
-                    { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id)) },
+                    { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id), device) },
                     { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
                       run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
                     { label: 'Delete device', disabled: busy, confirmation: {

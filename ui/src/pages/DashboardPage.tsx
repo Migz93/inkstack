@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Monitor, RefreshCw } from 'lucide-react';
 import { api, type Device } from '../lib/api';
+import { useGenerationNotice } from '../components/GenerationNotice';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
@@ -10,6 +11,7 @@ export function DashboardPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
+  const { generationNotice, setGenerationNotice } = useGenerationNotice();
 
   useEffect(() => { void loadDevices(); }, []);
 
@@ -24,13 +26,17 @@ export function DashboardPage() {
   async function generateAll() {
     setError('');
     setGenerating(true);
+    setGenerationNotice('');
+    let completed = false;
     try {
       await api.generateAll();
+      completed = true;
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Generation failed.');
     } finally {
       await loadDevices();
       setGenerating(false);
+      if (completed) setGenerationNotice('Screen images generated.');
     }
   }
 
@@ -52,6 +58,7 @@ export function DashboardPage() {
           </Button>
         )}
       </header>
+      {generationNotice}
       {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
       {devices === null && (error ? (
         <Button variant="outline" onClick={() => { setError(''); void loadDevices(); }}>Try again</Button>

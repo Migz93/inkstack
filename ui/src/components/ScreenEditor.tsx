@@ -6,6 +6,7 @@ import { api, type Screen, type Source, type TemplatePlugin } from '../lib/api';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import { FontPicker } from './FontPicker';
 import { ScreenContentFields } from './ScreenContentFields';
 import { ScreenEditorSection, ScreenEditorSwitch } from './ScreenEditorSection';
 
@@ -173,13 +174,8 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                   <ScreenEditorSection name={displaySections} title="Fonts" icon={Type}
                     summary={`${display.fontFamilyOverride.trim() || deviceFont} · ${display.baseBodyFontPx || '—'} px`}>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="min-w-0 space-y-2">
-                        <Label htmlFor="edit-screen-font">Font family</Label>
-                        <Input id="edit-screen-font" className="bg-card" list="screen-fonts" placeholder={deviceFont}
-                          value={display.fontFamilyOverride}
-                          onChange={event => setDisplay({ ...display, fontFamilyOverride: event.target.value })} />
-                        <datalist id="screen-fonts">{fonts.map(font => <option value={font} key={font} />)}</datalist>
-                      </div>
+                      <FontPicker id="edit-screen-font" label="Font family" fonts={fonts} value={display.fontFamilyOverride}
+                        defaultFont={deviceFont} disabled={busy} onChange={fontFamilyOverride => setDisplay({ ...display, fontFamilyOverride })} />
                       <div className="min-w-0 space-y-2">
                         <Label htmlFor="edit-screen-font-size">Base body font size (px)</Label>
                         <Input id="edit-screen-font-size" className="bg-card" type="number" min={1} value={display.baseBodyFontPx}

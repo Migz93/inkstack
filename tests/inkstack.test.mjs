@@ -290,12 +290,47 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await eventTimeFormat.selectOption('h24');
   await page.getByRole('button', { name: 'Save screen' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await generateScreen();
+  let releaseGeneration;
+  const generationGate = new Promise(resolve => { releaseGeneration = resolve; });
+  await page.route('**/api/generate/screen/' + screen.id, async route => {
+    await generationGate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await generateScreen();
+    const busyGenerate = page.getByRole('button', { name: 'Generating screen: Agenda' });
+    await busyGenerate.getByText('Generating…').waitFor();
+    assert(await busyGenerate.isDisabled());
+  } finally {
+    releaseGeneration();
+  }
+  await page.getByText('Generated “Agenda”.', { exact: true }).waitFor();
 
   await page.waitForFunction(() => {
     const preview = document.querySelector('img[alt="Latest generated image for Agenda"]');
     return preview?.complete && preview.naturalWidth === 800 && preview.naturalHeight === 480;
   });
+  const agendaPreview = page.getByRole('img', { name: 'Latest generated image for Agenda' });
+  async function checkPreviewRefresh(generate, message) {
+    await agendaPreview.waitFor();
+    const previous = await agendaPreview.getAttribute('src');
+    await generate();
+    await page.getByText(message, { exact: true }).waitFor();
+    assert.notEqual(await agendaPreview.getAttribute('src'), previous);
+    await agendaPreview.evaluate(image => image.decode());
+  }
+
+  await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all screens' }).click(), 'Screen images generated.');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('heading', { name: 'Latest previews' }).waitFor();
+  await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all', exact: true }).click(), 'Screen images generated.');
+  assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
+  await page.getByRole('link', { name: 'View all devices' }).click();
+  await checkPreviewRefresh(async () => {
+    await page.getByRole('button', { name: 'Actions for Test Display' }).click();
+    await page.getByRole('menuitem', { name: 'Generate all screens' }).click();
+  }, 'Generated screen images for “Test Display”.');
+
   const response = await request.get(imageUrl);
   assert.equal(response.status(), 200);
   assert.match(response.headers()['content-type'], /image\/png/);
@@ -304,14 +339,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(png.readUInt32BE(16), 800);
   assert.equal(png.readUInt32BE(20), 480);
 
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
-  await page.getByRole('heading', { name: 'Latest previews' }).waitFor();
-  await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
-  assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
-  await page.getByRole('link', { name: 'View all devices' }).click();
-  await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
   await page.getByRole('link', { name: 'Edit device: Test Display' }).click();
   await page.getByLabel('Device name').waitFor();
+  await page.getByRole('combobox', { name: 'Default font' }).click();
+  await page.getByRole('option', { name: 'Fixture Mono', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
   const editSource = page.getByRole('button', { name: 'Edit source: System clock' });
   const desktopViewport = page.viewportSize();
@@ -630,6 +662,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('tab', { name: 'Screens' }).click();
   await generateScreen();
   await page.getByRole('alert').getByText('Unable to load source', { exact: false }).waitFor();
+  assert.equal(await page.getByText('Generated “Agenda”.', { exact: true }).count(), 0);
   assert.deepEqual(await (await request.get(imageUrl)).body(), png);
 
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
@@ -776,6 +809,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await rotatePreview.waitFor({ state: 'hidden' });
   await rotate.setChecked(originalRotation);
   await displayTab.locator('summary').filter({ hasText: 'Fonts' }).click();
+  const fontPicker = displayTab.getByRole('combobox', { name: 'Font family' });
+  await fontPicker.click();
+  await page.getByRole('option', { name: /Use device font/ }).waitFor();
+  await page.getByRole('option', { name: 'Fixture Mono', exact: true }).click();
+  await fontPicker.getByText('Fixture Mono').waitFor();
+  await fontPicker.click();
+  await page.getByRole('option', { name: 'Custom font…' }).click();
+  await displayTab.getByLabel('Custom font family').fill('sans-serif, serif');
   const fontSize = displayTab.getByLabel('Base body font size (px)');
   await fontSize.fill('');
   await page.getByRole('tab', { name: 'Content' }).click();
@@ -789,6 +830,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const switched = await (await request.get('/api/screens/' + screen.id)).json();
   assert.equal(switched.templateId, 'hub');
   assert.equal(switched.baseBodyFontPx, 25);
+  assert.equal(switched.fontFamilyOverride, 'sans-serif, serif');
   assert.equal(switched.templateSettings.timeFormat, 'h12');
   assert.equal(switched.templateSettings.panelPosition, 'left');
   assert.deepEqual(switched.sourceLinks.map(link => [link.slotId, link.sourceId]), [['clock', clockSource.id]]);

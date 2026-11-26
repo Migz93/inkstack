@@ -7,6 +7,7 @@ import { useConfirmation } from '../components/ConfirmDialog';
 import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceHistory } from '../components/DeviceHistory';
 import { DeviceSettings } from '../components/DeviceSettings';
+import { useGenerationNotice } from '../components/GenerationNotice';
 import { ScreenEditor } from '../components/ScreenEditor';
 import { ScreenImagePreview } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
@@ -27,6 +28,7 @@ function DeviceDetail({ id }: { id: string }) {
   const [data, setData] = useState<{ device: Device; screens: Screen[]; templates: TemplatePlugin[]; sources: Source[]; fonts: string[] }>();
   const [error, setError] = useState('');
   const [working, setWorking] = useState<string>();
+  const { generationNotice, setGenerationNotice } = useGenerationNotice();
   const [editing, setEditing] = useState<string>();
   const screensHeading = useRef<HTMLHeadingElement>(null);
   const { requestConfirmation, confirmationDialog } = useConfirmation();
@@ -67,16 +69,20 @@ function DeviceDetail({ id }: { id: string }) {
     }, { replace: true });
   }
 
-  async function mutate(key: string, action: () => Promise<unknown>) {
+  async function mutate(key: string, action: () => Promise<unknown>, successMessage?: string) {
     setWorking(key);
     setError('');
+    setGenerationNotice('');
+    let completed = false;
     try {
       await action();
+      completed = true;
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not update this device.');
     } finally {
       await loadData();
       setWorking(undefined);
+      if (completed && successMessage) setGenerationNotice(successMessage);
     }
   }
 
@@ -102,6 +108,7 @@ function DeviceDetail({ id }: { id: string }) {
         <span aria-current="page" className="min-w-0 truncate">{device?.name ?? 'Device'}</span>
       </nav>
       {alert}
+      {generationNotice}
       {confirmationDialog}
       {!device || !data ? (
         error ? <Button variant="outline" onClick={() => { setError(''); void loadData(); }}>Try again</Button>
@@ -128,7 +135,7 @@ function DeviceDetail({ id }: { id: string }) {
                 <h2 ref={screensHeading} tabIndex={-1} className="text-lg font-semibold">Screens</h2>
                 <div className="flex flex-wrap gap-2">
                   {!!screens.length && <Button variant="outline" className="gap-2" disabled={!!working}
-                    onClick={() => void mutate('all', () => api.generateDevice(id))}>
+                    onClick={() => void mutate('all', () => api.generateDevice(id), 'Screen images generated.')}>
                     <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
                     {working === 'all' ? 'Generating…' : 'Generate all screens'}
                   </Button>}
@@ -149,13 +156,13 @@ function DeviceDetail({ id }: { id: string }) {
                         <p className="text-xs text-muted-foreground">
                           {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
                         </p>
-                        {working === screen.id && <p role="status" className="text-xs text-muted-foreground">Updating screen…</p>}
                       </div>
                       <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
                         <Button size="sm" variant="outline" className="gap-2" disabled={!!working}
-                          aria-label={`Generate screen: ${screen.name}`}
-                          onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id))}>
-                          <RefreshCw size={14} aria-hidden /> Generate
+                          aria-label={`${working === screen.id ? 'Generating' : 'Generate'} screen: ${screen.name}`}
+                          onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id), `Generated “${screen.name}”.`)}>
+                          <RefreshCw size={14} aria-hidden className={working === screen.id ? 'animate-spin' : undefined} />
+                          {working === screen.id ? 'Generating…' : 'Generate'}
                         </Button>
                         <Button id={`edit-screen-${screen.id}`} size="sm" variant="outline" className="gap-2"
                           aria-label={`Edit screen: ${screen.name}`} onClick={() => setEditing(screen.id)}>
@@ -170,7 +177,7 @@ function DeviceDetail({ id }: { id: string }) {
                               description: `Delete “${screen.name}” and its generated image?`,
                               confirmLabel: 'Delete screen',
                               destructive: true,
-                              onConfirm: () => mutate(screen.id, () => api.deleteScreen(screen.id)),
+                              onConfirm: () => mutate('delete', () => api.deleteScreen(screen.id)),
                               restoreFocus: () => (trigger.isConnected ? trigger : screensHeading.current)?.focus(),
                             });
                           }}>
