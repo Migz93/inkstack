@@ -31,7 +31,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       'export async function fetchData(config) {return { text: config.enabled ? "A typeface test" : "Unexpected default" };}'),
     writeFile(path.join(templateDir, 'manifest.json'), JSON.stringify({
       ...plugin, id: 'fixture_template', slots: [{ slotId: 'message', category: 'custom', min: 1, max: 1 }],
-      settings: [],
+      settings: [{ id: 'style', label: 'Style', type: 'enum', options: ['plain', 'bold'] }],
     })),
     writeFile(path.join(templateDir, 'index.html'), [
       '<!doctype html><body><div></div><script>',
@@ -276,7 +276,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await editScreen.click();
   await page.getByLabel(source.name, { exact: true }).check();
-  assert.equal(await newScreenEditor.getByLabel('View Mode').inputValue(), 'day_7');
+  const viewMode = newScreenEditor.getByLabel('View Mode');
+  assert.equal(await viewMode.inputValue(), 'day_7');
+  assert.deepEqual(await viewMode.locator('option').allTextContents(), ['5 days', '7 days', '14 days', '35 days', 'Month']);
+  await viewMode.selectOption('day_14');
+  assert.equal(await viewMode.inputValue(), 'day_14');
+  await viewMode.selectOption('day_7');
   const calendarEvents = newScreenEditor.locator('summary').filter({ hasText: 'Events' });
   const eventTimeFormat = newScreenEditor.getByLabel('Time Format');
   await eventTimeFormat.waitFor({ state: 'hidden' });
@@ -772,6 +777,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await newScreenEditor.getByLabel('Show Temperature').waitFor({ state: 'hidden' });
   await newScreenEditor.locator('summary').filter({ hasText: 'Layout' }).click();
   const panelPosition = newScreenEditor.getByLabel('Panel Position');
+  assert.equal(await panelPosition.inputValue(), 'bottom');
+  assert.deepEqual(await panelPosition.locator('option').allTextContents(), ['Left', 'Bottom']);
   await panelPosition.selectOption('left');
   const panelOpacity = newScreenEditor.getByLabel('Panel Opacity');
   const positionBounds = await panelPosition.boundingBox();
@@ -863,6 +870,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('button', { name: 'Edit screen: Fixture screen' }).click();
   const fixtureEditor = page.getByRole('dialog', { name: 'Edit screen: Fixture screen' });
   assert.equal(await fixtureEditor.getByLabel('message source', { exact: true }).inputValue(), customSource.id);
+  const fixtureStyle = fixtureEditor.getByLabel('Style', { exact: true });
+  assert.equal(await fixtureStyle.inputValue(), '');
+  assert.deepEqual(await fixtureStyle.locator('option').allTextContents(), ['Not set', 'Plain', 'Bold']);
   await fixtureEditor.getByRole('button', { name: 'Cancel' }).click();
 
   const renderedDefault = await render();

@@ -26,6 +26,10 @@ function optionLabel(option: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+function enumOption(setting: Setting, value: unknown) {
+  return typeof value === 'string' && value && setting.options?.includes(value) ? value : undefined;
+}
+
 function TemplateField({ setting, value, onChange }: {
   setting: Setting;
   value: unknown;
@@ -41,7 +45,7 @@ function TemplateField({ setting, value, onChange }: {
       {setting.type === 'enum' ? (
         <select id={id} className={selectClass} value={typeof value === 'string' ? value : ''}
           onChange={event => onChange(event.target.value || undefined)}>
-          <option value="">Use default</option>
+          {!enumOption(setting, setting.default) && <option value="">Not set</option>}
           {setting.options?.map(option => <option key={option} value={option}>{optionLabel(option)}</option>)}
         </select>
       ) : (
@@ -132,7 +136,8 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
   const sourcesById = new Map(sources.map(source => [source.id, source]));
 
   function valueOf(setting: Setting) {
-    return Object.prototype.hasOwnProperty.call(settings, setting.id) ? settings[setting.id] : setting.default;
+    const value = Object.prototype.hasOwnProperty.call(settings, setting.id) ? settings[setting.id] : setting.default;
+    return setting.type === 'enum' ? enumOption(setting, value) ?? enumOption(setting, setting.default) : value;
   }
 
   function selectedFor(slotId: string) {
