@@ -1,4 +1,4 @@
-import { Check, Copy, Image } from 'lucide-react';
+import { Check, Copy, Image, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, type Screen, type ScreenPreview as Preview } from '../lib/api';
 import { ImagePreviewDialog } from './ImagePreviewDialog';
@@ -29,9 +29,17 @@ export function ScreenPreview({ screen }: { screen?: Preview }) {
   );
 }
 
-function ImageLink({ path }: { path: string }) {
+type CopyStatus = 'idle' | 'copied' | 'selected' | 'failed';
+
+function ImageLink({ path, replacing, onReplace }: {
+  path: string;
+  replacing: boolean;
+  onReplace: () => void;
+}) {
   const linkRef = useRef<HTMLAnchorElement>(null);
-  const [status, setStatus] = useState<'idle' | 'copied' | 'selected' | 'failed'>('idle');
+  const [feedback, setFeedback] = useState<{ path: string; status: CopyStatus }>();
+  const status = feedback?.path === path ? feedback.status : 'idle';
+  const setStatus = (status: CopyStatus) => setFeedback({ path, status });
   const url = window.location.origin + path;
 
   async function copy() {
@@ -73,10 +81,16 @@ function ImageLink({ path }: { path: string }) {
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <a ref={linkRef} className="min-w-0 break-all text-sm underline underline-offset-4"
           target="_blank" rel="noreferrer" href={path}>{url}</a>
-        <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" onClick={copy}>
-          {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-          {status === 'copied' ? 'Copied' : 'Copy'}
-        </Button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={replacing} onClick={copy}>
+            {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            {status === 'copied' ? 'Copied' : 'Copy'}
+          </Button>
+          <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={replacing} onClick={onReplace}>
+            <RefreshCw size={14} aria-hidden className={replacing ? 'animate-spin' : undefined} />
+            {replacing ? 'Replacing…' : 'Replace image link'}
+          </Button>
+        </div>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">Anyone with this link can open the latest generated PNG.</p>
       <p role="status" className={status === 'copied' || status === 'idle' ? 'sr-only' : 'mt-1 text-sm text-muted-foreground'}>
@@ -113,17 +127,13 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
   return (
     <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
       imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
+      imageWidth={screen.previewUpdatedAt ? screen.width : 420}
       trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
         <ScreenPreview screen={screen} />
       </button>}
       footer={
         <div className="space-y-2">
-          <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
-            <ImageLink key={publicUrl} path={publicUrl} />
-            <Button type="button" size="sm" variant="outline" disabled={replacing} onClick={replaceLink}>
-              {replacing ? 'Replacing…' : 'Replace image link'}
-            </Button>
-          </div>
+          <ImageLink path={publicUrl} replacing={replacing} onReplace={replaceLink} />
           {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
         </div>
       } />

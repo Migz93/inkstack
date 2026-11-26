@@ -1,18 +1,64 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Monitor, Pencil, Plus } from 'lucide-react';
 import { api, type Device } from '../lib/api';
+import { FormDialog } from '../components/FormDialog';
 import { ActionMenu } from '../components/ActionMenu';
 import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
+
+function AddDeviceDialog({ onClose, onCreated, restoreFocus }: {
+  onClose: () => void;
+  onCreated: () => Promise<void>;
+  restoreFocus: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api.createDevice({ name: name.trim() });
+      await onCreated();
+      onClose();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not create the device.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <FormDialog title="Add device" saving={saving} initialFocus={input} restoreFocus={restoreFocus} onClose={onClose}>
+      <form onSubmit={create} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="deviceName">Device name</Label>
+          <Input id="deviceName" ref={input} required disabled={saving} value={name}
+            onChange={event => setName(event.target.value)} />
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={saving || !name.trim()}>{saving ? 'Creating…' : 'Create device'}</Button>
+        </div>
+      </form>
+    </FormDialog>
+  );
+}
 
 export function DevicesPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [search, setSearch] = useSearchParams();
-  const [newDeviceName, setNewDeviceName] = useState('');
+  const addButton = useRef<HTMLButtonElement>(null);
+  const firstDeviceButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const adding = search.get('add') === '1';
@@ -49,22 +95,12 @@ export function DevicesPage() {
     }
   }
 
-  function addDevice(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!newDeviceName.trim()) return;
-    void mutate(async () => {
-      await api.createDevice({ name: newDeviceName });
-      setNewDeviceName('');
-      setAdding(false);
-    });
-  }
-
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Devices</h1>
-        {!adding && devices?.length !== 0 && (
-          <Button className="gap-2" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add device</Button>
+        {devices?.length !== 0 && (
+          <Button ref={addButton} aria-haspopup="dialog" disabled={busy} className="gap-2" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add device</Button>
         )}
       </header>
       {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
@@ -73,27 +109,15 @@ export function DevicesPage() {
       ) : <p role="status" className="text-sm text-muted-foreground">Loading devices…</p>)}
 
       {adding && (
-        <Card>
-          <CardHeader><CardTitle>Add device</CardTitle></CardHeader>
-          <CardContent>
-            <form onSubmit={addDevice} className="flex flex-wrap items-end gap-3">
-              <div className="min-w-44 flex-1 space-y-2">
-                <Label htmlFor="deviceName">Device name</Label>
-                <Input id="deviceName" autoFocus required value={newDeviceName}
-                  onChange={event => setNewDeviceName(event.target.value)} />
-              </div>
-              <Button type="submit" disabled={busy || !newDeviceName.trim()}>Create device</Button>
-              <Button type="button" variant="outline" onClick={() => setAdding(false)}>Cancel</Button>
-            </form>
-          </CardContent>
-        </Card>
+        <AddDeviceDialog onClose={() => setAdding(false)} onCreated={loadDevices}
+          restoreFocus={() => (firstDeviceButton.current ?? addButton.current)?.focus()} />
       )}
 
-      {devices?.length === 0 && !adding && (
+      {devices?.length === 0 && (
         <Card className="grid justify-items-center gap-3 p-10 text-center">
           <Monitor size={26} className="text-muted-foreground" aria-hidden />
           <h2 className="text-lg font-semibold">No devices configured</h2>
-          <Button onClick={() => setAdding(true)}>Add your first device</Button>
+          <Button ref={firstDeviceButton} aria-haspopup="dialog" onClick={() => setAdding(true)}>Add your first device</Button>
         </Card>
       )}
 

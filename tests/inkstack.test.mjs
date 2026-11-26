@@ -137,8 +137,53 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
   const publicSettings = await (await request.get('/api/settings')).json();
   assert.equal(Object.hasOwn(publicSettings, 'auth.sessionSigningKey'), false);
+  const accountButton = page.getByRole('button', { name: 'test-admin', exact: true });
+  const passwordDialog = page.getByRole('dialog', { name: 'Change Password' });
+  const dashboardUrl = page.url();
+  await accountButton.click();
+  await page.getByRole('menuitem', { name: 'Change Password' }).click();
+  await passwordDialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'currentPassword');
+  assert.equal(page.url(), dashboardUrl);
+  await passwordDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await passwordDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await accountButton.elementHandle());
+
+  const accountViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 540 });
+  const navigationButton = page.getByRole('button', { name: 'Open navigation' });
+  await navigationButton.click();
+  const drawer = page.getByRole('dialog', { name: 'Navigation' });
+  await drawer.getByRole('button', { name: 'test-admin', exact: true }).click();
+  await drawer.getByRole('menuitem', { name: 'Change Password' }).click();
+  await drawer.waitFor({ state: 'hidden' });
+  await passwordDialog.waitFor();
+  const nextPassword = randomBytes(18).toString('hex');
+  await passwordDialog.getByLabel('Current Password').fill(password);
+  await passwordDialog.getByLabel('New Password', { exact: true }).fill(nextPassword);
+  await passwordDialog.getByLabel('Confirm New Password').fill(nextPassword);
+  await passwordDialog.getByRole('button', { name: 'Change Password' }).click();
+  await passwordDialog.getByRole('status').getByText('Password changed successfully').waitFor();
+  assert.equal(page.url(), dashboardUrl);
+  await page.keyboard.press('Escape');
+  await passwordDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await navigationButton.elementHandle());
+  await page.setViewportSize(accountViewport);
+
   await page.getByRole('link', { name: 'Add your first device' }).click();
-  await page.getByLabel('Device name').waitFor();
+  const deviceDialog = page.getByRole('dialog', { name: 'Add device' });
+  await deviceDialog.getByLabel('Device name').fill('Test Display');
+  await deviceDialog.getByRole('button', { name: 'Create device' }).click();
+  await deviceDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'Test Display' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has('add'), false);
+  const addDevice = page.getByRole('button', { name: 'Add device', exact: true });
+  await addDevice.click();
+  await deviceDialog.getByLabel('Device name').fill('Discard this name');
+  await deviceDialog.getByRole('button', { name: 'Cancel' }).click();
+  await deviceDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await addDevice.elementHandle());
+  assert.equal(await page.getByRole('heading', { name: 'Discard this name' }).count(), 0);
 
   async function save(method, url, data) {
     const response = await request.fetch(url, { method, data });
@@ -146,7 +191,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     return response.json();
   }
 
-  const device = await save('POST', '/api/devices', { name: 'Test Display' });
+  const device = (await (await request.get('/api/devices')).json()).find(item => item.name === 'Test Display');
+  assert(device);
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
   const addSource = page.getByRole('button', { name: 'Add Source', exact: true });
   const addDialog = page.getByRole('dialog', { name: 'Add Source' });
@@ -566,6 +612,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(context.pages().length, previewTabCount);
   assert.match(await latestImage.getAttribute('src'), /\/api\/screens\/.+\/preview\.png/);
   assert.equal(await imageLink.getAttribute('href'), imageUrl);
+  const previewBounds = await screenDialog.boundingBox();
+  const copyBounds = await screenDialog.getByRole('button', { name: 'Copy', exact: true }).boundingBox();
+  const replaceBounds = await screenDialog.getByRole('button', { name: 'Replace image link' }).boundingBox();
+  assert(previewBounds.width <= 827);
+  assert(Math.abs(copyBounds.y - replaceBounds.y) < 2);
+  assert(replaceBounds.x >= copyBounds.x + copyBounds.width);
   page.once('dialog', dialog => dialog.accept());
   await screenDialog.getByRole('button', { name: 'Replace image link' }).click();
   await page.waitForFunction(old => {

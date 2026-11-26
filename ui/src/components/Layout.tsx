@@ -3,10 +3,12 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   ChevronUp, Database, FlaskConical, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Server, Settings, X,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
+import { ChangePasswordForm } from './ChangePasswordForm';
+import { FormDialog } from './FormDialog';
 import { Button } from './ui/button';
 
 interface LayoutProps {
@@ -33,10 +35,13 @@ interface SidebarProps {
   signOutError: string;
   onNavigate?: () => void;
   onSignOut: () => void;
+  onChangePassword: () => void;
+  accountButton?: RefObject<HTMLButtonElement | null>;
 }
 
-function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSignOut }: SidebarProps) {
+function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSignOut, onChangePassword, accountButton }: SidebarProps) {
   const BuildIcon = import.meta.env.DEV ? FlaskConical : Server;
+  const passwordAfterMenu = useRef(false);
 
   return (
     <>
@@ -78,7 +83,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
       <div className="border-t px-3 pb-2 pt-3">
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger asChild>
-            <button type="button" className={cn(sidebarAction, 'gap-3 py-2 text-foreground data-[state=open]:bg-muted')}>
+            <button ref={accountButton} type="button" className={cn(sidebarAction, 'gap-3 py-2 text-foreground data-[state=open]:bg-muted')}>
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground" aria-hidden="true">
                 {username.charAt(0).toUpperCase()}
               </span>
@@ -87,15 +92,21 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
             </button>
           </DropdownMenu.Trigger>
 
-          <DropdownMenu.Content side="top" align="start" sideOffset={8} className="z-50 w-(--radix-dropdown-menu-trigger-width) rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
+          <DropdownMenu.Content side="top" align="start" sideOffset={8}
+            onCloseAutoFocus={event => {
+              if (!passwordAfterMenu.current) return;
+              event.preventDefault();
+              passwordAfterMenu.current = false;
+              onChangePassword();
+            }}
+            className="z-50 w-(--radix-dropdown-menu-trigger-width) rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
             <DropdownMenu.Label className="truncate border-b px-3 py-2 text-sm font-semibold">
               {username}
             </DropdownMenu.Label>
-            <DropdownMenu.Item asChild className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none data-highlighted:bg-muted data-highlighted:text-foreground">
-              <Link to="/account" onClick={onNavigate}>
-                <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
-                Change Password
-              </Link>
+            <DropdownMenu.Item onSelect={() => { passwordAfterMenu.current = true; }}
+              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none data-highlighted:bg-muted data-highlighted:text-foreground">
+              <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
+              Change Password
             </DropdownMenu.Item>
             <DropdownMenu.Item
               onSelect={onSignOut}
@@ -129,6 +140,12 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const desktopAccount = useRef<HTMLButtonElement>(null);
+  const mobileNavigation = useRef<HTMLButtonElement>(null);
+  const passwordAfterDrawer = useRef(false);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 48rem)');
@@ -159,14 +176,14 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
   return (
     <div className="min-h-screen">
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r bg-sidebar md:flex">
-        <Sidebar {...sidebar} />
+        <Sidebar {...sidebar} accountButton={desktopAccount} onChangePassword={() => setPasswordOpen(true)} />
       </aside>
 
       <div className="min-w-0 md:pl-64">
         <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
           <header className="sticky top-0 z-20 flex items-center gap-3 border-b bg-sidebar px-4 py-3 md:hidden">
             <Dialog.Trigger asChild>
-              <Button variant="ghost" size="icon" className="size-8" aria-label="Open navigation">
+              <Button ref={mobileNavigation} variant="ghost" size="icon" className="size-8" aria-label="Open navigation">
                 <Menu size={20} aria-hidden="true" />
               </Button>
             </Dialog.Trigger>
@@ -179,10 +196,19 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
             <Dialog.Overlay className="fixed inset-0 z-30 bg-slate-950/40" />
             <Dialog.Content
               aria-describedby={undefined}
+              onCloseAutoFocus={event => {
+                if (!passwordAfterDrawer.current) return;
+                event.preventDefault();
+                passwordAfterDrawer.current = false;
+                setPasswordOpen(true);
+              }}
               className="fixed inset-y-0 left-0 z-40 flex w-64 max-w-full flex-col border-r bg-sidebar shadow-xl motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-left"
             >
               <Dialog.Title className="sr-only">Navigation</Dialog.Title>
-              <Sidebar {...sidebar} onNavigate={() => setMobileOpen(false)} />
+              <Sidebar {...sidebar} onNavigate={() => setMobileOpen(false)} onChangePassword={() => {
+                passwordAfterDrawer.current = true;
+                setMobileOpen(false);
+              }} />
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
@@ -191,6 +217,17 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
           {children}
         </main>
       </div>
+      {passwordOpen && (
+        <FormDialog title="Change Password" saving={changingPassword} initialFocus={passwordInput}
+          onClose={() => setPasswordOpen(false)}
+          restoreFocus={() => {
+            const trigger = window.matchMedia('(min-width: 48rem)').matches ? desktopAccount : mobileNavigation;
+            trigger.current?.focus();
+          }}>
+          <ChangePasswordForm initialFocus={passwordInput} onSavingChange={setChangingPassword}
+            onCancel={() => setPasswordOpen(false)} />
+        </FormDialog>
+      )}
     </div>
   );
 }

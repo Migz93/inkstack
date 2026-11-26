@@ -3,16 +3,18 @@ import { X } from 'lucide-react';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from './ui/button';
 
-export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, trigger, footer }: {
+export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, imageWidth, trigger, footer }: {
   name: string;
   src?: string;
   imageAlt: string;
   description?: ReactElement;
   rotated?: boolean;
+  imageWidth?: number;
   trigger: ReactElement;
   footer?: ReactNode;
 }) {
   const [failedSrc, setFailedSrc] = useState<string>();
+  const maxWidth = imageWidth ? Math.min(1024, Math.max(384, imageWidth + 26)) : undefined;
 
   return (
     <Dialog.Root onOpenChange={open => { if (open) setFailedSrc(undefined); }}>
@@ -21,6 +23,7 @@ export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, 
         <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
         <Dialog.Content
           {...(!description && { 'aria-describedby': undefined })}
+          style={maxWidth ? { maxWidth } : undefined}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
           <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
             <div className="min-w-0">
