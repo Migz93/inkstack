@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowRight, Monitor, Pause, Pencil, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api, type Device } from '../lib/api';
 import { FormDialog } from '../components/FormDialog';
 import { useGenerationNotice } from '../components/GenerationNotice';
-import { ActionMenu } from '../components/ActionMenu';
-import { ScreenPreviewPopup } from '../components/ScreenPreview';
+import { useConfirmation } from '../components/ConfirmDialog';
+import { DeviceScreenCarousel } from '../components/DeviceScreenCarousel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -61,6 +61,7 @@ export function DevicesPage() {
   const addButton = useRef<HTMLButtonElement>(null);
   const firstDeviceButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [generating, setGenerating] = useState<string>();
   const { generationNotice, setGenerationNotice } = useGenerationNotice();
   const [error, setError] = useState('');
@@ -127,6 +128,7 @@ export function DevicesPage() {
         )}
       </header>
       {generationNotice}
+      {confirmationDialog}
       {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
       {devices === null && (error ? (
         <Button variant="outline" onClick={() => { setError(''); void loadDevices(); }}>Try again</Button>
@@ -172,59 +174,52 @@ export function DevicesPage() {
             const url = `/devices/${device.id}`;
             const headingId = `device-${device.id}`;
             return (
-              <Card key={device.id} role="region" aria-labelledby={headingId} className="min-w-0">
-                <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <h2 id={headingId} className="min-w-0 break-words text-lg font-semibold">
-                        <Link to={url} className="underline-offset-4 hover:underline">{device.name}</Link>
-                      </h2>
-                      <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
-                        {device.enabled ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </div>
-                    {generating === device.id && <p role="status" className="mt-1 text-xs text-muted-foreground">Generating…</p>}
+              <Card key={device.id} role="region" aria-labelledby={headingId}
+                className="grid min-w-0 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[12rem_minmax(0,1fr)]">
+                <header className="space-y-3 border-b p-4 md:border-r md:border-b-0">
+                  <div className="min-w-0 space-y-1 px-1">
+                    <h2 id={headingId} className="break-words text-lg font-semibold">
+                      <Link to={url} className="underline-offset-4 hover:underline">{device.name}</Link>
+                    </h2>
+                    {!device.enabled && <p className="text-xs text-muted-foreground">Generation paused</p>}
                   </div>
-                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                    <Button asChild size="sm" variant="outline" className="gap-2">
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
+                    <Button asChild size="sm" variant="outline" className="justify-start gap-2">
                       <Link to={url + '?tab=settings'} aria-label={`Edit device: ${device.name}`}>
-                        <Pencil size={14} aria-hidden /> Edit device
+                        <Pencil size={14} aria-hidden /> Edit
                       </Link>
                     </Button>
-                    <ActionMenu label={`Actions for ${device.name}`} actions={[
-                      { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id), device) },
-                      { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
-                        run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
-                      { label: 'Delete device', disabled: busy, confirmation: {
-                        title: 'Delete device',
-                        description: `Delete “${device.name}” and all of its screens?`,
-                        confirmLabel: 'Delete device',
-                        destructive: true,
-                        onConfirm: () => mutate(() => api.deleteDevice(device.id)),
-                        restoreFocus: () => (firstDeviceButton.current ?? addButton.current)?.focus(),
-                      } },
-                    ]} />
+                    <Button size="sm" variant="outline" className="justify-start gap-2" disabled={busy || !screens.length}
+                      aria-label={`Generate screens for ${device.name}`}
+                      onClick={() => void mutate(() => api.generateDevice(device.id), device)}>
+                      <RefreshCw size={14} aria-hidden className={generating === device.id ? 'animate-spin' : undefined} />
+                      {generating === device.id ? 'Generating…' : 'Generate'}
+                    </Button>
+                    <Button size="sm" variant="outline" className="justify-start gap-2" disabled={busy}
+                      aria-label={`${device.enabled ? 'Disable' : 'Enable'} device: ${device.name}`}
+                      title={device.enabled ? 'Pause scheduled generation and skip this device in Generate all' : 'Resume scheduled generation and include this device in Generate all'}
+                      onClick={() => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled }))}>
+                      {device.enabled ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
+                      {device.enabled ? 'Disable' : 'Enable'}
+                    </Button>
+                    <Button size="sm" variant="outline" className="justify-start gap-2 text-destructive hover:bg-destructive/10"
+                      aria-label={`Delete device: ${device.name}`} aria-haspopup="dialog" disabled={busy}
+                      onClick={event => {
+                        const trigger = event.currentTarget;
+                        requestConfirmation({
+                          title: 'Delete device',
+                          description: `Delete “${device.name}” and all of its screens?`,
+                          confirmLabel: 'Delete device',
+                          destructive: true,
+                          onConfirm: () => mutate(() => api.deleteDevice(device.id)),
+                          restoreFocus: () => (trigger.isConnected ? trigger : firstDeviceButton.current ?? addButton.current)?.focus(),
+                        });
+                      }}>
+                      <Trash2 size={14} aria-hidden /> Delete
+                    </Button>
                   </div>
                 </header>
-                {screens.length === 0 ? (
-                  <p className="border-t px-4 py-4 text-sm text-muted-foreground sm:px-5">No screens configured.</p>
-                ) : (
-                  <ul className="grid gap-3 border-t px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-3">
-                    {screens.map(screen => (
-                      <li key={screen.id} className="min-w-0 space-y-2">
-                        <ScreenPreviewPopup screen={screen} />
-                        <div className="space-y-0.5 px-1">
-                          <h3 className="break-words text-sm font-semibold">{screen.name}</h3>
-                          {screen.previewUpdatedAt && (
-                            <time className="block text-xs text-muted-foreground" dateTime={screen.previewUpdatedAt}>
-                              {new Date(screen.previewUpdatedAt).toLocaleString()}
-                            </time>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <div className="min-w-0 p-3"><DeviceScreenCarousel screens={screens} /></div>
               </Card>
             );
           })}

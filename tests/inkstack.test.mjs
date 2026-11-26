@@ -332,6 +332,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const secondScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Info', width: 400, height: 240, templateId: 'hub',
   });
+  const thirdScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
+    name: 'Weather', width: 400, height: 240, templateId: 'hub',
+  });
   const secondDevice = await save('POST', '/api/devices', { name: 'Office display' });
   await save('POST', '/api/devices/' + secondDevice.id + '/screens', {
     name: 'Office clock', width: 400, height: 240, templateId: 'hub',
@@ -343,6 +346,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await displayGroup.getByRole('button', { name: 'Preview Info' }).waitFor();
   await officeGroup.getByRole('button', { name: 'Preview Office clock' }).waitFor();
   assert.equal(await displayGroup.getByRole('button', { name: 'Preview Office clock' }).count(), 0);
+  const carousel = displayGroup.getByRole('list', { name: 'Screen previews' });
+  const previewWeather = carousel.getByRole('button', { name: 'Preview Weather' });
+  const trackBounds = await carousel.boundingBox();
+  const weatherBounds = await previewWeather.boundingBox();
+  assert(weatherBounds.x < trackBounds.x + trackBounds.width);
+  assert(weatherBounds.x + weatherBounds.width > trackBounds.x + trackBounds.width);
+  const nextScreens = displayGroup.getByRole('button', { name: 'Next screens' });
+  const previousScreens = displayGroup.getByRole('button', { name: 'Previous screens' });
+  await nextScreens.click();
+  await page.waitForFunction(list => list.scrollLeft > 0, await carousel.elementHandle());
+  await previousScreens.click();
+  await page.waitForFunction(list => list.scrollLeft === 0, await carousel.elementHandle());
   assert.equal(await displayGroup.getByRole('link', { name: 'Test Display', exact: true }).getAttribute('href'), '/devices/' + device.id);
   await displayGroup.getByRole('button', { name: 'Preview Agenda' }).click();
   await screenDialog.getByRole('img', { name: 'Latest generated PNG for Agenda' }).evaluate(image => image.decode());
@@ -354,11 +369,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await officeGroup.getByRole('img', { name: 'Latest generated image for Office clock' }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
   await checkPreviewRefresh(async () => {
-    await page.getByRole('button', { name: 'Actions for Test Display' }).click();
-    await page.getByRole('menuitem', { name: 'Generate all screens' }).click();
+    await displayGroup.getByRole('button', { name: 'Generate screens for Test Display' }).click();
   }, 'Generated screen images for “Test Display”.');
 
   await save('DELETE', '/api/screens/' + secondScreen.id, {});
+  await save('DELETE', '/api/screens/' + thirdScreen.id, {});
   await save('DELETE', '/api/devices/' + secondDevice.id, {});
 
   const response = await request.get(imageUrl);
@@ -957,10 +972,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await save('PUT', '/api/settings', { globalCron: '0 0 1 1 *' });
   await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'override', scheduleCron: '*/2 * * * * *' });
   await waitForRunAfter(latest);
-  await save('PUT', '/api/devices/' + device.id, { enabled: false });
   await page.getByRole('link', { name: 'Devices', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Actions for Renamed display' }).click();
-  await page.getByRole('menuitem', { name: 'Delete device' }).click();
+  await page.getByRole('button', { name: 'Disable device: Renamed display' }).click();
+  await page.getByText('Generation paused', { exact: true }).waitFor();
+  assert.equal((await (await request.get('/api/devices/' + device.id)).json()).enabled, false);
+  assert(await page.getByRole('button', { name: 'Generate all', exact: true }).isDisabled());
+  const manualGenerate = page.getByRole('button', { name: 'Generate screens for Renamed display' });
+  await manualGenerate.click();
+  await page.getByText('Generated screen images for “Renamed display”.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Enable device: Renamed display' }).click();
+  await page.getByRole('button', { name: 'Disable device: Renamed display' }).waitFor();
+  assert.equal((await (await request.get('/api/devices/' + device.id)).json()).enabled, true);
+  await page.getByRole('button', { name: 'Delete device: Renamed display' }).click();
   const deviceDeleteDialog = page.getByRole('alertdialog', { name: 'Delete device' });
   await deviceDeleteDialog.getByText(/and all of its screens/).waitFor();
   await deviceDeleteDialog.getByRole('button', { name: 'Delete device' }).click();
