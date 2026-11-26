@@ -184,9 +184,6 @@ export function SourcesPage() {
   }
 
   async function handleDelete(source: Source) {
-    const usedBy = source.usedBy?.length ?? 0;
-    const affected = usedBy > 0 ? ` This will remove it from ${usedBy} ${usedBy === 1 ? 'screen' : 'screens'}.` : '';
-    if (!window.confirm(`Delete “${source.name}”?${affected}`)) return;
     setError('');
 
     try {
@@ -295,7 +292,16 @@ export function SourcesPage() {
                           </Button>
                           <ActionMenu label={`Actions for ${source.name}`} actions={[
                             { label: source.enabled ? 'Disable source' : 'Enable source', run: () => void handleToggleEnabled(source) },
-                            { label: 'Delete source', destructive: true, run: () => void handleDelete(source) },
+                            { label: 'Delete source', confirmation: {
+                              title: 'Delete source',
+                              description: source.usedBy?.length
+                                ? `Delete “${source.name}”? This will remove it from ${source.usedBy.length} ${source.usedBy.length === 1 ? 'screen' : 'screens'}.`
+                                : `Delete “${source.name}”?`,
+                              confirmLabel: 'Delete source',
+                              destructive: true,
+                              onConfirm: () => handleDelete(source),
+                              restoreFocus: () => addButton.current?.focus(),
+                            } },
                           ]} />
                         </div>
                       </CardContent>

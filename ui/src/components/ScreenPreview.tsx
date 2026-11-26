@@ -1,6 +1,7 @@
 import { Check, Copy, Image, RefreshCw } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, type Screen, type ScreenPreview as Preview } from '../lib/api';
+import { useConfirmation } from './ConfirmDialog';
 import { ImagePreviewDialog } from './ImagePreviewDialog';
 import { Button } from './ui/button';
 
@@ -34,7 +35,7 @@ type CopyStatus = 'idle' | 'copied' | 'selected' | 'failed';
 function ImageLink({ path, replacing, onReplace }: {
   path: string;
   replacing: boolean;
-  onReplace: () => void;
+  onReplace: (trigger: HTMLButtonElement) => void;
 }) {
   const linkRef = useRef<HTMLAnchorElement>(null);
   const [feedback, setFeedback] = useState<{ path: string; status: CopyStatus }>();
@@ -86,7 +87,7 @@ function ImageLink({ path, replacing, onReplace }: {
             {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
             {status === 'copied' ? 'Copied' : 'Copy'}
           </Button>
-          <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={replacing} onClick={onReplace}>
+          <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={replacing} aria-haspopup="dialog" onClick={event => onReplace(event.currentTarget)}>
             <RefreshCw size={14} aria-hidden className={replacing ? 'animate-spin' : undefined} />
             {replacing ? 'Replacing…' : 'Replace image link'}
           </Button>
@@ -105,12 +106,12 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
   screen: Screen;
   onLinkChanged: (screenId: string, token: string) => void;
 }) {
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [replacing, setReplacing] = useState(false);
   const [linkError, setLinkError] = useState('');
   const publicUrl = `/images/${screen.publicToken}.png`;
 
   async function replaceLink() {
-    if (!window.confirm('Replace this link? The current link will stop working.')) return;
     setReplacing(true);
     setLinkError('');
     try {
@@ -124,18 +125,27 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
   }
 
   return (
-    <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
-      imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
-      imageWidth={screen.previewUpdatedAt ? screen.width : 420}
-      trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
-        <ScreenPreview screen={screen} />
-      </button>}
-      footer={
-        <div className="space-y-2">
-          <ImageLink path={publicUrl} replacing={replacing} onReplace={replaceLink} />
-          {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
-        </div>
-      } />
+    <>
+      <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
+        imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
+        imageWidth={screen.previewUpdatedAt ? screen.width : 420}
+        trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
+          <ScreenPreview screen={screen} />
+        </button>}
+        footer={
+          <div className="space-y-2">
+            <ImageLink path={publicUrl} replacing={replacing} onReplace={trigger => requestConfirmation({
+              title: 'Replace image link',
+              description: 'The current link will stop working.',
+              confirmLabel: 'Replace link',
+              onConfirm: replaceLink,
+              restoreFocus: () => trigger.focus(),
+            })} />
+            {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
+          </div>
+        } />
+      {confirmationDialog}
+    </>
   );
 }
 

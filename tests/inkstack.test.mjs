@@ -257,9 +257,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const deleteButton = page.getByRole('button', { name: 'Delete screen: Agenda' });
   const screenActions = page.locator('#screen-' + screen.id).getByRole('button', { name: /^(Generate|Edit|Delete) screen:/ });
   assert.deepEqual(await screenActions.allTextContents().then(items => items.map(item => item.trim())), ['Generate', 'Edit', 'Delete']);
-  page.once('dialog', dialog => dialog.dismiss());
+  const agendaTitle = page.locator('#screen-' + screen.id).getByRole('heading', { name: 'Agenda' });
+  const titleBounds = await agendaTitle.boundingBox();
+  const buttonBounds = await generateButton.boundingBox();
+  assert(titleBounds && buttonBounds && buttonBounds.x >= titleBounds.x + titleBounds.width);
+  assert(buttonBounds.y < titleBounds.y + titleBounds.height);
+  const screenDeleteDialog = page.getByRole('alertdialog', { name: 'Delete screen' });
   await deleteButton.click();
-  assert(await deleteButton.isVisible());
+  const cancelDelete = screenDeleteDialog.getByRole('button', { name: 'Cancel' });
+  await page.waitForFunction(button => document.activeElement === button, await cancelDelete.elementHandle());
+  await page.keyboard.press('Escape');
+  await screenDeleteDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await deleteButton.elementHandle());
 
   async function generateScreen() {
     await generateButton.click();
@@ -329,13 +338,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('heading', { name: 'Kitchen clock', exact: true }).waitFor();
   assert.equal((await (await request.get('/api/sources/' + clockSource.id)).json()).name, 'Kitchen clock');
 
-  const deletePrompt = page.waitForEvent('dialog');
-  await page.getByRole('button', { name: 'Actions for Test Calendar' }).click();
-  const deleteSource = page.getByRole('menuitem', { name: 'Delete source' }).click();
-  const confirmation = await deletePrompt;
-  assert.match(confirmation.message(), /remove it from 1 screen/);
-  await confirmation.dismiss();
-  await deleteSource;
+  const sourceActions = page.getByRole('button', { name: 'Actions for Test Calendar' });
+  await sourceActions.click();
+  await page.getByRole('menuitem', { name: 'Delete source' }).click();
+  const sourceDeleteDialog = page.getByRole('alertdialog', { name: 'Delete source' });
+  await sourceDeleteDialog.getByText(/remove it from 1 screen/).waitFor();
+  await sourceDeleteDialog.getByRole('button', { name: 'Cancel' }).click();
+  await sourceDeleteDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await sourceActions.elementHandle());
   await page.getByRole('link', { name: 'Test Display · Agenda' }).click();
   assert.match(page.url(), /#screen-/);
   await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
@@ -529,9 +539,22 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const cleared = await (await request.get(hardwarePath)).json();
     assert.equal(cleared.assignments[0].status, null);
 
-    await save('POST', hardwarePath + '/credential', { boardId });
+    await page.getByText('Manual USB setup', { exact: true }).click();
+    await page.getByRole('button', { name: 'Replace setup credential' }).click();
+    const credentialDialog = page.getByRole('alertdialog', { name: 'Replace setup credential' });
+    await credentialDialog.getByRole('button', { name: 'Replace credential' }).click();
+    await credentialDialog.waitFor({ state: 'hidden' });
+    await page.getByLabel('USB setup command').waitFor();
     assert.equal((await post()).status(), 401);
-    await save('DELETE', hardwarePath, {});
+    const unpair = page.getByRole('button', { name: 'Unpair board' });
+    await unpair.click();
+    const unpairDialog = page.getByRole('alertdialog', { name: 'Unpair board' });
+    await unpairDialog.getByRole('button', { name: 'Cancel' }).click();
+    await unpairDialog.waitFor({ state: 'hidden' });
+    await unpair.click();
+    await unpairDialog.getByRole('button', { name: 'Unpair board' }).click();
+    await unpairDialog.waitFor({ state: 'hidden' });
+    assert.equal(await (await request.get(hardwarePath)).json(), null);
     await save('DELETE', '/api/devices/' + other.id, {});
   });
 
@@ -638,8 +661,17 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert(previewBounds.width <= 827);
   assert(Math.abs(copyBounds.y - replaceBounds.y) < 2);
   assert(replaceBounds.x >= copyBounds.x + copyBounds.width);
-  page.once('dialog', dialog => dialog.accept());
-  await screenDialog.getByRole('button', { name: 'Replace image link' }).click();
+  const replaceLink = screenDialog.getByRole('button', { name: 'Replace image link' });
+  const replaceDialog = page.getByRole('alertdialog', { name: 'Replace image link' });
+  await replaceLink.click();
+  await replaceDialog.getByText('The current link will stop working.').waitFor();
+  await replaceDialog.getByRole('button', { name: 'Cancel' }).click();
+  await replaceDialog.waitFor({ state: 'hidden' });
+  assert.equal(await imageLink.getAttribute('href'), imageUrl);
+  await page.waitForFunction(button => document.activeElement === button, await replaceLink.elementHandle());
+  await replaceLink.click();
+  await replaceDialog.getByRole('button', { name: 'Replace link' }).click();
+  await replaceDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(old => {
     const link = document.querySelector('[role="dialog"] a[href^="/images/"]');
     return link && link.getAttribute('href') !== old;
@@ -823,8 +855,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await render();
 
   const deleteFixture = page.getByRole('button', { name: 'Delete screen: Fixture screen' });
-  page.once('dialog', dialog => dialog.accept());
   await deleteFixture.click();
+  await screenDeleteDialog.getByRole('button', { name: 'Delete screen' }).click();
+  await screenDeleteDialog.waitFor({ state: 'hidden' });
   await deleteFixture.waitFor({ state: 'hidden' });
   assert.equal((await request.get('/api/screens/' + customScreen.id)).status(), 404);
   assert.equal((await request.get('/images/' + customScreen.publicToken + '.png')).status(), 404);
@@ -848,6 +881,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'override', scheduleCron: '*/2 * * * * *' });
   await waitForRunAfter(latest);
   await save('PUT', '/api/devices/' + device.id, { enabled: false });
-  await save('DELETE', '/api/devices/' + device.id, {});
+  await page.getByRole('link', { name: 'Devices', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Actions for Renamed display' }).click();
+  await page.getByRole('menuitem', { name: 'Delete device' }).click();
+  const deviceDeleteDialog = page.getByRole('alertdialog', { name: 'Delete device' });
+  await deviceDeleteDialog.getByText(/and all of its screens/).waitFor();
+  await deviceDeleteDialog.getByRole('button', { name: 'Delete device' }).click();
+  await deviceDeleteDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Add your first device' }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('Add your first device'));
   assert.equal((await request.get('/api/devices/' + device.id)).status(), 404);
 });

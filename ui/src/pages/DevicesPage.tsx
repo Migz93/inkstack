@@ -163,10 +163,13 @@ export function DevicesPage() {
                     { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id)) },
                     { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
                       run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
-                    { label: 'Delete device', destructive: true, disabled: busy, run: () => {
-                      if (window.confirm(`Delete “${device.name}” and all of its screens?`)) {
-                        void mutate(() => api.deleteDevice(device.id));
-                      }
+                    { label: 'Delete device', disabled: busy, confirmation: {
+                      title: 'Delete device',
+                      description: `Delete “${device.name}” and all of its screens?`,
+                      confirmLabel: 'Delete device',
+                      destructive: true,
+                      onConfirm: () => mutate(() => api.deleteDevice(device.id)),
+                      restoreFocus: () => (firstDeviceButton.current ?? addButton.current)?.focus(),
                     } },
                   ]} />
                 </div>

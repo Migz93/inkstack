@@ -1,5 +1,6 @@
+import { useConfirmation } from './ConfirmDialog';
 import { FlashDevice } from './FlashDevice';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
 import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
@@ -24,6 +25,8 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [pollError, setPollError] = useState(false);
   const [now, setNow] = useState(Date.now);
   const controlsBusy = busy || setupBusy;
+  const credentialButton = useRef<HTMLButtonElement>(null);
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
   const receiveConnection = useCallback((value: HardwareConnection | null) => {
     setConnection(value);
     setPollError(false);
@@ -75,6 +78,23 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
     finally { setBusy(false); }
   }
 
+  function createCredential() {
+    return update(async () => {
+      setCredential('');
+      const { credential } = await api.createDeviceCredential(deviceId, boardId);
+      setCredential(credential);
+      setConnection(await api.getHardware(deviceId));
+    });
+  }
+
+  function unpairBoard() {
+    return update(async () => {
+      await api.removeHardware(deviceId);
+      setCredential('');
+      setConnection(null);
+    });
+  }
+
   const board = boards.find(profile => profile.id === boardId);
   const hardwareMatchesSelection = connection && connection.boardId === boardId;
   const status = pollError ? 'Status unavailable' : connectionStatus(connection?.lastSeenAt ?? null, now);
@@ -89,6 +109,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
         <CardTitle>Hardware</CardTitle>
         <CardDescription>Connect a board, assign a screen, and monitor image delivery.</CardDescription>
       </CardHeader>
+      {confirmationDialog}
       <CardContent className="space-y-6">
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {!loaded && !error && <p>Loading hardware settings…</p>}
@@ -179,18 +200,30 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               <summary className="cursor-pointer text-sm">Manual USB setup</summary>
               <p className="text-sm text-muted-foreground">Advanced fallback for an already flashed board. Use Flash &amp; Pair or Set up Wi-Fi for guided browser setup.</p>
               <div className="flex flex-wrap gap-2">
-                <Button disabled={controlsBusy || !board} onClick={() => {
-                  if (connection && !window.confirm('Replace the credential? The previously configured board will lose access.')) return;
-                  void update(async () => {
-                    setCredential('');
-                    const { credential } = await api.createDeviceCredential(deviceId, boardId);
-                    setCredential(credential);
-                    setConnection(await api.getHardware(deviceId));
+                <Button ref={credentialButton} disabled={controlsBusy || !board}
+                  aria-haspopup={connection ? 'dialog' : undefined} onClick={() => {
+                    if (!connection) {
+                      void createCredential();
+                      return;
+                    }
+                    requestConfirmation({
+                      title: 'Replace setup credential',
+                      description: 'The previously configured board will lose access.',
+                      confirmLabel: 'Replace credential',
+                      onConfirm: createCredential,
+                      restoreFocus: () => credentialButton.current?.focus(),
+                    });
+                  }}>{connection ? 'Replace setup credential' : 'Create setup credential'}</Button>
+                {connection && <Button variant="outline" disabled={controlsBusy} aria-haspopup="dialog" onClick={event => {
+                  const trigger = event.currentTarget;
+                  requestConfirmation({
+                    title: 'Unpair board',
+                    description: 'This will revoke the board’s credential and stop it from checking in.',
+                    confirmLabel: 'Unpair board',
+                    destructive: true,
+                    onConfirm: unpairBoard,
+                    restoreFocus: () => (trigger.isConnected ? trigger : credentialButton.current)?.focus(),
                   });
-                }}>{connection ? 'Replace setup credential' : 'Create setup credential'}</Button>
-                {connection && <Button variant="outline" disabled={controlsBusy} onClick={() => {
-                  if (!window.confirm('Unpair this board and revoke its credential?')) return;
-                  void update(async () => { await api.removeHardware(deviceId); setCredential(''); setConnection(null); });
                 }}>Unpair board</Button>}
               </div>
               {credential && <div className="space-y-2">
