@@ -1,9 +1,8 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { ChevronRight, Pencil, RefreshCw } from 'lucide-react';
+import { ChevronRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { AddScreenDialog } from '../components/AddScreenDialog';
-import { ActionMenu } from '../components/ActionMenu';
 import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceHistory } from '../components/DeviceHistory';
 import { DeviceSettings } from '../components/DeviceSettings';
@@ -140,26 +139,30 @@ function DeviceDetail({ id }: { id: string }) {
                 {screens.map(screen => (
                   <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
                     <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-                      <div className="min-w-0">
-                        <h3 className="break-words text-base font-semibold">{screen.name}</h3>
-                        <p className="text-xs text-muted-foreground">
-                          {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
-                        </p>
-                        {working === screen.id && <p role="status" className="text-xs text-muted-foreground">Updating screen…</p>}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Button id={`edit-screen-${screen.id}`} size="sm" variant="outline" className="gap-2" onClick={() => setEditing(screen.id)}
-                          aria-label={`Edit screen: ${screen.name}`}>
-                          <Pencil size={14} aria-hidden /> Edit
-                        </Button>
-                        <ActionMenu label={`Actions for ${screen.name}`} actions={[
-                          { label: 'Generate this screen', disabled: !!working, run: () => void mutate(screen.id, () => api.generateScreen(screen.id)) },
-                          { label: 'Delete screen', destructive: true, disabled: !!working, run: () => {
-                            if (window.confirm(`Delete “${screen.name}”?`)) void mutate(screen.id, () => api.deleteScreen(screen.id));
-                          } },
-                        ]} />
-                      </div>
+                    <div className="min-w-0 px-1">
+                      <h3 className="break-words text-base font-semibold">{screen.name}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
+                      </p>
+                      {working === screen.id && <p role="status" className="text-xs text-muted-foreground">Updating screen…</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 border-t px-1 pt-3">
+                      <Button size="sm" variant="outline" className="gap-2" disabled={!!working}
+                        aria-label={`Generate screen: ${screen.name}`}
+                        onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id))}>
+                        <RefreshCw size={14} aria-hidden /> Generate
+                      </Button>
+                      <Button id={`edit-screen-${screen.id}`} size="sm" variant="outline" className="gap-2"
+                        aria-label={`Edit screen: ${screen.name}`} onClick={() => setEditing(screen.id)}>
+                        <Pencil size={14} aria-hidden /> Edit
+                      </Button>
+                      <Button size="sm" variant="outline" className="gap-2 text-destructive hover:bg-destructive/10"
+                        aria-label={`Delete screen: ${screen.name}`} disabled={!!working}
+                        onClick={() => {
+                          if (window.confirm(`Delete “${screen.name}”?`)) void mutate(screen.id, () => api.deleteScreen(screen.id));
+                        }}>
+                        <Trash2 size={14} aria-hidden /> Delete
+                      </Button>
                     </div>
                   </Card>
                 ))}

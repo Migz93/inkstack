@@ -244,6 +244,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const imageLink = screenDialog.getByRole('link', { name: /\/images\/.+\.png$/ });
   await previewScreen.click();
   await screenDialog.getByText('No image generated yet.').waitFor();
+  assert.equal(await screenDialog.getByText('Anyone with this link can open the latest generated PNG.').count(), 0);
   assert.equal(await imageLink.getAttribute('href'), imageUrl);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await screenDialog.getByRole('button', { name: 'Copy', exact: true }).click();
@@ -252,9 +253,16 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.keyboard.press('Escape');
   await screenDialog.waitFor({ state: 'hidden' });
   const editScreen = page.getByRole('button', { name: 'Edit screen: Agenda' });
+  const generateButton = page.getByRole('button', { name: 'Generate screen: Agenda' });
+  const deleteButton = page.getByRole('button', { name: 'Delete screen: Agenda' });
+  const screenActions = page.locator('#screen-' + screen.id).getByRole('button', { name: /^(Generate|Edit|Delete) screen:/ });
+  assert.deepEqual(await screenActions.allTextContents().then(items => items.map(item => item.trim())), ['Generate', 'Edit', 'Delete']);
+  page.once('dialog', dialog => dialog.dismiss());
+  await deleteButton.click();
+  assert(await deleteButton.isVisible());
+
   async function generateScreen() {
-    await page.getByRole('button', { name: 'Actions for Agenda' }).click();
-    await page.getByRole('menuitem', { name: 'Generate this screen' }).click();
+    await generateButton.click();
   }
 
   await editScreen.click();
@@ -687,6 +695,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const weatherSection = newScreenEditor.locator('summary').filter({ hasText: 'Weather' });
   await weatherSection.getByText('No sources available', { exact: true }).waitFor();
   await weatherSection.click();
+  async function assertOpenHover(section) {
+    await page.mouse.move(0, 0);
+    const colour = await section.evaluate(header => getComputedStyle(header).backgroundColor);
+    await section.hover();
+    assert.equal(await section.evaluate(header => getComputedStyle(header).backgroundColor), colour);
+  }
+  await assertOpenHover(weatherSection);
   assert.equal(await clockSection.locator('..').getAttribute('open'), null);
   assert.equal(await newScreenEditor.getByLabel('Weather source').isDisabled(), true);
   await newScreenEditor.getByLabel('Show Temperature').waitFor({ state: 'hidden' });
@@ -711,7 +726,32 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await newScreenEditor.getByLabel('Show Info Panel').check();
   assert.equal(await panelPosition.inputValue(), 'left');
   await page.getByRole('tab', { name: 'Display' }).click();
-  await page.getByLabel('Base body font size (px)').fill('25');
+  const displayTab = newScreenEditor.getByRole('tabpanel', { name: 'Display' });
+  const screenSection = displayTab.locator('summary').filter({ hasText: 'Screen' });
+  await screenSection.getByText('800 × 480 px').waitFor();
+  await screenSection.click();
+  await displayTab.getByLabel('Width (px)').waitFor();
+  const outputSection = displayTab.locator('summary').filter({ hasText: 'Rotation & output' });
+  await outputSection.click();
+  await assertOpenHover(outputSection);
+  await displayTab.getByLabel('Width (px)').waitFor({ state: 'hidden' });
+  const rotate = displayTab.getByRole('switch', { name: 'Rotate image 180°' });
+  const rotatePreview = displayTab.getByRole('switch', { name: 'Rotate the preview back' });
+  const originalRotation = await rotate.isChecked();
+  await rotate.check();
+  await rotatePreview.waitFor();
+  await rotate.uncheck();
+  await rotatePreview.waitFor({ state: 'hidden' });
+  await rotate.setChecked(originalRotation);
+  await displayTab.locator('summary').filter({ hasText: 'Fonts' }).click();
+  const fontSize = displayTab.getByLabel('Base body font size (px)');
+  await fontSize.fill('');
+  await page.getByRole('tab', { name: 'Content' }).click();
+  await page.getByRole('button', { name: 'Save screen' }).click();
+  await newScreenEditor.getByRole('alert').waitFor();
+  await fontSize.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'edit-screen-font-size');
+  await fontSize.fill('25');
   await page.getByRole('button', { name: 'Save screen' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const switched = await (await request.get('/api/screens/' + screen.id)).json();
@@ -782,7 +822,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await save('PUT', '/api/settings', { allowCustomProviders: true });
   await render();
 
-  await save('DELETE', '/api/screens/' + customScreen.id, {});
+  const deleteFixture = page.getByRole('button', { name: 'Delete screen: Fixture screen' });
+  page.once('dialog', dialog => dialog.accept());
+  await deleteFixture.click();
+  await deleteFixture.waitFor({ state: 'hidden' });
+  assert.equal((await request.get('/api/screens/' + customScreen.id)).status(), 404);
   assert.equal((await request.get('/images/' + customScreen.publicToken + '.png')).status(), 404);
 
   const runsUrl = '/api/devices/' + device.id + '/runs';

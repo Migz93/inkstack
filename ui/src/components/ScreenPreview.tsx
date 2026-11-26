@@ -92,7 +92,6 @@ function ImageLink({ path, replacing, onReplace }: {
           </Button>
         </div>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">Anyone with this link can open the latest generated PNG.</p>
       <p role="status" className={status === 'copied' || status === 'idle' ? 'sr-only' : 'mt-1 text-sm text-muted-foreground'}>
         {status === 'copied' && 'Image link copied.'}
         {status === 'selected' && 'Link selected. Use your browser’s Copy command.'}

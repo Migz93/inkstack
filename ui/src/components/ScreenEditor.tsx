@@ -1,15 +1,20 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
-import { X } from 'lucide-react';
-import { useState } from 'react';
+import { Monitor, RotateCw, Type, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { api, type Screen, type Source, type TemplatePlugin } from '../lib/api';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { ScreenContentFields } from './ScreenContentFields';
+import { ScreenEditorSection, ScreenEditorSwitch } from './ScreenEditorSection';
 
 const selectClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm';
 const tabs = [{ id: 'content', label: 'Content' }, { id: 'display', label: 'Display' }];
+
+function positiveInteger(value: number) {
+  return Number.isSafeInteger(value) && value > 0;
+}
 
 function initialLinks(screen: Screen) {
   const links = new Map<string, string[]>();
@@ -31,6 +36,8 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
   onUpdated: () => Promise<void>;
 }) {
   const [tab, setTab] = useState('content');
+  const displaySections = useId();
+  const [invalidField, setInvalidField] = useState<{ id: string }>();
   const [display, setDisplay] = useState({
     name: screen.name, width: String(screen.width), height: String(screen.height),
     fontFamilyOverride: screen.fontFamilyOverride ?? '', baseBodyFontPx: String(screen.baseBodyFontPx),
@@ -45,6 +52,14 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
   const template = templates.find(item => item.id === templateId);
   const templateChanged = templateId !== screen.templateId;
 
+  useEffect(() => {
+    if (!invalidField) return;
+    const input = document.getElementById(invalidField.id);
+    const section = input?.closest('details');
+    if (section) section.open = true;
+    input?.focus();
+  }, [invalidField]);
+
   function selectTemplate(id: string) {
     setTemplateId(id);
     setSettings(id === screen.templateId ? screen.templateSettings : {});
@@ -56,8 +71,15 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
     const width = Number(display.width);
     const height = Number(display.height);
     const baseBodyFontPx = Number(display.baseBodyFontPx);
-    if (!display.name.trim() || [width, height, baseBodyFontPx].some(value => !Number.isSafeInteger(value) || value < 1)) {
+    const invalid = [
+      { id: 'edit-screen-name', valid: Boolean(display.name.trim()) },
+      { id: 'edit-screen-width', valid: positiveInteger(width) },
+      { id: 'edit-screen-height', valid: positiveInteger(height) },
+      { id: 'edit-screen-font-size', valid: positiveInteger(baseBodyFontPx) },
+    ].find(field => !field.valid);
+    if (invalid) {
       setTab('display');
+      setInvalidField(invalid);
       setError('Enter a screen name and positive whole numbers for dimensions and font size.');
       return;
     }
@@ -125,37 +147,57 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                       setLinksEdited(true);
                     }} />}
                 </Tabs.Content>
-                <Tabs.Content value="display" className="space-y-4">
-                  <div className="space-y-2"><Label htmlFor="edit-screen-name">Screen name</Label>
-                    <Input id="edit-screen-name" value={display.name} onChange={event => setDisplay({ ...display, name: event.target.value })} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2"><Label htmlFor="edit-screen-width">Width (px)</Label>
-                      <Input id="edit-screen-width" type="number" min={1} value={display.width} onChange={event => setDisplay({ ...display, width: event.target.value })} />
+                <Tabs.Content value="display" forceMount className="space-y-3 data-[state=inactive]:hidden">
+                  <ScreenEditorSection name={displaySections} title="Screen" icon={Monitor}
+                    summary={display.width && display.height ? `${display.width} × ${display.height} px` : 'Screen size required'}>
+                    <div className="space-y-3">
+                      <div className="space-y-2">
+                        <Label htmlFor="edit-screen-name">Screen name</Label>
+                        <Input id="edit-screen-name" className="bg-card" value={display.name}
+                          onChange={event => setDisplay({ ...display, name: event.target.value })} />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-screen-width">Width (px)</Label>
+                          <Input id="edit-screen-width" className="bg-card" type="number" min={1} value={display.width}
+                            onChange={event => setDisplay({ ...display, width: event.target.value })} />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-screen-height">Height (px)</Label>
+                          <Input id="edit-screen-height" className="bg-card" type="number" min={1} value={display.height}
+                            onChange={event => setDisplay({ ...display, height: event.target.value })} />
+                        </div>
+                      </div>
                     </div>
-                    <div className="space-y-2"><Label htmlFor="edit-screen-height">Height (px)</Label>
-                      <Input id="edit-screen-height" type="number" min={1} value={display.height} onChange={event => setDisplay({ ...display, height: event.target.value })} />
+                  </ScreenEditorSection>
+                  <ScreenEditorSection name={displaySections} title="Fonts" icon={Type}
+                    summary={`${display.fontFamilyOverride.trim() || deviceFont} · ${display.baseBodyFontPx || '—'} px`}>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor="edit-screen-font">Font family</Label>
+                        <Input id="edit-screen-font" className="bg-card" list="screen-fonts" placeholder={deviceFont}
+                          value={display.fontFamilyOverride}
+                          onChange={event => setDisplay({ ...display, fontFamilyOverride: event.target.value })} />
+                        <datalist id="screen-fonts">{fonts.map(font => <option value={font} key={font} />)}</datalist>
+                      </div>
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor="edit-screen-font-size">Base body font size (px)</Label>
+                        <Input id="edit-screen-font-size" className="bg-card" type="number" min={1} value={display.baseBodyFontPx}
+                          onChange={event => setDisplay({ ...display, baseBodyFontPx: event.target.value })} />
+                      </div>
                     </div>
-                  </div>
-                  <div className="space-y-2"><Label htmlFor="edit-screen-font">Font family</Label>
-                    <Input id="edit-screen-font" list="screen-fonts" placeholder={deviceFont} value={display.fontFamilyOverride}
-                      onChange={event => setDisplay({ ...display, fontFamilyOverride: event.target.value })} />
-                    <datalist id="screen-fonts">{fonts.map(font => <option value={font} key={font} />)}</datalist>
-                  </div>
-                  <div className="space-y-2"><Label htmlFor="edit-screen-font-size">Base body font size (px)</Label>
-                    <Input id="edit-screen-font-size" type="number" min={1} value={display.baseBodyFontPx}
-                      onChange={event => setDisplay({ ...display, baseBodyFontPx: event.target.value })} />
-                  </div>
-                  <label className="flex items-center justify-between gap-3 text-sm">Six-colour e-ink processing
-                    <input type="checkbox" className="accent-primary" checked={display.einkProcessingEnabled}
-                      onChange={event => setDisplay({ ...display, einkProcessingEnabled: event.target.checked })} />
-                  </label>
-                  <label className="flex items-center justify-between gap-3 text-sm">Rotate image 180°
-                    <input type="checkbox" className="accent-primary" checked={display.flipOutput} onChange={event => setDisplay({ ...display, flipOutput: event.target.checked })} />
-                  </label>
-                  {display.flipOutput && <label className="flex items-center justify-between gap-3 text-sm">Rotate the preview back
-                    <input type="checkbox" className="accent-primary" checked={display.flipPreview} onChange={event => setDisplay({ ...display, flipPreview: event.target.checked })} />
-                  </label>}
+                  </ScreenEditorSection>
+                  <ScreenEditorSection name={displaySections} title="Rotation & output" icon={RotateCw}
+                    summary={`${display.flipOutput ? '180°' : '0°'} · ${display.einkProcessingEnabled ? 'Six-colour e-ink' : 'Standard output'}`}>
+                    <div className="space-y-3">
+                      <ScreenEditorSwitch label="Rotate image 180°" checked={display.flipOutput}
+                        onChange={checked => setDisplay({ ...display, flipOutput: checked })} />
+                      {display.flipOutput && <ScreenEditorSwitch label="Rotate the preview back" checked={display.flipPreview}
+                        onChange={checked => setDisplay({ ...display, flipPreview: checked })} />}
+                      <ScreenEditorSwitch label="Six-colour e-ink processing" checked={display.einkProcessingEnabled}
+                        onChange={checked => setDisplay({ ...display, einkProcessingEnabled: checked })} />
+                    </div>
+                  </ScreenEditorSection>
                 </Tabs.Content>
               </fieldset>
             </div>
