@@ -81,10 +81,10 @@ export function DevicesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Devices</h1>
-          <p className="text-muted-foreground">Manage your e-ink display devices</p>
+          <h1 className="text-2xl font-bold">Devices</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Manage your e-ink display devices</p>
         </div>
         <Button onClick={() => setShowAddForm(true)}>
           <Plus className="mr-2 h-4 w-4" />

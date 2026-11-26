@@ -46,8 +46,8 @@ export function AccountPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Account</h1>
-        <p className="text-muted-foreground">Manage your account settings</p>
+        <h1 className="text-2xl font-bold">Account</h1>
+        <p className="text-sm text-muted-foreground">Manage your account settings</p>
       </div>
 
       <Card className="max-w-md">
@@ -58,12 +58,12 @@ export function AccountPage() {
         <CardContent>
           <form onSubmit={handleChangePassword} className="space-y-4">
             {error && (
-              <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+              <div role="alert" className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
                 {error}
               </div>
             )}
             {success && (
-              <div className="p-3 text-sm text-green-800 bg-green-100 rounded-md">
+              <div role="status" className="rounded-lg bg-success/10 p-3 text-sm text-success">
                 {success}
               </div>
             )}
@@ -71,6 +71,7 @@ export function AccountPage() {
               <Label htmlFor="currentPassword">Current Password</Label>
               <Input
                 id="currentPassword"
+                autoComplete="current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -81,6 +82,7 @@ export function AccountPage() {
               <Label htmlFor="newPassword">New Password</Label>
               <Input
                 id="newPassword"
+                autoComplete="new-password"
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -92,6 +94,7 @@ export function AccountPage() {
               <Label htmlFor="confirmPassword">Confirm New Password</Label>
               <Input
                 id="confirmPassword"
+                autoComplete="new-password"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

@@ -20,10 +20,22 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
+  const [version, setVersion] = useState('…');
 
   useEffect(() => {
     checkAuth();
   }, []);
+
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+
+    const controller = new AbortController();
+    api.getHealth(controller.signal)
+      .then((health) => setVersion(`v${health.version}`))
+      .catch(() => { if (!controller.signal.aborted) setVersion('Version unavailable'); });
+    return () => controller.abort();
+  }, [signedIn]);
 
   async function checkAuth() {
     try {
@@ -62,13 +74,13 @@ export default function App() {
   }
 
   return (
-    <Layout user={user} onLogout={() => setUser(null)}>
+    <Layout user={user} version={version} onLogout={() => setUser(null)}>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/devices" element={<DevicesPage />} />
         <Route path="/devices/:id" element={<DeviceDetailPage />} />
         <Route path="/sources" element={<SourcesPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/settings" element={<SettingsPage version={version} />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

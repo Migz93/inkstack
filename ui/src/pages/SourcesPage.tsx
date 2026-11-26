@@ -176,10 +176,10 @@ export function SourcesPage() {
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold">Sources</h1>
-          <p className="text-muted-foreground">Configure data sources for your templates</p>
+          <h1 className="text-2xl font-bold">Sources</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Configure data sources for your templates</p>
         </div>
         <Button onClick={() => {
           setShowAddForm(true);

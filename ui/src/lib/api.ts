@@ -123,6 +123,7 @@ export const api = {
   getDeviceRuns: (id: string) => fetchApi<Run[]>(`/api/devices/${id}/runs`),
 
   // Settings
+  getHealth: (signal?: AbortSignal) => fetchApi<{ version: string }>('/health', { signal }),
   getSettings: () => fetchApi<Settings>('/api/settings'),
   updateSettings: (data: Partial<Settings>) =>
     fetchApi<Settings>('/api/settings', {
