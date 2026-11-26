@@ -475,11 +475,36 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(await page.getByRole('list', { name: 'Generation runs' }).getByRole('listitem').count(), 15);
   await pagination.getByRole('button', { name: 'Previous' }).click();
   await pagination.getByText(`Page 1 of ${pages}`).waitFor();
-  const archive = page.getByRole('link', { name: 'Agenda · PNG' }).first();
-  await archive.waitFor();
-  const archiveResponse = await request.get(await archive.getAttribute('href'));
+  const archive = page.getByRole('button', { name: 'Agenda · PNG' }).first();
+  const previewDialog = page.getByRole('dialog', { name: 'Preview: Agenda' });
+  await page.route(url => url.pathname.startsWith('/api/devices/' + device.id + '/history/')
+    && url.pathname.endsWith('/' + screen.id + '.png'),
+  route => route.fulfill({ status: 404, headers: { 'cache-control': 'no-store' } }), { times: 1 });
+  await archive.click();
+  await previewDialog.getByText('This PNG preview could not be loaded.').waitFor();
+  await previewDialog.getByRole('button', { name: 'Close preview' }).click();
+  await previewDialog.waitFor({ state: 'hidden' });
+
+  const tabCount = context.pages().length;
+  await archive.click();
+  const archiveImage = previewDialog.getByRole('img', { name: 'Archived PNG for Agenda' });
+  await archiveImage.evaluate(image => image.decode());
+  assert.equal(context.pages().length, tabCount);
+  const archivePath = await archiveImage.getAttribute('src');
+  const archiveResponse = await request.get(archivePath);
   assert.deepEqual(await archiveResponse.body(), png);
-  assert.equal((await fetch('http://127.0.0.1:' + port + await archive.getAttribute('href'))).status, 401);
+  assert.equal((await fetch('http://127.0.0.1:' + port + archivePath)).status, 401);
+  const historyViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 540 });
+  assert(await previewDialog.evaluate(dialog => {
+    const bounds = dialog.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= window.innerWidth && bounds.bottom <= window.innerHeight;
+  }));
+  await page.keyboard.press('Escape');
+  await previewDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => button === document.activeElement, await archive.elementHandle());
+  await page.setViewportSize(historyViewport);
+  await pagination.getByText(`Page 1 of ${pages}`).waitFor();
 
   sourceAvailable = false;
   await page.getByRole('tab', { name: 'Screens' }).click();
