@@ -1,7 +1,8 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { ChevronRight, Pencil, Plus, RefreshCw } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { ChevronRight, Pencil, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { AddScreenDialog } from '../components/AddScreenDialog';
 import { ActionMenu } from '../components/ActionMenu';
 import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceHistory } from '../components/DeviceHistory';
@@ -9,14 +10,11 @@ import { DeviceSettings } from '../components/DeviceSettings';
 import { ScreenEditor } from '../components/ScreenEditor';
 import { ScreenImagePreview } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Input } from '../components/ui/input';
-import { Label } from '../components/ui/label';
+import { Card } from '../components/ui/card';
 import { api, type Device, type Screen, type Source, type TemplatePlugin } from '../lib/api';
 
 const tabs = [{ id: 'screens', label: 'Screens' }, { id: 'hardware', label: 'Hardware' },
   { id: 'history', label: 'History' }, { id: 'settings', label: 'Settings' }];
-const newScreenDefaults = { name: '', width: '800', height: '480', templateId: '' };
 
 export function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -29,9 +27,7 @@ function DeviceDetail({ id }: { id: string }) {
   const [data, setData] = useState<{ device: Device; screens: Screen[]; templates: TemplatePlugin[]; sources: Source[]; fonts: string[] }>();
   const [error, setError] = useState('');
   const [working, setWorking] = useState<string>();
-  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string>();
-  const [draft, setDraft] = useState(newScreenDefaults);
   const tab = tabs.find(item => item.id === search.get('tab'))?.id ?? 'screens';
 
   useEffect(() => { void loadData(); }, [id]);
@@ -82,15 +78,12 @@ function DeviceDetail({ id }: { id: string }) {
     }
   }
 
-  function addScreen(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft.name.trim()) return;
-    void mutate('add', async () => {
-      const screen = await api.createScreen(id, { ...draft, width: Number(draft.width), height: Number(draft.height) });
-      setDraft(newScreenDefaults);
-      setAdding(false);
-      setEditing(screen.id);
+  function openNewScreen(screen: Screen) {
+    setData(current => current && {
+      ...current,
+      screens: [...current.screens, screen].sort((a, b) => a.name.localeCompare(b.name)),
     });
+    setEditing(screen.id);
   }
 
   const device = data?.device;
@@ -136,49 +129,11 @@ function DeviceDetail({ id }: { id: string }) {
                     <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
                     {working === 'all' ? 'Generating…' : 'Generate all screens'}
                   </Button>}
-                  {!adding && <Button className="gap-2" onClick={() => setAdding(true)}>
-                    <Plus size={16} aria-hidden /> Add screen
-                  </Button>}
+                  <AddScreenDialog deviceId={id} templates={templates} disabled={!!working} onCreated={openNewScreen} />
                 </div>
               </div>
 
-              {adding && (
-                <Card>
-                  <CardHeader><CardTitle>Add screen</CardTitle></CardHeader>
-                  <CardContent>
-                    <form onSubmit={addScreen} className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2"><Label htmlFor="screen-name">Screen name</Label>
-                        <Input id="screen-name" autoFocus required value={draft.name}
-                          onChange={event => setDraft({ ...draft, name: event.target.value })} />
-                      </div>
-                      <div className="space-y-2"><Label htmlFor="screen-template-new">Template</Label>
-                        <select id="screen-template-new" required value={draft.templateId}
-                          className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                          onChange={event => setDraft({ ...draft, templateId: event.target.value })}>
-                          <option value="">Choose a template</option>
-                          {templates.filter(template => template.enabled).map(template => (
-                            <option key={template.id} value={template.id}>{template.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="space-y-2"><Label htmlFor="screen-width">Width (px)</Label>
-                        <Input id="screen-width" type="number" min={1} required value={draft.width}
-                          onChange={event => setDraft({ ...draft, width: event.target.value })} />
-                      </div>
-                      <div className="space-y-2"><Label htmlFor="screen-height">Height (px)</Label>
-                        <Input id="screen-height" type="number" min={1} required value={draft.height}
-                          onChange={event => setDraft({ ...draft, height: event.target.value })} />
-                      </div>
-                      <div className="flex gap-2 sm:col-span-2">
-                        <Button type="submit" disabled={!!working}>Create screen</Button>
-                        <Button type="button" variant="outline" onClick={() => setAdding(false)}>Cancel</Button>
-                      </div>
-                    </form>
-                  </CardContent>
-                </Card>
-              )}
-
-              {!adding && !screens.length && <Card className="p-6 text-sm text-muted-foreground">
+              {!screens.length && <Card className="p-6 text-sm text-muted-foreground">
                 Add a screen to choose what this device will display.
               </Card>}
               <div className="grid gap-4 lg:grid-cols-2">

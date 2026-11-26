@@ -169,10 +169,29 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     name: 'Test Calendar', providerId: 'ical_url', category: 'calendar',
     config: { url: 'http://127.0.0.1:' + calendar.address().port + '/calendar.ics' },
   });
-  const screen = await save('POST', '/api/devices/' + device.id + '/screens', {
-    name: 'Agenda', width: 800, height: 480, templateId: 'calendar',
-  });
   await page.goto('/devices/' + device.id);
+  const addScreen = page.getByRole('button', { name: 'Add screen', exact: true });
+  const addScreenDialog = page.getByRole('dialog', { name: 'Add screen' });
+  await addScreen.click();
+  await addScreenDialog.getByLabel('Screen name').fill('Discard this name');
+  await addScreenDialog.getByRole('button', { name: 'Cancel' }).click();
+  await addScreenDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await addScreen.elementHandle());
+
+  await addScreen.click();
+  assert.equal(await addScreenDialog.getByLabel('Screen name').inputValue(), '');
+  assert.equal(await addScreenDialog.getByLabel('Width (px)').inputValue(), '800');
+  assert.equal(await addScreenDialog.getByLabel('Height (px)').inputValue(), '480');
+  await addScreenDialog.getByLabel('Screen name').fill('Agenda');
+  await addScreenDialog.getByLabel('Template', { exact: true }).selectOption('calendar');
+  await addScreenDialog.getByRole('button', { name: 'Create screen' }).click();
+  await addScreenDialog.waitFor({ state: 'hidden' });
+  const newScreenEditor = page.getByRole('dialog', { name: 'Edit screen: Agenda' });
+  await newScreenEditor.waitFor();
+  await page.keyboard.press('Escape');
+  await newScreenEditor.waitFor({ state: 'hidden' });
+  const screen = (await (await request.get('/api/devices/' + device.id + '/screens')).json()).find(item => item.name === 'Agenda');
+
   const imageUrl = '/images/' + screen.publicToken + '.png';
   const previewScreen = page.getByRole('button', { name: 'Preview Agenda' });
   const screenDialog = page.getByRole('dialog', { name: 'Preview: Agenda' });
@@ -180,6 +199,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await previewScreen.click();
   await screenDialog.getByText('No image generated yet.').waitFor();
   assert.equal(await imageLink.getAttribute('href'), imageUrl);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await screenDialog.getByRole('button', { name: 'Copy', exact: true }).click();
+  await screenDialog.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), new URL(imageUrl, page.url()).href);
   await page.keyboard.press('Escape');
   await screenDialog.waitFor({ state: 'hidden' });
   const editScreen = page.getByRole('button', { name: 'Edit screen: Agenda' });
@@ -552,6 +575,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const replacement = await imageLink.getAttribute('href');
   assert.equal((await request.get(imageUrl)).status(), 404);
   assert.deepEqual(await (await request.get(replacement)).body(), png);
+  // Simulate a LAN HTTP page where the Clipboard API is unavailable.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await screenDialog.getByRole('button', { name: 'Copy', exact: true }).click();
+  await screenDialog.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  await page.evaluate(() => { delete navigator.clipboard; });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), new URL(replacement, page.url()).href);
   await screenDialog.getByRole('button', { name: 'Close preview' }).click();
   await screenDialog.waitFor({ state: 'hidden' });
   await previewScreen.click();

@@ -1,5 +1,5 @@
-import { Image } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, Image } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { api, type Screen, type ScreenPreview as Preview } from '../lib/api';
 import { ImagePreviewDialog } from './ImagePreviewDialog';
 import { Button } from './ui/button';
@@ -26,6 +26,65 @@ export function ScreenPreview({ screen }: { screen?: Preview }) {
         </span>
       )}
     </span>
+  );
+}
+
+function ImageLink({ path }: { path: string }) {
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const [status, setStatus] = useState<'idle' | 'copied' | 'selected' | 'failed'>('idle');
+  const url = window.location.origin + path;
+
+  async function copy() {
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setStatus('copied');
+        return;
+      }
+    } catch {
+      // The selection-based fallback also supports local HTTP installs.
+    }
+
+    const link = linkRef.current;
+    const selection = window.getSelection();
+    if (!link || !selection) {
+      setStatus('failed');
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    try {
+      if (document.execCommand('copy')) {
+        selection.removeAllRanges();
+        setStatus('copied');
+        return;
+      }
+    } catch {
+      // Leave the link selected so the browser's Copy command can be used.
+    }
+    setStatus('selected');
+  }
+
+  return (
+    <div className="min-w-0">
+      <p className="text-sm font-semibold">Image link</p>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <a ref={linkRef} className="min-w-0 break-all text-sm underline underline-offset-4"
+          target="_blank" rel="noreferrer" href={path}>{url}</a>
+        <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" onClick={copy}>
+          {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+          {status === 'copied' ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">Anyone with this link can open the latest generated PNG.</p>
+      <p role="status" className={status === 'copied' || status === 'idle' ? 'sr-only' : 'mt-1 text-sm text-muted-foreground'}>
+        {status === 'copied' && 'Image link copied.'}
+        {status === 'selected' && 'Link selected. Use your browser’s Copy command.'}
+        {status === 'failed' && 'Could not copy the link.'}
+      </p>
+    </div>
   );
 }
 
@@ -60,13 +119,7 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
       footer={
         <div className="space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">Image link</p>
-              <a className="break-all text-sm underline underline-offset-4" target="_blank" rel="noreferrer" href={publicUrl}>
-                {window.location.origin + publicUrl}
-              </a>
-              <p className="mt-1 text-xs text-muted-foreground">Anyone with this link can open the latest generated PNG.</p>
-            </div>
+            <ImageLink key={publicUrl} path={publicUrl} />
             <Button type="button" size="sm" variant="outline" disabled={replacing} onClick={replaceLink}>
               {replacing ? 'Replacing…' : 'Replace image link'}
             </Button>
