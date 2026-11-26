@@ -109,6 +109,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.getByRole('link', { name: 'Add your first device' }).click();
+  await page.getByLabel('Device name').waitFor();
 
   async function save(method, url, data) {
     const response = await request.fetch(url, { method, data });
@@ -121,17 +123,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     name: 'Test Calendar', providerId: 'ical_url', category: 'calendar',
     config: { url: 'http://127.0.0.1:' + calendar.address().port + '/calendar.ics' },
   });
+  const clockSource = await save('POST', '/api/sources', { name: 'System clock', providerId: 'system_time' });
   const screen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Agenda', width: 800, height: 480, templateId: 'calendar',
   });
   await page.goto('/devices/' + device.id);
-  await page.getByRole('button', { name: 'Configure screen' }).click();
-  await page.getByText(source.name, { exact: true }).click();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Generate this screen' }).click();
+  const editScreen = page.getByRole('button', { name: 'Edit screen: Agenda' });
+  async function generateScreen() {
+    await page.getByRole('button', { name: 'Actions for Agenda' }).click();
+    await page.getByRole('menuitem', { name: 'Generate this screen' }).click();
+  }
+
+  await editScreen.click();
+  await page.getByLabel(source.name, { exact: true }).check();
+  await page.getByRole('button', { name: 'Save screen' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await generateScreen();
 
   await page.waitForFunction(() => {
-    const preview = document.querySelector('img[alt="Preview of Agenda"]');
+    const preview = document.querySelector('img[alt="Latest generated image for Agenda"]');
     return preview?.complete && preview.naturalWidth === 800 && preview.naturalHeight === 480;
   });
   const imageUrl = '/images/' + screen.publicToken + '.png';
@@ -143,6 +153,29 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(png.readUInt32BE(16), 800);
   assert.equal(png.readUInt32BE(20), 480);
 
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('heading', { name: 'Latest previews' }).waitFor();
+  await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
+  await page.getByRole('link', { name: 'View all devices' }).click();
+  await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
+  await page.getByRole('link', { name: 'Edit device: Test Display' }).click();
+  await page.getByLabel('Device name').waitFor();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
+  const deletePrompt = page.waitForEvent('dialog');
+  await page.getByRole('button', { name: 'Actions for Test Calendar' }).click();
+  const deleteSource = page.getByRole('menuitem', { name: 'Delete source' }).click();
+  const confirmation = await deletePrompt;
+  assert.match(confirmation.message(), /remove it from 1 screen/);
+  await confirmation.dismiss();
+  await deleteSource;
+  await page.getByRole('link', { name: 'Test Display · Agenda' }).click();
+  assert.match(page.url(), /#screen-/);
+  await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+  const previewPath = '/api/screens/' + screen.id + '/preview.png';
+  assert.equal((await fetch('http://127.0.0.1:' + port + previewPath)).status, 401);
+  assert.deepEqual(await (await request.get(previewPath)).body(), png);
+
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {
     const boardId = 'seeed-ee04';
     const bench = { boardId, firmwareVersion: '0.1.0-setup', wifiRssi: -61, uptimeSeconds: 5 };
@@ -150,7 +183,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const checkInPath = '/api/firmware/v1/check-in';
 
     assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
-    await page.getByRole('button', { name: 'Hardware' }).click();
+    await page.getByRole('tab', { name: 'Hardware' }).click();
     await page.getByLabel('Board', { exact: true }).selectOption(boardId);
     await page.getByText('Display connection guide', { exact: true }).click();
     await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
@@ -333,16 +366,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await post()).status(), 401);
     await save('DELETE', hardwarePath, {});
     await save('DELETE', '/api/devices/' + other.id, {});
-    await page.getByRole('button', { name: 'Hardware' }).click();
   });
 
-  await page.getByRole('button', { name: 'Device settings' }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByLabel('Device name').fill('Renamed display');
   await page.getByLabel('Generation schedule').selectOption('override');
   await page.getByLabel('Cron expression').fill('0 5 * * *');
   await page.getByRole('button', { name: 'Save device settings' }).click();
-  await page.getByRole('heading', { name: 'Renamed display - Screens' }).waitFor();
-  await page.getByRole('button', { name: 'Generation history' }).click();
+  await page.getByRole('heading', { name: 'Renamed display' }).waitFor();
+  await page.getByRole('tab', { name: 'History' }).click();
   const archive = page.getByRole('link', { name: 'Agenda · PNG' }).first();
   await archive.waitFor();
   const archiveResponse = await request.get(await archive.getAttribute('href'));
@@ -350,15 +382,21 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await fetch('http://127.0.0.1:' + port + await archive.getAttribute('href'))).status, 401);
 
   sourceAvailable = false;
-  await page.getByRole('button', { name: 'Generate this screen' }).click();
+  await page.getByRole('tab', { name: 'Screens' }).click();
+  await generateScreen();
   await page.getByRole('alert').getByText('Unable to load source', { exact: false }).waitFor();
   assert.deepEqual(await (await request.get(imageUrl)).body(), png);
 
-  await page.getByRole('button', { name: 'Configure screen' }).click();
-  await page.getByRole('button', { name: 'Screen Settings' }).click();
-  await page.getByRole('button', { name: 'Sharing' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('heading', { name: 'Needs attention' }).waitFor();
+  await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
+  await page.getByRole('link', { name: /Renamed display · Generation failed/ }).click();
+  await page.getByRole('heading', { name: 'Generation history' }).waitFor();
+  await page.getByRole('tab', { name: 'Screens' }).click();
+  await editScreen.click();
+  await page.getByRole('tab', { name: 'Image link' }).click();
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Regenerate image link' }).click();
+  await page.getByRole('button', { name: 'Replace image link' }).click();
   const link = page.getByRole('link', { name: /\/images\/.+\.png$/ });
   await page.waitForFunction(old => {
     const link = [...document.querySelectorAll('a')].find(element => element.getAttribute('href')?.startsWith('/images/'));
@@ -376,13 +414,23 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(duplicateLinks.status(), 400);
   assert.equal((await (await request.get('/api/screens/' + screen.id)).json()).sourceLinks.length, 1);
 
-  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  const invalidEdit = await request.put('/api/screens/' + screen.id, {
+    data: { templateId: 'hub', links: [{ slotId: 'calendars', sourceId: source.id }] },
+  });
+  assert.equal(invalidEdit.status(), 400);
+  assert.equal((await (await request.get('/api/screens/' + screen.id)).json()).templateId, 'calendar');
+
+  await page.getByRole('tab', { name: 'Content' }).click();
   await page.getByLabel('Template', { exact: true }).selectOption('hub');
-  await page.getByRole('button', { name: 'Save All Settings' }).click();
-  await page.getByRole('button', { name: 'Screen Settings' }).waitFor();
+  await page.getByLabel(clockSource.name, { exact: true }).check();
+  await page.getByRole('tab', { name: 'Display' }).click();
+  await page.getByLabel('Base body font size (px)').fill('25');
+  await page.getByRole('button', { name: 'Save screen' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const switched = await (await request.get('/api/screens/' + screen.id)).json();
   assert.equal(switched.templateId, 'hub');
-  assert.deepEqual(switched.sourceLinks, []);
+  assert.equal(switched.baseBodyFontPx, 25);
+  assert.deepEqual(switched.sourceLinks.map(link => [link.slotId, link.sourceId]), [['clock', clockSource.id]]);
 
   const invalidSettings = await request.put('/api/settings', {
     data: { timezone: 'Invalid/Timezone', historyMaxRunsPerDevice: 1 },

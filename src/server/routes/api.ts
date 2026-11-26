@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { resolveProviderConfig } from '../../plugins/providerConfig.js';
 import { getDb } from '../../db/db.js';
 import { resolveAppTimezone, resolveAppLocale } from '../../time/timezone.js';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { getHistoryImagePath, getOutputPath, getDeviceOutputDir } from '../../storage/paths.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
@@ -51,7 +51,7 @@ import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement
 import { listHistoryRuns, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
-import type { ProviderCategory } from '../../types.js';
+import type { ProviderCategory, Screen } from '../../types.js';
 
 export const apiRouter = Router();
 
@@ -114,21 +114,30 @@ const sourceInput = z.object({
 
 // ============ Devices ============
 
-apiRouter.get('/devices', (req, res) => {
-  const devices = getAllDevices();
+async function previewUpdatedAt(screen: Screen): Promise<string | null> {
+  try {
+    return (await stat(getOutputPath(screen.deviceId, screen.id))).mtime.toISOString();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
-  // Enrich with screen count and latest run
-  const enriched = devices.map(device => {
+apiRouter.get('/devices', async (_req, res) => {
+  const enriched = await Promise.all(getAllDevices().map(async device => {
     const screens = getScreensByDeviceId(device.id);
     const latestRun = getLatestRunByDeviceId(device.id);
     return {
       ...device,
       screenCount: screens.length,
-      screens: screens.map(s => ({ id: s.id, name: s.name, width: s.width, height: s.height })),
+      screens: await Promise.all(screens.map(async screen => ({
+        id: screen.id, name: screen.name, width: screen.width, height: screen.height,
+        flipPreview: screen.flipPreview, flipOutput: screen.flipOutput,
+        previewUpdatedAt: await previewUpdatedAt(screen),
+      }))),
       latestRun,
     };
-  });
-
+  }));
   res.json(enriched);
 });
 
@@ -195,16 +204,29 @@ apiRouter.delete('/devices/:id', async (req, res, next) => {
 
 // ============ Screens ============
 
-apiRouter.get('/devices/:deviceId/screens', (req, res) => {
+apiRouter.get('/devices/:deviceId/screens', async (req, res) => {
   const screens = getScreensByDeviceId(req.params.deviceId);
-
-  // Enrich with source links
-  const enriched = screens.map(screen => ({
+  res.json(await Promise.all(screens.map(async screen => ({
     ...screen,
     sourceLinks: getScreenSourceLinks(screen.id),
-  }));
+    previewUpdatedAt: await previewUpdatedAt(screen),
+  }))));
+});
 
-  res.json(enriched);
+apiRouter.get('/screens/:id/preview.png', (req, res, next) => {
+  const screen = getScreenById(req.params.id);
+  if (!screen) return res.sendStatus(404);
+  res.sendFile(getOutputPath(screen.deviceId, screen.id), {
+    cacheControl: false,
+    headers: { 'Cache-Control': 'private, no-cache' },
+  }, error => {
+    if (!error) return;
+    if ('status' in error && error.status === 404 && !res.headersSent) {
+      res.sendStatus(404);
+      return;
+    }
+    next(error);
+  });
 });
 
 apiRouter.get('/screens/:id', (req, res) => {
@@ -235,19 +257,24 @@ apiRouter.put('/screens/:id', (req, res) => {
   const screen = getScreenById(req.params.id);
   if (!screen) return res.status(404).json({ error: 'Screen not found' });
 
-  const input = screenInput.partial().safeParse(req.body);
+  const input = screenInput.partial().extend({ links: linksInput.shape.links.optional() }).safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: 'Enter valid screen settings' });
-  const switching = input.data.templateId !== undefined && input.data.templateId !== screen.templateId;
-  if (switching && !getTemplatePlugin(input.data.templateId!)?.enabled) {
+  const { links, ...settings } = input.data;
+  const templateId = settings.templateId ?? screen.templateId;
+  const switching = templateId !== screen.templateId;
+  if (switching && !getTemplatePlugin(templateId)?.enabled) {
     return res.status(400).json({ error: 'Choose an enabled template' });
   }
 
+  if (links) {
+    const error = validateScreenLinks(templateId, links);
+    if (error) return res.status(400).json({ error });
+  }
   const updated = getDb().transaction(() => {
-    if (switching) {
-      setScreenSourceLinks(screen.id, []);
-      return updateScreen(screen.id, { ...input.data, templateSettings: input.data.templateSettings ?? {} });
-    }
-    return updateScreen(screen.id, input.data);
+    if (links || switching) setScreenSourceLinks(screen.id, links ?? []);
+    return updateScreen(screen.id, switching
+      ? { ...settings, templateSettings: settings.templateSettings ?? {} }
+      : settings);
   })();
   res.json(updated);
 });
@@ -270,29 +297,33 @@ apiRouter.delete('/screens/:id', async (req, res, next) => {
   }
 });
 
-// Screen source links
-apiRouter.put('/screens/:id/sources', (req, res) => {
-  const screen = getScreenById(req.params.id);
-  if (!screen) return res.status(404).json({ error: 'Screen not found' });
-  const template = getTemplateManifest(screen.templateId);
-  const input = linksInput.safeParse(req.body);
-  if (!input.success || !template) return res.status(400).json({ error: 'Choose valid sources for this template' });
+function validateScreenLinks(templateId: string, links: z.infer<typeof linksInput>['links']): string | undefined {
+  const template = getTemplateManifest(templateId);
+  if (!template) return 'Choose valid sources for this template';
 
   const assigned = new Map<string, Set<string>>();
-  for (const link of input.data.links) {
+  for (const link of links) {
     const slot = template.slots.find(slot => slot.slotId === link.slotId);
     const source = getSourceById(link.sourceId);
     if (!slot || !source || slot.category !== source.category) {
-      return res.status(400).json({ error: 'A source does not match its template slot' });
+      return 'A source does not match its template slot';
     }
-    const sources = assigned.get(slot.slotId) ?? new Set();
+    const sources = assigned.get(slot.slotId) ?? new Set<string>();
     if (sources.has(source.id) || sources.size >= slot.max) {
-      return res.status(400).json({ error: 'Too many or duplicate sources for ' + (slot.label ?? slot.slotId) });
+      return 'Too many or duplicate sources for ' + (slot.label ?? slot.slotId);
     }
     sources.add(source.id);
     assigned.set(slot.slotId, sources);
   }
+}
 
+apiRouter.put('/screens/:id/sources', (req, res) => {
+  const screen = getScreenById(req.params.id);
+  if (!screen) return res.status(404).json({ error: 'Screen not found' });
+  const input = linksInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: 'Choose valid sources for this template' });
+  const error = validateScreenLinks(screen.templateId, input.data.links);
+  if (error) return res.status(400).json({ error });
   setScreenSourceLinks(screen.id, input.data.links);
   res.json({ success: true });
 });
@@ -320,7 +351,22 @@ apiRouter.get('/sources', (req, res) => {
     sources = getAllSources();
   }
 
-  res.json(sources);
+  type Usage = { sourceId: string; deviceId: string; deviceName: string; screenId: string; screenName: string };
+  const usage = getDb().prepare(`
+    SELECT DISTINCT l.source_id AS sourceId, d.id AS deviceId, d.name AS deviceName,
+      s.id AS screenId, s.name AS screenName
+    FROM screen_source_links l
+    JOIN screens s ON s.id = l.screen_id
+    JOIN devices d ON d.id = s.device_id
+    ORDER BY d.name, s.name, s.id
+  `).all() as Usage[];
+  const bySource = new Map<string, Omit<Usage, 'sourceId'>[]>();
+  for (const { sourceId, ...screen } of usage) {
+    const screens = bySource.get(sourceId) ?? [];
+    screens.push(screen);
+    bySource.set(sourceId, screens);
+  }
+  res.json(sources.map(source => ({ ...source, usedBy: bySource.get(source.id) ?? [] })));
 });
 
 apiRouter.get('/sources/:id', (req, res) => {

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { ActionMenu } from '../components/ActionMenu';
 import { api, Source, ProviderPlugin } from '../lib/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
-import { Plus, Trash2, Settings } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 
 function SourceFields({ plugin, prefix, config, onChange }: {
   plugin: ProviderPlugin;
@@ -109,11 +111,14 @@ export function SourcesPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm('Are you sure you want to delete this source?')) return;
+  async function handleDelete(source: Source) {
+    const usedBy = source.usedBy?.length ?? 0;
+    const affected = usedBy > 0 ? ` This will remove it from ${usedBy} ${usedBy === 1 ? 'screen' : 'screens'}.` : '';
+    if (!window.confirm(`Delete “${source.name}”?${affected}`)) return;
+    setError('');
 
     try {
-      await api.deleteSource(id);
+      await api.deleteSource(source.id);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the source.');
@@ -121,6 +126,7 @@ export function SourcesPage() {
   }
 
   async function handleToggleEnabled(source: Source) {
+    setError('');
     try {
       await api.updateSource(source.id, { enabled: !source.enabled });
       await loadData();
@@ -172,6 +178,8 @@ export function SourcesPage() {
   }, {} as Record<string, Source[]>);
 
   const categories = ['weather', 'calendar', 'image', 'date_time', 'custom'];
+  const providerNames = new Map(plugins.map(provider => [provider.id, provider.name]));
+  const providerName = (id: string) => providerNames.get(id) ?? id;
 
   return (
     <div className="space-y-6">
@@ -213,7 +221,7 @@ export function SourcesPage() {
                   <Label htmlFor="editProviderType">Provider Type</Label>
                   <Input
                     id="editProviderType"
-                    value={editingSource.providerId}
+                    value={providerName(editingSource.providerId)}
                     disabled
                     className="bg-muted"
                   />
@@ -311,45 +319,45 @@ export function SourcesPage() {
 
             return (
               <div key={category}>
-                <h2 className="text-lg font-semibold mb-3 capitalize">{category.replace('_', ' ')}</h2>
+                <h2 className="text-lg font-semibold mb-3 capitalize">{category === 'date_time' ? 'Date and time' : category}</h2>
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {categorySources.map((source) => (
-                    <Card key={source.id}>
+                    <Card key={source.id} className="flex min-w-0 flex-col">
                       <CardHeader className="pb-3">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <CardTitle className="text-base">{source.name}</CardTitle>
-                            <CardDescription>{source.providerId}</CardDescription>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <CardTitle className="break-words text-base">{source.name}</CardTitle>
+                            <CardDescription>{providerName(source.providerId)}</CardDescription>
                           </div>
-                          <button
-                            onClick={() => handleToggleEnabled(source)}
-                            className={`px-2 py-1 rounded-sm text-xs font-medium ${
-                              source.enabled
-                                ? 'bg-green-100 text-green-800 hover:bg-green-200'
-                                : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
-                            }`}
-                          >
+                          <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
                             {source.enabled ? 'Enabled' : 'Disabled'}
-                          </button>
+                          </span>
                         </div>
                       </CardHeader>
-                      <CardContent>
-                        <div className="flex gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleEdit(source)}
-                          >
-                            <Settings className="h-4 w-4" />
+                      <CardContent className="flex flex-1 flex-col gap-3">
+                        <div>
+                          <h4 className="text-xs font-semibold">Used by</h4>
+                          {source.usedBy?.length ? (
+                            <ul className="mt-1 space-y-1 text-sm">
+                              {source.usedBy.map(screen => (
+                                <li key={screen.screenId}>
+                                  <Link to={`/devices/${screen.deviceId}#screen-${screen.screenId}`}
+                                    className="break-words underline-offset-4 hover:underline">
+                                    {screen.deviceName} · {screen.screenName}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : <p className="mt-1 text-sm text-muted-foreground">No screens</p>}
+                        </div>
+                        <div className="mt-auto flex items-center justify-between border-t pt-2">
+                          <Button variant="outline" size="sm" className="gap-2" onClick={() => handleEdit(source)}>
+                            <Pencil size={14} aria-hidden /> Edit source
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDelete(source.id)}
-                            className="text-destructive hover:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <ActionMenu label={`Actions for ${source.name}`} actions={[
+                            { label: source.enabled ? 'Disable source' : 'Enable source', run: () => void handleToggleEnabled(source) },
+                            { label: 'Delete source', destructive: true, run: () => void handleDelete(source) },
+                          ]} />
                         </div>
                       </CardContent>
                     </Card>

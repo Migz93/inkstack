@@ -1,227 +1,154 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { api, Device } from '../lib/api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Monitor, Pencil, Plus } from 'lucide-react';
+import { api, type Device } from '../lib/api';
+import { ActionMenu } from '../components/ActionMenu';
+import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Plus, Play, RefreshCw, Trash2, Settings } from 'lucide-react';
 
 export function DevicesPage() {
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [search, setSearch] = useSearchParams();
   const [newDeviceName, setNewDeviceName] = useState('');
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const adding = search.get('add') === '1';
 
-  useEffect(() => {
-    loadDevices();
-  }, []);
+  useEffect(() => { void loadDevices(); }, []);
 
   async function loadDevices() {
     try {
-      const data = await api.getDevices();
-      setDevices(data);
-    } catch (err) {
-      console.error('Failed to load devices:', err);
-    } finally {
-      setLoading(false);
+      setDevices(await api.getDevices());
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not load devices.');
     }
   }
 
-  async function handleAddDevice(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newDeviceName.trim()) return;
+  function setAdding(open: boolean) {
+    setSearch(previous => {
+      const next = new URLSearchParams(previous);
+      if (open) next.set('add', '1');
+      else next.delete('add');
+      return next;
+    }, { replace: true });
+  }
 
+  async function mutate(work: () => Promise<unknown>) {
+    setBusy(true);
+    setError('');
     try {
+      await work();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not update the device.');
+    } finally {
+      await loadDevices();
+      setBusy(false);
+    }
+  }
+
+  function addDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!newDeviceName.trim()) return;
+    void mutate(async () => {
       await api.createDevice({ name: newDeviceName });
       setNewDeviceName('');
-      setShowAddForm(false);
-      await loadDevices();
-    } catch (err) {
-      console.error('Failed to create device:', err);
-    }
-  }
-
-  async function handleGenerate(deviceId: string) {
-    setGeneratingId(deviceId);
-    try {
-      await api.generateDevice(deviceId);
-      await loadDevices();
-    } catch (err) {
-      console.error('Generation failed:', err);
-    } finally {
-      setGeneratingId(null);
-    }
-  }
-
-  async function handleDelete(deviceId: string) {
-    if (!confirm('Are you sure you want to delete this device?')) return;
-
-    try {
-      await api.deleteDevice(deviceId);
-      await loadDevices();
-    } catch (err) {
-      console.error('Failed to delete device:', err);
-    }
-  }
-
-  async function handleToggleEnabled(device: Device) {
-    try {
-      await api.updateDevice(device.id, { enabled: !device.enabled });
-      await loadDevices();
-    } catch (err) {
-      console.error('Failed to update device:', err);
-    }
-  }
-
-  if (loading) {
-    return <div className="text-muted-foreground">Loading...</div>;
+      setAdding(false);
+    });
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Devices</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage your e-ink display devices</p>
-        </div>
-        <Button onClick={() => setShowAddForm(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Device
-        </Button>
-      </div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Devices</h1>
+        {!adding && devices?.length !== 0 && (
+          <Button className="gap-2" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add device</Button>
+        )}
+      </header>
+      {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+      {devices === null && (error ? (
+        <Button variant="outline" onClick={() => { setError(''); void loadDevices(); }}>Try again</Button>
+      ) : <p role="status" className="text-sm text-muted-foreground">Loading devices…</p>)}
 
-      {showAddForm && (
+      {adding && (
         <Card>
-          <CardHeader>
-            <CardTitle>Add New Device</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle>Add device</CardTitle></CardHeader>
           <CardContent>
-            <form onSubmit={handleAddDevice} className="flex gap-4">
-              <div className="flex-1">
-                <Label htmlFor="deviceName" className="sr-only">Device Name</Label>
-                <Input
-                  id="deviceName"
-                  placeholder="Device name"
-                  value={newDeviceName}
-                  onChange={(e) => setNewDeviceName(e.target.value)}
-                  required
-                />
+            <form onSubmit={addDevice} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-44 flex-1 space-y-2">
+                <Label htmlFor="deviceName">Device name</Label>
+                <Input id="deviceName" autoFocus required value={newDeviceName}
+                  onChange={event => setNewDeviceName(event.target.value)} />
               </div>
-              <Button type="submit">Create</Button>
-              <Button type="button" variant="outline" onClick={() => setShowAddForm(false)}>
-                Cancel
-              </Button>
+              <Button type="submit" disabled={busy || !newDeviceName.trim()}>Create device</Button>
+              <Button type="button" variant="outline" onClick={() => setAdding(false)}>Cancel</Button>
             </form>
           </CardContent>
         </Card>
       )}
 
-      {devices.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground mb-4">No devices configured yet</p>
-            <Button onClick={() => setShowAddForm(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Your First Device
-            </Button>
-          </CardContent>
+      {devices?.length === 0 && !adding && (
+        <Card className="grid justify-items-center gap-3 p-10 text-center">
+          <Monitor size={26} className="text-muted-foreground" aria-hidden />
+          <h2 className="text-lg font-semibold">No devices configured</h2>
+          <Button onClick={() => setAdding(true)}>Add your first device</Button>
         </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {devices.map((device) => (
-            <Card key={device.id}>
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <CardTitle className="text-lg">{device.name}</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      {device.screenCount || 0} screen(s)
-                    </p>
+      )}
+
+      {!!devices?.length && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {devices.map(device => {
+            const screens = [...(device.screens ?? [])].sort(latestGeneratedFirst);
+            const screen = screens[0];
+            const url = `/devices/${device.id}`;
+            return (
+              <Card key={device.id} className="flex min-w-0 flex-col gap-3 p-3">
+                <Link to={url} className="block rounded-lg hover:opacity-90" aria-label={`Open ${device.name}`}>
+                  <ScreenPreview screen={screen} />
+                </Link>
+                <div className="flex flex-wrap items-start justify-between gap-2 px-1">
+                  <div className="min-w-0">
+                    <h2 className="break-words text-base font-semibold">
+                      <Link to={url} className="hover:underline">{device.name}</Link>
+                    </h2>
+                    {screen && <p className="break-words text-xs text-muted-foreground">
+                      {screen.name}{screens.length > 1 ? ` · +${screens.length - 1} more` : ''}
+                    </p>}
                   </div>
-                  <button
-                    onClick={() => handleToggleEnabled(device)}
-                    className={`px-2 py-1 rounded-sm text-xs font-medium ${
-                      device.enabled
-                        ? 'bg-green-100 text-green-800 hover:bg-green-200'
-                        : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
-                    }`}
-                  >
+                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
                     {device.enabled ? 'Enabled' : 'Disabled'}
-                  </button>
+                  </span>
                 </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {device.screens && device.screens.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {device.screens.map((screen) => (
-                        <span
-                          key={screen.id}
-                          className="px-2 py-1 bg-muted rounded-sm text-xs"
-                        >
-                          {screen.name} ({screen.width}×{screen.height})
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {device.latestRun && (
-                    <div className="text-xs text-muted-foreground">
-                      Last run: {new Date(device.latestRun.startedAt).toLocaleString()}
-                      <span className={`ml-2 ${
-                        device.latestRun.status === 'success'
-                          ? 'text-green-600'
-                          : device.latestRun.status === 'failed'
-                          ? 'text-red-600'
-                          : 'text-yellow-600'
-                      }`}>
-                        ({device.latestRun.status})
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex gap-2 pt-2">
-                    <Link to={`/devices/${device.id}`}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        title="Configure device"
-                        aria-label="Configure device"
-                      >
-                        <Settings className="h-4 w-4" />
-                      </Button>
+                {screen?.previewUpdatedAt && <p className="px-1 text-xs text-muted-foreground">
+                  Latest generated image · <time dateTime={screen.previewUpdatedAt}>{new Date(screen.previewUpdatedAt).toLocaleString()}</time>
+                </p>}
+                {device.latestRun?.status === 'failed' && (
+                  <Link to={url + '?tab=history'} className="px-1 text-sm font-medium text-destructive hover:underline">
+                    Last generation failed
+                  </Link>
+                )}
+                <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2">
+                  <Button asChild size="sm" variant="outline" className="gap-2">
+                    <Link to={url + '?tab=settings'} aria-label={`Edit device: ${device.name}`}>
+                      <Pencil size={14} aria-hidden /> Edit device
                     </Link>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleGenerate(device.id)}
-                      disabled={generatingId === device.id}
-                      title="Generate now"
-                      aria-label="Generate now"
-                    >
-                      {generatingId === device.id ? (
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Play className="h-4 w-4" />
-                      )}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleDelete(device.id)}
-                      className="text-destructive hover:text-destructive"
-                      title="Delete device"
-                      aria-label="Delete device"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  </Button>
+                  <ActionMenu label={`Actions for ${device.name}`} actions={[
+                    { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id)) },
+                    { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
+                      run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
+                    { label: 'Delete device', destructive: true, disabled: busy, run: () => {
+                      if (window.confirm(`Delete “${device.name}” and all of its screens?`)) {
+                        void mutate(() => api.deleteDevice(device.id));
+                      }
+                    } },
+                  ]} />
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

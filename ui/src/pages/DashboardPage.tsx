@@ -1,226 +1,118 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, Device, Diagnostics } from '../lib/api';
+import { AlertCircle, ArrowRight, Monitor, RefreshCw } from 'lucide-react';
+import { api, type Device } from '../lib/api';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { Monitor, Database, Palette, Play, RefreshCw } from 'lucide-react';
+import { Card } from '../components/ui/card';
+import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
 
 export function DashboardPage() {
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [generationError, setGenerationError] = useState('');
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { void loadDevices(); }, []);
 
-  async function loadData() {
+  async function loadDevices() {
     try {
-      const [devicesData, diagData] = await Promise.all([
-        api.getDevices(),
-        api.getDiagnostics(),
-      ]);
-      setDevices(devicesData);
-      setDiagnostics(diagData);
-    } catch (err) {
-      console.error('Failed to load dashboard data:', err);
-    } finally {
-      setLoading(false);
+      setDevices(await api.getDevices());
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not load the dashboard.');
     }
   }
 
-  async function handleGenerateAll() {
-    setGenerationError('');
+  async function generateAll() {
+    setError('');
     setGenerating(true);
     try {
       await api.generateAll();
-      await loadData();
-    } catch (err) {
-      setGenerationError(err instanceof Error ? err.message : 'Generation failed.');
-      await loadData();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Generation failed.');
     } finally {
+      await loadDevices();
       setGenerating(false);
     }
   }
 
-  if (loading) {
-    return <div className="text-muted-foreground">Loading...</div>;
-  }
-
-  const enabledDevices = devices.filter(d => d.enabled);
-  const totalScreens = devices.reduce((sum, d) => sum + (d.screenCount || 0), 0);
+  const failed = (devices ?? []).filter(device => device.latestRun?.status === 'failed')
+    .sort((a, b) => (b.latestRun?.startedAt ?? '').localeCompare(a.latestRun?.startedAt ?? ''));
+  const previews = (devices ?? []).flatMap(device => (device.screens ?? [])
+    .filter(screen => screen.previewUpdatedAt).map(screen => ({ device, screen })))
+    .sort((a, b) => latestGeneratedFirst(a.screen, b.screen)).slice(0, 6);
 
   return (
     <div className="space-y-6">
-      {generationError && <p role="alert" className="text-destructive">{generationError}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Overview of your Inkstack setup</p>
-        </div>
-        <Button onClick={handleGenerateAll} disabled={generating}>
-          {generating ? (
-            <>
-              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-              Generating...
-            </>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        {!!devices?.length && (
+          <Button variant="outline" className="gap-2" onClick={generateAll}
+            disabled={generating || !devices.some(device => device.enabled && device.screenCount)}>
+            <RefreshCw size={15} className={generating ? 'animate-spin' : ''} aria-hidden />
+            {generating ? 'Generating…' : 'Generate all'}
+          </Button>
+        )}
+      </header>
+      {error && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+      {devices === null && (error ? (
+        <Button variant="outline" onClick={() => { setError(''); void loadDevices(); }}>Try again</Button>
+      ) : <p role="status" className="text-sm text-muted-foreground">Loading displays…</p>)}
+
+      {devices?.length === 0 && (
+        <Card className="grid justify-items-center gap-3 p-10 text-center">
+          <Monitor size={26} className="text-muted-foreground" aria-hidden />
+          <h2 className="text-lg font-semibold">Set up your first display</h2>
+          <p className="text-sm text-muted-foreground">Add a device, then create a screen and generate its first image.</p>
+          <Button asChild><Link to="/devices?add=1">Add your first device</Link></Button>
+        </Card>
+      )}
+
+      {!!failed.length && (
+        <section className="space-y-3" aria-labelledby="needs-attention">
+          <h2 id="needs-attention" className="text-lg font-semibold">Needs attention</h2>
+          <Card className="divide-y">
+            {failed.map(device => (
+              <Link key={device.id} to={`/devices/${device.id}?tab=history`}
+                className="flex items-start gap-3 rounded-lg px-4 py-3 hover:bg-muted/60">
+                <AlertCircle size={18} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold">{device.name} · Generation failed</div>
+                  {device.latestRun?.errorMessage && <p className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground">{device.latestRun.errorMessage}</p>}
+                </div>
+                <ArrowRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+              </Link>
+            ))}
+          </Card>
+        </section>
+      )}
+
+      {!!devices?.length && (
+        <section className="space-y-3" aria-labelledby="latest-previews">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="latest-previews" className="text-lg font-semibold">Latest previews</h2>
+            <Link to="/devices" className="flex items-center gap-2 text-sm font-medium underline-offset-4 hover:underline">
+              View all devices <ArrowRight size={15} aria-hidden />
+            </Link>
+          </div>
+          {previews.length === 0 ? (
+            <Card className="p-6 text-sm text-muted-foreground">Generate a screen image to see it here.</Card>
           ) : (
-            <>
-              <Play className="mr-2 h-4 w-4" />
-              Generate All
-            </>
-          )}
-        </Button>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Devices</CardTitle>
-            <Monitor className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{devices.length}</div>
-            <p className="text-xs text-muted-foreground">
-              {enabledDevices.length} enabled
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Screens</CardTitle>
-            <Monitor className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalScreens}</div>
-            <p className="text-xs text-muted-foreground">
-              across all devices
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Sources</CardTitle>
-            <Database className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{diagnostics?.sources.enabled || 0}</div>
-            <p className="text-xs text-muted-foreground">
-              {diagnostics?.sources.total || 0} available
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Templates</CardTitle>
-            <Palette className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{diagnostics?.templates.enabled || 0}</div>
-            <p className="text-xs text-muted-foreground">
-              {diagnostics?.templates.total || 0} available
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Devices</CardTitle>
-            <CardDescription>Your configured e-ink displays</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {devices.length === 0 ? (
-              <div className="text-center py-6">
-                <p className="text-muted-foreground mb-4">No devices configured yet</p>
-                <Link to="/devices">
-                  <Button>Add Device</Button>
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {devices.slice(0, 5).map((device) => (
-                  <Link
-                    key={device.id}
-                    to={`/devices/${device.id}`}
-                    className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted transition-colors"
-                  >
-                    <div>
-                      <div className="font-medium">{device.name}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {device.screenCount || 0} screen(s)
-                      </div>
-                    </div>
-                    <div className={`px-2 py-1 rounded-sm text-xs ${
-                      device.enabled
-                        ? 'bg-green-100 text-green-800'
-                        : 'bg-gray-100 text-gray-800'
-                    }`}>
-                      {device.enabled ? 'Enabled' : 'Disabled'}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {previews.map(({ device, screen }) => (
+                <Card key={screen.id} className="hover:bg-muted/40">
+                  <Link to={`/devices/${device.id}#screen-${screen.id}`} className="block space-y-3 rounded-xl p-3">
+                    <ScreenPreview screen={screen} />
+                    <div className="px-1 pb-1">
+                      <p className="break-words text-sm font-semibold">{device.name} · {screen.name}</p>
+                      {screen.previewUpdatedAt && <time className="text-xs text-muted-foreground"
+                        dateTime={screen.previewUpdatedAt}>{new Date(screen.previewUpdatedAt).toLocaleString()}</time>}
                     </div>
                   </Link>
-                ))}
-                {devices.length > 5 && (
-                  <Link to="/devices" className="block text-center text-sm text-primary hover:underline">
-                    View all {devices.length} devices
-                  </Link>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>System Status</CardTitle>
-            <CardDescription>InkStack health information</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Playwright</span>
-                <span className={`px-2 py-1 rounded-sm text-xs ${
-                  diagnostics?.playwright.available
-                    ? 'bg-green-100 text-green-800'
-                    : 'bg-red-100 text-red-800'
-                }`}>
-                  {diagnostics?.playwright.available ? 'Available' : 'Unavailable'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Node.js</span>
-                <span className="text-sm text-muted-foreground">
-                  {diagnostics?.environment.nodeVersion || 'Unknown'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Platform</span>
-                <span className="text-sm text-muted-foreground">
-                  {diagnostics?.environment.platform || 'Unknown'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Built-in Providers</span>
-                <span className="text-sm text-muted-foreground">
-                  {diagnostics?.sources.builtIn || 0}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Built-in Templates</span>
-                <span className="text-sm text-muted-foreground">
-                  {diagnostics?.templates.builtIn || 0}
-                </span>
-              </div>
+                </Card>
+              ))}
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

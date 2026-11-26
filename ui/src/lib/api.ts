@@ -80,7 +80,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  updateScreen: (id: string, data: Partial<Screen>) =>
+  updateScreen: (id: string, data: Partial<Screen> & { links?: { slotId: string; sourceId: string }[] }) =>
     fetchApi<Screen>(`/api/screens/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -158,9 +158,11 @@ export interface Device {
   createdAt: string;
   updatedAt: string;
   screenCount?: number;
-  screens?: { id: string; name: string; width: number; height: number }[];
-  latestRun?: Run;
+  screens?: ScreenPreview[];
+  latestRun?: Run | null;
 }
+
+export type ScreenPreview = Pick<Screen, 'id' | 'name' | 'width' | 'height' | 'flipOutput' | 'flipPreview' | 'previewUpdatedAt'>;
 
 export interface Screen {
   id: string;
@@ -173,6 +175,7 @@ export interface Screen {
   fontFamilyOverride: string | null;
   baseBodyFontPx: number;
   publicToken: string;
+  previewUpdatedAt?: string | null;
   einkProcessingEnabled: boolean;
   flipOutput: boolean;
   flipPreview: boolean;
@@ -187,6 +190,7 @@ export interface Source {
   providerId: string;
   category: string;
   config: Record<string, unknown>;
+  usedBy?: { deviceId: string; deviceName: string; screenId: string; screenName: string }[];
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -237,7 +241,7 @@ export interface TemplatePlugin {
   isBuiltIn: boolean;
   enabled: boolean;
   slots: { slotId: string; category: string; min: number; max: number; label?: string }[];
-  settings: { id: string; label: string; type: string; options?: string[]; group?: string }[];
+  settings: { id: string; label: string; type: string; options?: string[]; group?: string; default?: unknown }[];
 }
 
 export interface Diagnostics {
