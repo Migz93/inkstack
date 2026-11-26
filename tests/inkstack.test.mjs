@@ -116,7 +116,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByLabel('Username').fill('test-admin');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
-  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/devices');
+  const mainNavigation = page.getByRole('navigation', { name: 'Main navigation' });
+  assert.equal(await mainNavigation.getByRole('link', { name: 'Dashboard' }).count(), 0);
 
   await page.route('**/auth/setup-status', route => route.fulfill({ status: 503 }), { times: 1 });
   await page.reload();
@@ -128,23 +131,23 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await retry.waitFor();
   assert.equal(await page.getByRole('button', { name: 'Sign In' }).count(), 0);
   await retry.click();
-  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
 
   await stopServer();
   assert.equal(await startServer(port), port);
   assert.equal((await (await request.get('/auth/me')).json()).user.username, 'test-admin');
   await page.reload();
-  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
   const publicSettings = await (await request.get('/api/settings')).json();
   assert.equal(Object.hasOwn(publicSettings, 'auth.sessionSigningKey'), false);
   const accountButton = page.getByRole('button', { name: 'test-admin', exact: true });
   const passwordDialog = page.getByRole('dialog', { name: 'Change Password' });
-  const dashboardUrl = page.url();
+  const landingUrl = page.url();
   await accountButton.click();
   await page.getByRole('menuitem', { name: 'Change Password' }).click();
   await passwordDialog.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'currentPassword');
-  assert.equal(page.url(), dashboardUrl);
+  assert.equal(page.url(), landingUrl);
   await passwordDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await passwordDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(button => document.activeElement === button, await accountButton.elementHandle());
@@ -164,13 +167,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await passwordDialog.getByLabel('Confirm New Password').fill(nextPassword);
   await passwordDialog.getByRole('button', { name: 'Change Password' }).click();
   await passwordDialog.getByRole('status').getByText('Password changed successfully').waitFor();
-  assert.equal(page.url(), dashboardUrl);
+  assert.equal(page.url(), landingUrl);
   await page.keyboard.press('Escape');
   await passwordDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(button => document.activeElement === button, await navigationButton.elementHandle());
   await page.setViewportSize(accountViewport);
 
-  await page.getByRole('link', { name: 'Add your first device' }).click();
+  await page.getByRole('button', { name: 'Add your first device' }).click();
   const deviceDialog = page.getByRole('dialog', { name: 'Add device' });
   await deviceDialog.getByLabel('Device name').fill('Test Display');
   await deviceDialog.getByRole('button', { name: 'Create device' }).click();
@@ -326,15 +329,37 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   }
 
   await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all screens' }).click(), 'Screen images generated.');
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
-  await page.getByRole('heading', { name: 'Latest previews' }).waitFor();
+  const secondScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
+    name: 'Info', width: 400, height: 240, templateId: 'hub',
+  });
+  const secondDevice = await save('POST', '/api/devices', { name: 'Office display' });
+  await save('POST', '/api/devices/' + secondDevice.id + '/screens', {
+    name: 'Office clock', width: 400, height: 240, templateId: 'hub',
+  });
+  await mainNavigation.getByRole('link', { name: 'Devices', exact: true }).click();
+  const displayGroup = page.getByRole('region', { name: 'Test Display', exact: true });
+  const officeGroup = page.getByRole('region', { name: 'Office display', exact: true });
+  await displayGroup.getByRole('button', { name: 'Preview Agenda' }).waitFor();
+  await displayGroup.getByRole('button', { name: 'Preview Info' }).waitFor();
+  await officeGroup.getByRole('button', { name: 'Preview Office clock' }).waitFor();
+  assert.equal(await displayGroup.getByRole('button', { name: 'Preview Office clock' }).count(), 0);
+  assert.equal(await displayGroup.getByRole('link', { name: 'Test Display', exact: true }).getAttribute('href'), '/devices/' + device.id);
+  await displayGroup.getByRole('button', { name: 'Preview Agenda' }).click();
+  await screenDialog.getByRole('img', { name: 'Latest generated PNG for Agenda' }).evaluate(image => image.decode());
+  assert.equal(new URL(page.url()).pathname, '/devices');
+  await screenDialog.getByRole('button', { name: 'Close preview' }).click();
+  await screenDialog.waitFor({ state: 'hidden' });
   await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all', exact: true }).click(), 'Screen images generated.');
+  await displayGroup.getByRole('img', { name: 'Latest generated image for Info' }).waitFor();
+  await officeGroup.getByRole('img', { name: 'Latest generated image for Office clock' }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
-  await page.getByRole('link', { name: 'View all devices' }).click();
   await checkPreviewRefresh(async () => {
     await page.getByRole('button', { name: 'Actions for Test Display' }).click();
     await page.getByRole('menuitem', { name: 'Generate all screens' }).click();
   }, 'Generated screen images for “Test Display”.');
+
+  await save('DELETE', '/api/screens/' + secondScreen.id, {});
+  await save('DELETE', '/api/devices/' + secondDevice.id, {});
 
   const response = await request.get(imageUrl);
   assert.equal(response.status(), 200);
@@ -670,7 +695,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(await page.getByText('Generated “Agenda”.', { exact: true }).count(), 0);
   assert.deepEqual(await (await request.get(imageUrl)).body(), png);
 
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Devices', exact: true }).click();
   await page.getByRole('heading', { name: 'Needs attention' }).waitFor();
   await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
   await page.getByRole('link', { name: /Renamed display · Generation failed/ }).click();

@@ -1,5 +1,5 @@
 import { Check, Copy, Image, RefreshCw } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { api, type Screen, type ScreenPreview as Preview } from '../lib/api';
 import { useConfirmation } from './ConfirmDialog';
 import { ImagePreviewDialog } from './ImagePreviewDialog';
@@ -126,12 +126,7 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
 
   return (
     <>
-      <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
-        imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
-        imageWidth={screen.previewUpdatedAt ? screen.width : 420}
-        trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
-          <ScreenPreview screen={screen} />
-        </button>}
+      <ScreenPreviewPopup screen={screen}
         footer={
           <div className="space-y-2">
             <ImageLink path={publicUrl} replacing={replacing} onReplace={trigger => requestConfirmation({
@@ -149,6 +144,14 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
   );
 }
 
-export function latestGeneratedFirst(a: Preview, b: Preview) {
-  return (b.previewUpdatedAt ?? '').localeCompare(a.previewUpdatedAt ?? '');
+export function ScreenPreviewPopup({ screen, footer }: { screen: Preview; footer?: ReactNode }) {
+  return (
+    <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
+      imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
+      imageWidth={screen.previewUpdatedAt ? screen.width : 420}
+      trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
+        <ScreenPreview screen={screen} />
+      </button>}
+      footer={footer} />
+  );
 }

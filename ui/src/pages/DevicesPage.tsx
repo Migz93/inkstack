@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Monitor, Pencil, Plus } from 'lucide-react';
+import { AlertCircle, ArrowRight, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { api, type Device } from '../lib/api';
 import { FormDialog } from '../components/FormDialog';
 import { useGenerationNotice } from '../components/GenerationNotice';
 import { ActionMenu } from '../components/ActionMenu';
-import { ScreenPreview, latestGeneratedFirst } from '../components/ScreenPreview';
+import { ScreenPreviewPopup } from '../components/ScreenPreview';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -61,10 +61,12 @@ export function DevicesPage() {
   const addButton = useRef<HTMLButtonElement>(null);
   const firstDeviceButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
-  const [generatingDevice, setGeneratingDevice] = useState<string>();
+  const [generating, setGenerating] = useState<string>();
   const { generationNotice, setGenerationNotice } = useGenerationNotice();
   const [error, setError] = useState('');
   const adding = search.get('add') === '1';
+  const failed = (devices ?? []).filter(device => device.latestRun?.status === 'failed')
+    .sort((a, b) => (b.latestRun?.startedAt ?? '').localeCompare(a.latestRun?.startedAt ?? ''));
 
   useEffect(() => { void loadDevices(); }, []);
 
@@ -85,11 +87,11 @@ export function DevicesPage() {
     }, { replace: true });
   }
 
-  async function mutate(work: () => Promise<unknown>, generation?: Device) {
+  async function mutate(work: () => Promise<unknown>, generation?: Device | 'all') {
     setBusy(true);
     setError('');
     setGenerationNotice('');
-    setGeneratingDevice(generation?.id);
+    setGenerating(generation === 'all' ? 'all' : generation?.id);
     let completed = false;
     try {
       await work();
@@ -99,8 +101,10 @@ export function DevicesPage() {
     } finally {
       await loadDevices();
       setBusy(false);
-      setGeneratingDevice(undefined);
-      if (completed && generation) setGenerationNotice(`Generated screen images for “${generation.name}”.`);
+      setGenerating(undefined);
+      if (completed && generation) {
+        setGenerationNotice(generation === 'all' ? 'Screen images generated.' : `Generated screen images for “${generation.name}”.`);
+      }
     }
   }
 
@@ -108,8 +112,18 @@ export function DevicesPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Devices</h1>
-        {devices?.length !== 0 && (
-          <Button ref={addButton} aria-haspopup="dialog" disabled={busy} className="gap-2" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add device</Button>
+        {!!devices?.length && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="gap-2"
+              disabled={busy || !devices.some(device => device.enabled && device.screenCount)}
+              onClick={() => void mutate(api.generateAll, 'all')}>
+              <RefreshCw size={15} className={generating === 'all' ? 'animate-spin' : undefined} aria-hidden />
+              {generating === 'all' ? 'Generating…' : 'Generate all'}
+            </Button>
+            <Button ref={addButton} aria-haspopup="dialog" disabled={busy} className="gap-2" onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden /> Add device
+            </Button>
+          </div>
         )}
       </header>
       {generationNotice}
@@ -127,63 +141,90 @@ export function DevicesPage() {
         <Card className="grid justify-items-center gap-3 p-10 text-center">
           <Monitor size={26} className="text-muted-foreground" aria-hidden />
           <h2 className="text-lg font-semibold">No devices configured</h2>
+          <p className="text-sm text-muted-foreground">Add a device, then create a screen and generate its first image.</p>
           <Button ref={firstDeviceButton} aria-haspopup="dialog" onClick={() => setAdding(true)}>Add your first device</Button>
         </Card>
       )}
 
+      {!!failed.length && (
+        <section className="space-y-3" aria-labelledby="needs-attention">
+          <h2 id="needs-attention" className="text-lg font-semibold">Needs attention</h2>
+          <Card className="divide-y">
+            {failed.map(device => (
+              <Link key={device.id} to={`/devices/${device.id}?tab=history`}
+                className="flex items-start gap-3 rounded-lg px-4 py-3 hover:bg-muted/60">
+                <AlertCircle size={18} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold">{device.name} · Generation failed</div>
+                  {device.latestRun?.errorMessage && <p className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground">{device.latestRun.errorMessage}</p>}
+                </div>
+                <ArrowRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+              </Link>
+            ))}
+          </Card>
+        </section>
+      )}
+
       {!!devices?.length && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="space-y-4">
           {devices.map(device => {
-            const screens = [...(device.screens ?? [])].sort(latestGeneratedFirst);
-            const screen = screens[0];
+            const screens = device.screens ?? [];
             const url = `/devices/${device.id}`;
+            const headingId = `device-${device.id}`;
             return (
-              <Card key={device.id} className="flex min-w-0 flex-col gap-3 p-3">
-                <Link to={url} className="block rounded-lg hover:opacity-90" aria-label={`Open ${device.name}`}>
-                  <ScreenPreview screen={screen} />
-                </Link>
-                <div className="flex flex-wrap items-start justify-between gap-2 px-1">
+              <Card key={device.id} role="region" aria-labelledby={headingId} className="min-w-0">
+                <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                   <div className="min-w-0">
-                    <h2 className="break-words text-base font-semibold">
-                      <Link to={url} className="hover:underline">{device.name}</Link>
-                    </h2>
-                    {screen && <p className="break-words text-xs text-muted-foreground">
-                      {screen.name}{screens.length > 1 ? ` · +${screens.length - 1} more` : ''}
-                    </p>}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <h2 id={headingId} className="min-w-0 break-words text-lg font-semibold">
+                        <Link to={url} className="underline-offset-4 hover:underline">{device.name}</Link>
+                      </h2>
+                      <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
+                        {device.enabled ? 'Enabled' : 'Disabled'}
+                      </span>
+                    </div>
+                    {generating === device.id && <p role="status" className="mt-1 text-xs text-muted-foreground">Generating…</p>}
                   </div>
-                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
-                    {device.enabled ? 'Enabled' : 'Disabled'}
-                  </span>
-                </div>
-                {generatingDevice === device.id && <p role="status" className="px-1 text-xs text-muted-foreground">Generating…</p>}
-                {screen?.previewUpdatedAt && <p className="px-1 text-xs text-muted-foreground">
-                  Latest generated image · <time dateTime={screen.previewUpdatedAt}>{new Date(screen.previewUpdatedAt).toLocaleString()}</time>
-                </p>}
-                {device.latestRun?.status === 'failed' && (
-                  <Link to={url + '?tab=history'} className="px-1 text-sm font-medium text-destructive hover:underline">
-                    Last generation failed
-                  </Link>
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    <Button asChild size="sm" variant="outline" className="gap-2">
+                      <Link to={url + '?tab=settings'} aria-label={`Edit device: ${device.name}`}>
+                        <Pencil size={14} aria-hidden /> Edit device
+                      </Link>
+                    </Button>
+                    <ActionMenu label={`Actions for ${device.name}`} actions={[
+                      { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id), device) },
+                      { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
+                        run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
+                      { label: 'Delete device', disabled: busy, confirmation: {
+                        title: 'Delete device',
+                        description: `Delete “${device.name}” and all of its screens?`,
+                        confirmLabel: 'Delete device',
+                        destructive: true,
+                        onConfirm: () => mutate(() => api.deleteDevice(device.id)),
+                        restoreFocus: () => (firstDeviceButton.current ?? addButton.current)?.focus(),
+                      } },
+                    ]} />
+                  </div>
+                </header>
+                {screens.length === 0 ? (
+                  <p className="border-t px-4 py-4 text-sm text-muted-foreground sm:px-5">No screens configured.</p>
+                ) : (
+                  <ul className="grid gap-3 border-t px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-3">
+                    {screens.map(screen => (
+                      <li key={screen.id} className="min-w-0 space-y-2">
+                        <ScreenPreviewPopup screen={screen} />
+                        <div className="space-y-0.5 px-1">
+                          <h3 className="break-words text-sm font-semibold">{screen.name}</h3>
+                          {screen.previewUpdatedAt && (
+                            <time className="block text-xs text-muted-foreground" dateTime={screen.previewUpdatedAt}>
+                              {new Date(screen.previewUpdatedAt).toLocaleString()}
+                            </time>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-                <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2">
-                  <Button asChild size="sm" variant="outline" className="gap-2">
-                    <Link to={url + '?tab=settings'} aria-label={`Edit device: ${device.name}`}>
-                      <Pencil size={14} aria-hidden /> Edit device
-                    </Link>
-                  </Button>
-                  <ActionMenu label={`Actions for ${device.name}`} actions={[
-                    { label: 'Generate all screens', disabled: busy || !screens.length, run: () => void mutate(() => api.generateDevice(device.id), device) },
-                    { label: device.enabled ? 'Disable device' : 'Enable device', disabled: busy,
-                      run: () => void mutate(() => api.updateDevice(device.id, { enabled: !device.enabled })) },
-                    { label: 'Delete device', disabled: busy, confirmation: {
-                      title: 'Delete device',
-                      description: `Delete “${device.name}” and all of its screens?`,
-                      confirmLabel: 'Delete device',
-                      destructive: true,
-                      onConfirm: () => mutate(() => api.deleteDevice(device.id)),
-                      restoreFocus: () => (firstDeviceButton.current ?? addButton.current)?.focus(),
-                    } },
-                  ]} />
-                </div>
               </Card>
             );
           })}

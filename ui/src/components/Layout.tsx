@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
-  ChevronUp, Database, FlaskConical, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Server, Settings, X,
+  ChevronUp, Database, FlaskConical, KeyRound, LogOut, Menu, Monitor, Server, Settings, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
@@ -19,7 +19,6 @@ interface LayoutProps {
 }
 
 const navItems = [
-  { path: '/', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/devices', label: 'Devices', icon: Monitor },
   { path: '/sources', label: 'Sources', icon: Database },
   { path: '/settings', label: 'Settings', icon: Settings },
@@ -46,7 +45,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
   return (
     <>
       <div className="flex items-center gap-3 border-b px-6 py-5">
-        <Link to="/" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3">
+        <Link to="/devices" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3">
           <img src={logo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-lg" />
           <div>
             <div className="font-headline text-sm font-bold leading-tight">Inkstack</div>
@@ -67,7 +66,6 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
           <NavLink
             key={path}
             to={path}
-            end={path === '/'}
             onClick={onNavigate}
             className={({ isActive }) => cn(
               sidebarAction,
@@ -187,7 +185,7 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
                 <Menu size={20} aria-hidden="true" />
               </Button>
             </Dialog.Trigger>
-            <Link to="/" className="flex items-center gap-3 font-headline text-sm font-bold">
+            <Link to="/devices" className="flex items-center gap-3 font-headline text-sm font-bold">
               <img src={logo} alt="" width="24" height="24" className="size-6 rounded-md" />
               Inkstack
             </Link>

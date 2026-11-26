@@ -5,7 +5,6 @@ import { Layout } from './components/Layout';
 import { Button } from './components/ui/button';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
-import { DashboardPage } from './pages/DashboardPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { DeviceDetailPage } from './pages/DeviceDetailPage';
 import { SourcesPage } from './pages/SourcesPage';
@@ -104,13 +103,13 @@ export default function App() {
   return (
     <Layout user={auth.user} version={version} onLogout={() => setAuth({ status: 'signed-out' })}>
       <Routes>
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/" element={<Navigate to="/devices" replace />} />
         <Route path="/devices" element={<DevicesPage />} />
         <Route path="/devices/:id" element={<DeviceDetailPage />} />
         <Route path="/sources" element={<SourcesPage />} />
         <Route path="/settings" element={<SettingsPage version={version} />} />
         <Route path="/account" element={<AccountPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/devices" replace />} />
       </Routes>
     </Layout>
   );
