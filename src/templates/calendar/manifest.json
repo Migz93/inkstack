@@ -64,18 +64,21 @@
     {
       "id": "calendar",
       "label": "Calendar",
+      "icon": "calendar",
       "slots": ["calendars"],
       "settings": ["viewMode"]
     },
     {
       "id": "events",
       "label": "Events",
+      "icon": "events",
       "collapsible": true,
       "settings": ["showAllDay", "showTimes", "timeFormat", "maxEventsPerDay"]
     },
     {
       "id": "layout",
       "label": "Calendar layout",
+      "icon": "layout",
       "collapsible": true,
       "settings": ["showWeekdayHeader"]
     }

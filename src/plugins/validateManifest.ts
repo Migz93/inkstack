@@ -60,6 +60,7 @@ const templateManifestSchema = z.object({
     id: z.string().min(1),
     label: z.string().min(1),
     collapsible: z.boolean().optional(),
+    icon: z.enum(['image', 'clock', 'weather', 'layout', 'calendar', 'events']).optional(),
     slots: z.array(z.string().min(1)).optional(),
     settings: z.array(z.string().min(1)).optional(),
   })).optional(),

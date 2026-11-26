@@ -17,8 +17,10 @@ Templates can add an optional `editorSections` array to their manifest.
 Sections appear in the listed order. Each section has an `id`, a `label`,
 and optional `slots` and `settings` arrays of IDs from the same manifest.
 Source controls appear before settings within a section. Set `collapsible`
-to `true` to start the section closed. Its header summarizes assigned sources
-and visible settings marked `summarize: true`. Unlisted controls use the
+to `true` to start the section closed. One collapsible section can be open at
+a time. Its header summarizes assigned sources and visible settings marked
+`summarize: true`. The optional `icon` accepts `image`, `clock`, `weather`,
+`layout`, `calendar`, or `events`. Unlisted controls use the
 default layout, which puts sources first and organizes settings by `group`.
 
 A setting can specify `showWhen` conditions. All conditions must match:

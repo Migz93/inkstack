@@ -36,6 +36,7 @@ export interface TemplateEditorSection {
   id: string;
   label: string;
   collapsible?: boolean;
+  icon?: 'image' | 'clock' | 'weather' | 'layout' | 'calendar' | 'events';
   slots?: string[];
   settings?: string[];
 }

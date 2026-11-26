@@ -164,13 +164,15 @@
       "options": ["standard", "compact"],
       "default": "standard",
       "group": "Layout",
-      "showWhen": [{ "settingId": "panelEnabled", "equals": true }]
+      "showWhen": [{ "settingId": "panelEnabled", "equals": true }],
+      "summarize": true
     }
   ],
   "editorSections": [
     {
       "id": "background",
       "label": "Background image",
+      "icon": "image",
       "collapsible": true,
       "slots": ["image"],
       "settings": ["imageEnabled", "imageFit"]
@@ -178,6 +180,7 @@
     {
       "id": "clock",
       "label": "Clock",
+      "icon": "clock",
       "collapsible": true,
       "slots": ["clock"],
       "settings": ["showDate", "showTime", "dateStyle", "timeFormat"]
@@ -185,6 +188,7 @@
     {
       "id": "weather",
       "label": "Weather",
+      "icon": "weather",
       "collapsible": true,
       "slots": ["weather"],
       "settings": ["showTemp", "showHumidity", "showStatus", "showWindSpeed", "showWindDirection"]
@@ -192,6 +196,7 @@
     {
       "id": "layout",
       "label": "Layout",
+      "icon": "layout",
       "collapsible": true,
       "settings": ["panelEnabled", "panelPosition", "panelOpacity", "displayMode"]
     }

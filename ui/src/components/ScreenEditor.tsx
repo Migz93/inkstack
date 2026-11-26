@@ -106,14 +106,16 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <fieldset disabled={busy}>
                 <Tabs.Content value="content" forceMount className="space-y-5 data-[state=inactive]:hidden">
-                  <div className="space-y-2">
-                    <Label htmlFor="screen-template">Template</Label>
-                    <select id="screen-template" value={templateId} className={selectClass} onChange={event => selectTemplate(event.target.value)}>
-                      {!templates.some(item => item.id === screen.templateId && item.enabled) && (
-                        <option value={screen.templateId}>{templates.find(item => item.id === screen.templateId)?.name ?? screen.templateId} (unavailable)</option>
-                      )}
-                      {templates.filter(item => item.enabled).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select>
+                  <div className="space-y-2 border-b pb-4">
+                    <div className="space-y-2 sm:flex sm:items-center sm:gap-3 sm:space-y-0">
+                      <Label className="shrink-0 font-semibold" htmlFor="screen-template">Template</Label>
+                      <select id="screen-template" value={templateId} className={selectClass + ' sm:max-w-64'} onChange={event => selectTemplate(event.target.value)}>
+                        {!templates.some(item => item.id === screen.templateId && item.enabled) && (
+                          <option value={screen.templateId}>{templates.find(item => item.id === screen.templateId)?.name ?? screen.templateId} (unavailable)</option>
+                        )}
+                        {templates.filter(item => item.enabled).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </div>
                     {templateChanged && <p className="text-xs text-muted-foreground">Set the source assignments for this template before generating.</p>}
                   </div>
                   {template && <ScreenContentFields key={template.id} template={template} sources={sources} links={links}

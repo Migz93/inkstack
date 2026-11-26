@@ -1,9 +1,19 @@
-import { ChevronDown } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChevronDown, Clock, CloudSun, Image, LayoutTemplate, SlidersHorizontal } from 'lucide-react';
+import { useId } from 'react';
 import type { Source, TemplatePlugin } from '../lib/api';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 
-const selectClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm';
+const selectClass = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:text-muted-foreground';
+
+const sectionIcons = {
+  image: Image,
+  clock: Clock,
+  weather: CloudSun,
+  layout: LayoutTemplate,
+  calendar: CalendarDays,
+  events: CalendarRange,
+};
 
 type Slot = TemplatePlugin['slots'][number];
 type Setting = TemplatePlugin['settings'][number];
@@ -22,9 +32,17 @@ function TemplateField({ setting, value, onChange }: {
 }) {
   const id = 'template-setting-' + setting.id;
   if (setting.type === 'boolean') {
-    return <label className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 p-3 text-sm">
-      {setting.label}<input type="checkbox" className="accent-primary" checked={value === true} onChange={event => onChange(event.target.checked)} />
-    </label>;
+    return (
+      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2.5 text-sm font-medium">
+        <span className="min-w-0 break-words">{setting.label}</span>
+        <span className="relative inline-flex h-6 w-10 shrink-0">
+          <input type="checkbox" role="switch" className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0"
+            checked={value === true} onChange={event => onChange(event.target.checked)} />
+          <span aria-hidden className="absolute inset-0 rounded-full bg-muted-foreground/40 peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50" />
+          <span aria-hidden className="absolute left-1 top-1 size-4 rounded-full bg-card shadow-sm peer-checked:translate-x-4 peer-disabled:opacity-50" />
+        </span>
+      </label>
+    );
   }
   return (
     <div className="space-y-2">
@@ -36,7 +54,7 @@ function TemplateField({ setting, value, onChange }: {
           {setting.options?.map(option => <option key={option} value={option}>{optionLabel(option)}</option>)}
         </select>
       ) : (
-        <Input id={id} type={setting.type === 'number' ? 'number' : 'text'}
+        <Input id={id} className="bg-card" type={setting.type === 'number' ? 'number' : 'text'}
           step={setting.type === 'number' ? 'any' : undefined}
           value={typeof value === 'string' || typeof value === 'number' ? value : ''}
           onChange={event => onChange(setting.type === 'number'
@@ -116,6 +134,7 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
   onSlotChange: (id: string, ids: string[]) => void;
   onSettingChange: (id: string, value: unknown) => void;
 }) {
+  const accordionName = useId();
   const sections = template.editorSections ?? [];
   const slotsById = new Map(template.slots.map(slot => [slot.slotId, slot]));
   const fieldsById = new Map(template.settings.map(setting => [setting.id, setting]));
@@ -174,12 +193,34 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
         const slots = (section.slots ?? []).map(id => slotsById.get(id)).filter(slot => slot !== undefined);
         const fields = (section.settings ?? []).map(id => fieldsById.get(id)).filter(field => field !== undefined).filter(visible);
         if (!slots.length && !fields.length) return null;
-        const content = <div className="space-y-3">{slots.map(renderSlot)}{fields.map(renderSetting)}</div>;
+        const Icon = section.icon ? sectionIcons[section.icon] : SlidersHorizontal;
+        const singleToggle = fields.filter(field => field.type === 'boolean').length === 1;
+        const content = (
+          <div className="space-y-4">
+            {slots.length > 0 && <div className="space-y-3">{slots.map(renderSlot)}</div>}
+            {fields.length > 0 && (
+              <div className={`grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-2 ${slots.length ? 'border-t pt-4' : ''}`}>
+                {fields.map(field => (
+                  <div key={field.id} className={singleToggle && field.type === 'boolean' ? 'sm:col-span-2' : 'min-w-0'}>
+                    {renderSetting(field)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
         if (!section.collapsible) {
-          return <section key={section.id} className="space-y-3 rounded-lg border p-3">
-            <h3 className="text-sm font-semibold">{section.label}</h3>
-            {content}
-          </section>;
+          return (
+            <section key={section.id} className="rounded-xl border bg-background">
+              <h3 className="flex items-center gap-3 border-b px-3 py-2.5 text-sm font-semibold sm:px-4">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground">
+                  <Icon size={18} aria-hidden />
+                </span>
+                {section.label}
+              </h3>
+              <div className="p-3 sm:p-4">{content}</div>
+            </section>
+          );
         }
 
         const summary = [
@@ -187,15 +228,18 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
           ...fields.filter(field => field.summarize).map(field => summaryValue(field, valueOf(field) ?? field.default)),
         ].filter(Boolean).join(' · ');
         return (
-          <details key={section.id} className="group rounded-lg border">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-2 hover:bg-muted/40 focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-              <span className="grid min-w-0 gap-x-3 text-sm sm:flex sm:items-baseline">
-                <span className="shrink-0 font-semibold">{section.label}</span>
-                {summary && <span className="truncate text-xs text-muted-foreground">{summary}</span>}
+          <details key={section.id} name={accordionName} className="group rounded-xl border bg-card open:border-input open:bg-background open:shadow-sm">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-[calc(var(--radius)+3px)] px-3 py-2 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring group-open:rounded-b-none group-open:bg-primary group-open:text-primary-foreground sm:px-4 [&::-webkit-details-marker]:hidden">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground group-open:bg-primary-foreground/15 group-open:text-primary-foreground">
+                <Icon size={18} aria-hidden />
               </span>
-              <ChevronDown size={16} aria-hidden className="shrink-0 text-muted-foreground group-open:rotate-180" />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="break-words text-sm font-semibold leading-tight">{section.label}</span>
+                {summary && <span className="truncate text-xs text-muted-foreground group-open:text-primary-foreground/80">{summary}</span>}
+              </span>
+              <ChevronDown size={16} aria-hidden className="shrink-0 text-muted-foreground group-open:rotate-180 group-open:text-primary-foreground" />
             </summary>
-            <div className="border-t p-3">{content}</div>
+            <div className="p-3 sm:p-4">{content}</div>
           </details>
         );
       })}
