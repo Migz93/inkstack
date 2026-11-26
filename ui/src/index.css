@@ -27,21 +27,21 @@
     --card-foreground: var(--foreground);
     --popover: 0 0% 100%;
     --popover-foreground: var(--foreground);
-    --primary: 356.43 93.33% 35.29%;
+    --primary: 225.00 13.79% 11.37%;
     --primary-foreground: 0 0% 100%;
     --secondary: 222.86 17.07% 91.96%;
     --secondary-foreground: 221.54 13.68% 18.63%;
     --muted: 216.00 16.13% 93.92%;
     --muted-foreground: 221.25 8.51% 36.86%;
-    --accent: 357.00 76.92% 94.90%;
-    --accent-foreground: 356.43 93.33% 35.29%;
+    --accent: 220.00 24.32% 92.75%;
+    --accent-foreground: 220.00 20.00% 17.65%;
     --destructive: 2 62% 42%;
     --destructive-foreground: 0 0% 100%;
     --success: 150 46% 29%;
     --warning: 34 76% 30%;
     --border: 222.86 12.28% 88.82%;
     --input: 220.00 6.55% 55.10%;
-    --ring: 357.00 92.44% 46.67%;
+    --ring: 214.80 23.81% 41.18%;
     --radius: 0.5rem;
   }
 }
