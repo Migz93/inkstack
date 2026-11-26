@@ -1,5 +1,12 @@
 const API_BASE = '';
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -15,7 +22,7 @@ async function fetchApi<T>(
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new Error(error.error || 'Request failed');
+    throw new ApiError(error?.error || 'Request failed', response.status);
   }
 
   return response.json();
@@ -37,7 +44,7 @@ export const api = {
     fetchApi<{ success: boolean }>('/api/hardware/devices/' + id, { method: 'DELETE' }),
 
   // Auth
-  getSetupStatus: () => fetchApi<{ needsSetup: boolean }>('/auth/setup-status'),
+  getSetupStatus: (signal?: AbortSignal) => fetchApi<{ needsSetup: boolean }>('/auth/setup-status', { signal }),
   setup: (data: { username: string; password: string }) =>
     fetchApi<{ success: boolean }>('/auth/setup', {
       method: 'POST',
@@ -49,7 +56,7 @@ export const api = {
       body: JSON.stringify(data),
     }),
   logout: () => fetchApi<{ success: boolean }>('/auth/logout', { method: 'POST' }),
-  getMe: () => fetchApi<{ user: { id: number; username: string } }>('/auth/me'),
+  getMe: (signal?: AbortSignal) => fetchApi<{ user: { id: number; username: string } }>('/auth/me', { signal }),
   changePassword: (data: { currentPassword: string; newPassword: string }) =>
     fetchApi<{ success: boolean }>('/auth/change-password', {
       method: 'POST',

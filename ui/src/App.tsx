@@ -1,7 +1,8 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { api } from './lib/api';
+import { ApiError, api } from './lib/api';
 import { Layout } from './components/Layout';
+import { Button } from './components/ui/button';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -16,17 +17,50 @@ interface User {
   username: string;
 }
 
+type AuthState =
+  | { status: 'loading' | 'setup' | 'signed-out' | 'unavailable' }
+  | { status: 'signed-in'; user: User };
+
+async function checkStartup(signal: AbortSignal): Promise<AuthState> {
+  const { needsSetup } = await api.getSetupStatus(signal);
+  if (typeof needsSetup !== 'boolean') throw new Error('Invalid setup status');
+  if (needsSetup) return { status: 'setup' };
+
+  try {
+    const { user } = await api.getMe(signal);
+    if (!user || typeof user.id !== 'number' || typeof user.username !== 'string') {
+      throw new Error('Invalid session status');
+    }
+    return { status: 'signed-in', user };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return { status: 'signed-out' };
+    throw error;
+  }
+}
+
 export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const [version, setVersion] = useState('…');
 
   useEffect(() => {
-    checkAuth();
-  }, []);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    let active = true;
 
-  const signedIn = user !== null;
+    void checkStartup(controller.signal)
+      .then(result => { if (active) setAuth(result); })
+      .catch(() => { if (active) setAuth({ status: 'unavailable' }); })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [attempt]);
+
+  const signedIn = auth.status === 'signed-in';
   useEffect(() => {
     if (!signedIn) return;
 
@@ -37,44 +71,38 @@ export default function App() {
     return () => controller.abort();
   }, [signedIn]);
 
-  async function checkAuth() {
-    try {
-      const { needsSetup: setup } = await api.getSetupStatus();
-      setNeedsSetup(setup);
-
-      if (!setup) {
-        try {
-          const { user } = await api.getMe();
-          setUser(user);
-        } catch {
-          setUser(null);
-        }
-      }
-    } catch (err) {
-      console.error('Auth check failed:', err);
-    } finally {
-      setLoading(false);
-    }
+  function retryStartup() {
+    setAuth({ status: 'loading' });
+    setAttempt(value => value + 1);
   }
 
-  if (loading) {
+  if (auth.status === 'loading') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-lg text-muted-foreground">Loading...</div>
+      <div role="status" className="grid min-h-screen place-items-center bg-background text-muted-foreground">
+        Loading Inkstack…
       </div>
     );
   }
 
-  if (needsSetup) {
-    return <SetupPage onComplete={() => { setNeedsSetup(false); checkAuth(); }} />;
+  if (auth.status === 'unavailable') {
+    return (
+      <div className="grid min-h-screen place-items-center bg-background px-4">
+        <div className="grid justify-items-center gap-4 text-center">
+          <p role="alert" className="text-sm text-destructive">Unable to load Inkstack. Please try again.</p>
+          <Button onClick={retryStartup}>Retry</Button>
+        </div>
+      </div>
+    );
   }
 
-  if (!user) {
-    return <LoginPage onLogin={(u) => setUser(u)} />;
+  if (auth.status === 'setup') return <SetupPage onComplete={retryStartup} />;
+
+  if (auth.status !== 'signed-in') {
+    return <LoginPage onLogin={user => setAuth({ status: 'signed-in', user })} />;
   }
 
   return (
-    <Layout user={user} version={version} onLogout={() => setUser(null)}>
+    <Layout user={auth.user} version={version} onLogout={() => setAuth({ status: 'signed-out' })}>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/devices" element={<DevicesPage />} />

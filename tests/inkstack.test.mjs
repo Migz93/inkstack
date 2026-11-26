@@ -70,27 +70,34 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await once(calendar, 'listening');
   t.after(() => new Promise(resolve => calendar.close(resolve)));
 
-  const server = spawn(process.execPath, ['dist/index.js'], {
-    env: { ...process.env, CONFIG_DIR: config, APP_DIR: app, PORT: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let serverLog = '';
-  server.stdout.on('data', chunk => { serverLog += chunk; });
-  server.stderr.on('data', chunk => { serverLog += chunk; });
-  t.after(async () => {
-    if (server.exitCode === null && server.signalCode === null) {
+  let server;
+  async function stopServer() {
+    if (server && server.exitCode === null && server.signalCode === null) {
+      const exited = once(server, 'exit');
       server.kill();
-      await once(server, 'exit');
+      await exited;
     }
-  });
-  let port;
-  for (let i = 0; i < 100; i++) {
-    port = /InkStack running on port (\d+)/.exec(serverLog)?.[1];
-    if (port || server.exitCode !== null) break;
-    await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert(port, serverLog);
+  t.after(stopServer);
 
+  async function startServer(port = 0) {
+    server = spawn(process.execPath, ['dist/index.js'], {
+      env: { ...process.env, CONFIG_DIR: config, APP_DIR: app, PORT: String(port) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let serverLog = '';
+    server.stdout.on('data', chunk => { serverLog += chunk; });
+    server.stderr.on('data', chunk => { serverLog += chunk; });
+    for (let i = 0; i < 100; i++) {
+      const listening = /InkStack running on port (\d+)/.exec(serverLog)?.[1];
+      if (listening) return Number(listening);
+      if (server.exitCode !== null) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.fail('Inkstack did not start: ' + serverLog);
+  }
+
+  const port = await startServer();
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
@@ -109,6 +116,26 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+
+  await page.route('**/auth/setup-status', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.reload();
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await retry.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Sign In' }).count(), 0);
+  await page.route('**/auth/me', route => route.abort('failed'), { times: 1 });
+  await retry.click();
+  await retry.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Sign In' }).count(), 0);
+  await retry.click();
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+
+  await stopServer();
+  assert.equal(await startServer(port), port);
+  assert.equal((await (await request.get('/auth/me')).json()).user.username, 'test-admin');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  const publicSettings = await (await request.get('/api/settings')).json();
+  assert.equal(Object.hasOwn(publicSettings, 'auth.sessionSigningKey'), false);
   await page.getByRole('link', { name: 'Add your first device' }).click();
   await page.getByLabel('Device name').waitFor();
 
