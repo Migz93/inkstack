@@ -36,12 +36,25 @@ function rowToRunAsset(row: RunAssetRow): RunAsset {
   };
 }
 
-export function getRunsByDeviceId(deviceId: string, limit = 50): Run[] {
+export function getRunsByDeviceId(deviceId: string, limit = 50, offset = 0): Run[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT * FROM runs WHERE device_id = ? ORDER BY started_at DESC LIMIT ?')
-    .all(deviceId, limit) as RunRow[];
+    .prepare('SELECT * FROM runs WHERE device_id = ? ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?')
+    .all(deviceId, limit, offset) as RunRow[];
   return rows.map(rowToRun);
+}
+
+const HISTORY_PAGE_SIZE = 15;
+
+export function getDeviceRunPage(deviceId: string, requestedPage: number) {
+  const db = getDb();
+  return db.transaction(() => {
+    const { total } = db.prepare('SELECT COUNT(*) AS total FROM runs WHERE device_id = ?')
+      .get(deviceId) as { total: number };
+    const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE)));
+    const runs = getRunsByDeviceId(deviceId, HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE);
+    return { page, pageSize: HISTORY_PAGE_SIZE, total, runs };
+  })();
 }
 
 export function getRunById(id: string): Run | null {

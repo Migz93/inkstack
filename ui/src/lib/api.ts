@@ -126,8 +126,8 @@ export const api = {
     fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
 
   // History
-  getDeviceHistory: (id: string) => fetchApi<HistoryRun[]>(`/api/devices/${id}/history`),
-  getDeviceRuns: (id: string) => fetchApi<Run[]>(`/api/devices/${id}/runs`),
+  getDeviceHistoryPage: (id: string, page: number, signal?: AbortSignal) =>
+    fetchApi<HistoryPage>(`/api/devices/${id}/history/page?page=${page}`, { signal }),
 
   // Settings
   getHealth: (signal?: AbortSignal) => fetchApi<{ version: string }>('/health', { signal }),
@@ -212,10 +212,11 @@ export interface Run {
   errorMessage: string | null;
 }
 
-export interface HistoryRun {
-  deviceId: string;
-  timestamp: string;
-  screens: string[];
+export interface HistoryPage {
+  page: number;
+  pageSize: number;
+  total: number;
+  runs: (Run & { archiveTimestamp: string; screenIds: string[] })[];
 }
 
 export interface Settings {

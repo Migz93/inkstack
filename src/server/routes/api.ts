@@ -32,7 +32,7 @@ import {
   deleteSource,
   getSourcesByCategory,
 } from '../../db/repos/sourcesRepo.js';
-import { getRunsByDeviceId, getLatestRunByDeviceId } from '../../db/repos/runsRepo.js';
+import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import {
@@ -48,7 +48,7 @@ import {
   getTemplateManifest,
 } from '../../plugins/registry.js';
 import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement.js';
-import { listHistoryRuns, deleteDeviceHistory } from '../../storage/history.js';
+import { listHistoryRuns, listHistoryScreens, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
 import type { ProviderCategory, Screen } from '../../types.js';
@@ -460,6 +460,22 @@ apiRouter.get('/devices/:id/history', async (req, res) => {
   const device = getDeviceById(req.params.id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
   res.json(await listHistoryRuns(device.id));
+});
+
+apiRouter.get('/devices/:id/history/page', async (req, res) => {
+  const device = getDeviceById(req.params.id);
+  if (!device) return res.status(404).json({ error: 'Device not found' });
+
+  const input = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive())
+    .safeParse(req.query.page ?? '1');
+  if (!input.success) return res.status(400).json({ error: 'Enter a positive history page number' });
+
+  const page = getDeviceRunPage(device.id, input.data);
+  const runs = await Promise.all(page.runs.map(async run => {
+    const archiveTimestamp = new Date(run.startedAt).toISOString().replace(/[:.]/g, '-');
+    return { ...run, archiveTimestamp, screenIds: await listHistoryScreens(device.id, archiveTimestamp) };
+  }));
+  res.json({ ...page, runs });
 });
 
 apiRouter.get('/devices/:id/history/:timestamp/:screenId.png', (req, res, next) => {

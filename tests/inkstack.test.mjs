@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
+import Database from 'better-sqlite3';
 import { PNG } from 'pngjs';
 
 test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 90_000 }, async t => {
@@ -443,7 +444,37 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByLabel('Cron expression').fill('0 5 * * *');
   await page.getByRole('button', { name: 'Save device settings' }).click();
   await page.getByRole('heading', { name: 'Renamed display' }).waitFor();
+  const fixtureDb = new Database(path.join(config, 'inkstack.db'));
+  try {
+    const addRun = fixtureDb.prepare('INSERT INTO runs (id, device_id, started_at, status) VALUES (?, ?, ?, ?)');
+    fixtureDb.transaction(() => {
+      for (let offset = 0; offset < 55; offset++) {
+        addRun.run('older-run-' + offset, device.id, new Date(Date.UTC(2020, 0, 1 + offset)).toISOString(), 'success');
+      }
+    })();
+  } finally {
+    fixtureDb.close();
+  }
+  const historyPath = '/api/devices/' + device.id + '/history/page';
+  assert.equal((await fetch('http://127.0.0.1:' + port + historyPath)).status, 401);
+  assert.equal((await request.get(historyPath + '?page=0')).status(), 400);
+  const firstHistoryPage = await (await request.get(historyPath)).json();
+  assert.equal(firstHistoryPage.runs.length, 15);
+  const pages = Math.ceil(firstHistoryPage.total / firstHistoryPage.pageSize);
+  const lastHistoryPage = await (await request.get(historyPath + '?page=100')).json();
+  assert.equal(lastHistoryPage.page, pages);
+  assert(lastHistoryPage.runs.some(run => run.id === 'older-run-0'));
+  assert(lastHistoryPage.runs.every(run => run.screenIds.length === 0));
+
   await page.getByRole('tab', { name: 'History' }).click();
+  const pagination = page.getByRole('navigation', { name: 'History pagination' });
+  await pagination.getByText(`Page 1 of ${pages}`).waitFor();
+  assert(await pagination.getByRole('button', { name: 'Previous' }).isDisabled());
+  await pagination.getByRole('button', { name: 'Next' }).click();
+  await pagination.getByText(`Page 2 of ${pages}`).waitFor();
+  assert.equal(await page.getByRole('list', { name: 'Generation runs' }).getByRole('listitem').count(), 15);
+  await pagination.getByRole('button', { name: 'Previous' }).click();
+  await pagination.getByText(`Page 1 of ${pages}`).waitFor();
   const archive = page.getByRole('link', { name: 'Agenda · PNG' }).first();
   await archive.waitFor();
   const archiveResponse = await request.get(await archive.getAttribute('href'));
@@ -461,6 +492,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
   await page.getByRole('link', { name: /Renamed display · Generation failed/ }).click();
   await page.getByRole('heading', { name: 'Generation history' }).waitFor();
+  const failedDetails = page.getByRole('button', { name: 'Details', exact: true }).first();
+  await failedDetails.click();
+  await page.getByRole('list', { name: 'Generation runs' }).getByText('Unable to load source', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Hide details' }).click();
+  await page.getByRole('list', { name: 'Generation runs' }).getByText('Unable to load source', { exact: false }).waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Screens' }).click();
   await editScreen.click();
   await page.getByRole('tab', { name: 'Image link' }).click();

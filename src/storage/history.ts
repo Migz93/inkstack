@@ -1,6 +1,5 @@
 import { mkdir, readdir, rm } from 'fs/promises';
 import { existsSync } from 'fs';
-import path from 'path';
 import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir } from './paths.js';
 import { atomicWriteFile } from './atomicWrite.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
@@ -27,6 +26,18 @@ export async function saveToHistory(
   }
 }
 
+export async function listHistoryScreens(deviceId: string, timestamp: string): Promise<string[]> {
+  try {
+    const files = await readdir(getHistoryRunDir(deviceId, timestamp), { withFileTypes: true });
+    return files.filter(file => file.isFile() && file.name.endsWith('.png'))
+      .map(file => file.name.slice(0, -4));
+  } catch (error) {
+    // Retention may remove the images before or during a history request.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 export async function listHistoryRuns(deviceId: string): Promise<HistoryRun[]> {
   const deviceHistoryDir = getDeviceHistoryDir(deviceId);
 
@@ -39,16 +50,10 @@ export async function listHistoryRuns(deviceId: string): Promise<HistoryRun[]> {
 
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      const runDir = path.join(deviceHistoryDir, entry.name);
-      const files = await readdir(runDir);
-      const screens = files
-        .filter(f => f.endsWith('.png'))
-        .map(f => f.replace(/\.png$/, ''));
-
       runs.push({
         deviceId,
         timestamp: entry.name,
-        screens,
+        screens: await listHistoryScreens(deviceId, entry.name),
       });
     }
   }
