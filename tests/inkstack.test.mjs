@@ -162,6 +162,31 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('link', { name: 'Edit device: Test Display' }).click();
   await page.getByLabel('Device name').waitFor();
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
+  const editSource = page.getByRole('button', { name: 'Edit source: System clock' });
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 540 });
+  await editSource.click();
+  const sourceDialog = page.getByRole('dialog', { name: 'Edit source: System clock' });
+  const sourceName = sourceDialog.getByLabel('Source Name');
+  await sourceName.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'editSourceName');
+  assert(await sourceDialog.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= window.innerWidth && bounds.bottom <= window.innerHeight;
+  }));
+  await sourceName.fill('Unsaved name');
+  await page.keyboard.press('Escape');
+  await sourceDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(id => document.activeElement?.id === id, 'edit-source-' + clockSource.id);
+  await page.setViewportSize(desktopViewport);
+  await editSource.click();
+  assert.equal(await sourceName.inputValue(), clockSource.name);
+  await sourceName.fill('Kitchen clock');
+  await sourceDialog.getByRole('button', { name: 'Save source' }).click();
+  await sourceDialog.waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'Kitchen clock', exact: true }).waitFor();
+  assert.equal((await (await request.get('/api/sources/' + clockSource.id)).json()).name, 'Kitchen clock');
+
   const deletePrompt = page.waitForEvent('dialog');
   await page.getByRole('button', { name: 'Actions for Test Calendar' }).click();
   const deleteSource = page.getByRole('menuitem', { name: 'Delete source' }).click();
@@ -422,7 +447,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await page.getByRole('tab', { name: 'Content' }).click();
   await page.getByLabel('Template', { exact: true }).selectOption('hub');
-  await page.getByLabel(clockSource.name, { exact: true }).check();
+  await page.getByLabel('Kitchen clock', { exact: true }).check();
   await page.getByRole('tab', { name: 'Display' }).click();
   await page.getByLabel('Base body font size (px)').fill('25');
   await page.getByRole('button', { name: 'Save screen' }).click();

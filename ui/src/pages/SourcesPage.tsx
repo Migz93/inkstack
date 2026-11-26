@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionMenu } from '../components/ActionMenu';
 import { api, Source, ProviderPlugin } from '../lib/api';
@@ -6,7 +7,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, X } from 'lucide-react';
 
 function SourceFields({ plugin, prefix, config, onChange }: {
   plugin: ProviderPlugin;
@@ -49,6 +50,85 @@ function SourceFields({ plugin, prefix, config, onChange }: {
   );
 }
 
+function SourceEditor({ source, plugin, onClose, onSaved }: {
+  source: Source;
+  plugin?: ProviderPlugin;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(source.name);
+  const [config, setConfig] = useState(source.config);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim() || saving) return;
+    setError('');
+    setSaving(true);
+    try {
+      await api.updateSource(source.id, { name, config });
+      await onSaved();
+      onClose();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not update the source.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog.Root open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
+        <Dialog.Content aria-describedby={undefined}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            nameInput.current?.focus();
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            document.getElementById('edit-source-' + source.id)?.focus();
+          }}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">Edit source: {source.name}</Dialog.Title>
+            <Dialog.Close asChild>
+              <Button type="button" size="icon" variant="ghost" aria-label="Close editor" disabled={saving}>
+                <X size={18} aria-hidden />
+              </Button>
+            </Dialog.Close>
+          </div>
+          <form onSubmit={save} className="flex min-h-0 flex-col">
+            <div className="min-h-0 overflow-y-auto px-5 py-5">
+              <fieldset disabled={saving} className="min-w-0 space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="editSourceName">Source Name</Label>
+                    <Input id="editSourceName" ref={nameInput} value={name} required
+                      onChange={event => setName(event.target.value)} />
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="editProviderType">Provider Type</Label>
+                    <Input id="editProviderType" value={plugin?.name ?? source.providerId} disabled className="bg-muted" />
+                  </div>
+                </div>
+                {plugin && <SourceFields plugin={plugin} prefix="edit-" config={config} onChange={setConfig} />}
+              </fieldset>
+            </div>
+            {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
+              <Dialog.Close asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></Dialog.Close>
+              <Button type="submit" disabled={saving || !name.trim()}>{saving ? 'Saving…' : 'Save source'}</Button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function SourcesPage() {
   const [error, setError] = useState('');
   const [sources, setSources] = useState<Source[]>([]);
@@ -62,13 +142,6 @@ export function SourcesPage() {
     category: '',
     config: {} as Record<string, unknown>,
   });
-  const [editSource, setEditSource] = useState({
-    name: '',
-    providerId: '',
-    category: '',
-    config: {} as Record<string, unknown>,
-  });
-
   useEffect(() => {
     loadData();
   }, []);
@@ -135,37 +208,7 @@ export function SourcesPage() {
     }
   }
 
-  function handleEdit(source: Source) {
-    setEditingSource(source);
-    setEditSource({
-      name: source.name,
-      providerId: source.providerId,
-      category: source.category,
-      config: { ...source.config },
-    });
-    setShowAddForm(false);
-  }
-
-  async function handleUpdateSource(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    if (!editingSource || !editSource.name) return;
-
-    try {
-      await api.updateSource(editingSource.id, {
-        name: editSource.name,
-        config: editSource.config,
-      });
-      setEditingSource(null);
-      setEditSource({ name: '', providerId: '', category: '', config: {} });
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the source.');
-    }
-  }
-
   const selectedPlugin = plugins.find(p => p.id === newSource.providerId);
-  const editingPlugin = editingSource ? plugins.find(p => p.id === editingSource.providerId) : null;
 
   if (loading) {
     return <div className="text-muted-foreground">Loading...</div>;
@@ -189,61 +232,15 @@ export function SourcesPage() {
           <h1 className="text-2xl font-bold">Sources</h1>
           <p className="mt-1 text-sm text-muted-foreground">Configure data sources for your templates</p>
         </div>
-        <Button onClick={() => {
-          setShowAddForm(true);
-          setEditingSource(null);
-        }}>
+        <Button onClick={() => setShowAddForm(true)}>
           <Plus className="mr-2 h-4 w-4" />
           Add Source
         </Button>
       </div>
 
-      {editingSource && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Edit Source</CardTitle>
-            <CardDescription>Update your data source configuration</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleUpdateSource} className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="editSourceName">Source Name</Label>
-                  <Input
-                    id="editSourceName"
-                    value={editSource.name}
-                    onChange={(e) => setEditSource({ ...editSource, name: e.target.value })}
-                    placeholder="e.g., Home Weather, Work Calendar"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="editProviderType">Provider Type</Label>
-                  <Input
-                    id="editProviderType"
-                    value={providerName(editingSource.providerId)}
-                    disabled
-                    className="bg-muted"
-                  />
-                </div>
-              </div>
-
-              {editingPlugin && <SourceFields plugin={editingPlugin} prefix="edit-" config={editSource.config}
-                onChange={config => setEditSource(current => ({ ...current, config }))} />}
-
-              <div className="flex gap-2">
-                <Button type="submit">Update Source</Button>
-                <Button type="button" variant="outline" onClick={() => {
-                  setEditingSource(null);
-                  setEditSource({ name: '', providerId: '', category: '', config: {} });
-                }}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      )}
+      {editingSource && <SourceEditor source={editingSource}
+        plugin={plugins.find(plugin => plugin.id === editingSource.providerId)}
+        onClose={() => setEditingSource(null)} onSaved={loadData} />}
 
       {showAddForm && (
         <Card>
@@ -351,7 +348,8 @@ export function SourcesPage() {
                           ) : <p className="mt-1 text-sm text-muted-foreground">No screens</p>}
                         </div>
                         <div className="mt-auto flex items-center justify-between border-t pt-2">
-                          <Button variant="outline" size="sm" className="gap-2" onClick={() => handleEdit(source)}>
+                          <Button variant="outline" size="sm" className="gap-2" id={'edit-source-' + source.id}
+                            aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} onClick={() => setEditingSource(source)}>
                             <Pencil size={14} aria-hidden /> Edit source
                           </Button>
                           <ActionMenu label={`Actions for ${source.name}`} actions={[
