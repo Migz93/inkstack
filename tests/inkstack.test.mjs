@@ -356,6 +356,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const previousScreens = displayGroup.getByRole('button', { name: 'Previous screens' });
   await nextScreens.click();
   await page.waitForFunction(list => list.scrollLeft > 0, await carousel.elementHandle());
+  await page.waitForFunction(button => button.getAttribute('aria-disabled') === 'true' && document.activeElement === button,
+    await nextScreens.elementHandle());
   await previousScreens.click();
   await page.waitForFunction(list => list.scrollLeft === 0, await carousel.elementHandle());
   assert.equal(await displayGroup.getByRole('link', { name: 'Test Display', exact: true }).getAttribute('href'), '/devices/' + device.id);

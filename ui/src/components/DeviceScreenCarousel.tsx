@@ -53,14 +53,12 @@ export function DeviceScreenCarousel({ screens }: { screens: ScreenPreview[] }) 
           </li>
         ))}
       </ul>
-      {(edges.previous || edges.next) && (
-        <div className="flex justify-end gap-2 pr-1">
-          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Previous screens"
-            disabled={!edges.previous} onClick={() => scroll(-1)}><ChevronLeft size={16} aria-hidden /></Button>
-          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Next screens"
-            disabled={!edges.next} onClick={() => scroll(1)}><ChevronRight size={16} aria-hidden /></Button>
-        </div>
-      )}
+      <div className={`justify-end gap-2 pr-1 ${edges.previous || edges.next ? 'flex' : 'hidden focus-within:flex'}`}>
+        <Button type="button" variant="outline" size="icon" className="size-8 aria-disabled:opacity-50" aria-label="Previous screens"
+          aria-disabled={!edges.previous} onClick={() => { if (edges.previous) scroll(-1); }}><ChevronLeft size={16} aria-hidden /></Button>
+        <Button type="button" variant="outline" size="icon" className="size-8 aria-disabled:opacity-50" aria-label="Next screens"
+          aria-disabled={!edges.next} onClick={() => { if (edges.next) scroll(1); }}><ChevronRight size={16} aria-hidden /></Button>
+      </div>
     </div>
   );
 }
