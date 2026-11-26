@@ -11,6 +11,25 @@ after rendering and optional image processing both succeed. Files are replaced
 atomically, so the screen URL keeps serving the previous image if a run fails.
 The run history tracks generation results and links to retained PNG snapshots.
 
+## Template editor layout
+
+Templates can add an optional `editorSections` array to their manifest.
+Sections appear in the listed order. Each section has an `id`, a `label`,
+and optional `slots` and `settings` arrays of IDs from the same manifest.
+Source controls appear before settings within a section. Set `collapsible`
+to `true` to start the section closed. Its header summarizes assigned sources
+and visible settings marked `summarize: true`. Unlisted controls use the
+default layout, which puts sources first and organizes settings by `group`.
+
+A setting can specify `showWhen` conditions. All conditions must match:
+
+- `{ "slotId": "clock" }` matches when the slot has an enabled source.
+- `{ "settingId": "showTime", "equals": true }` matches the draft value or
+  its manifest default. `equals` accepts a boolean, string, or number.
+
+These rules control visibility in the editor. Hiding a setting preserves its
+value. Existing templates can omit this metadata.
+
 ## Device integration
 
 The firmware API uses a credential scoped to one Inkstack device. The server

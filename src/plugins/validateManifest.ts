@@ -31,6 +31,11 @@ const templateSlotSchema = z.object({
   description: z.string().optional(),
 });
 
+const templateEditorCondition = z.union([
+  z.strictObject({ slotId: z.string().min(1) }),
+  z.strictObject({ settingId: z.string().min(1), equals: z.union([z.boolean(), z.string(), z.number()]) }),
+]);
+
 const templateSettingSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
@@ -40,6 +45,8 @@ const templateSettingSchema = z.object({
   options: z.array(z.string()).optional(),
   group: z.string().optional(),
   description: z.string().optional(),
+  showWhen: z.array(templateEditorCondition).optional(),
+  summarize: z.boolean().optional(),
 });
 
 const templateManifestSchema = z.object({
@@ -49,6 +56,39 @@ const templateManifestSchema = z.object({
   version: z.string(),
   slots: z.array(templateSlotSchema),
   settings: z.array(templateSettingSchema),
+  editorSections: z.array(z.object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    collapsible: z.boolean().optional(),
+    slots: z.array(z.string().min(1)).optional(),
+    settings: z.array(z.string().min(1)).optional(),
+  })).optional(),
+}).superRefine((manifest, context) => {
+  const slotIds = new Set(manifest.slots.map(slot => slot.slotId));
+  const settingIds = new Set(manifest.settings.map(setting => setting.id));
+  const sections = manifest.editorSections ?? [];
+  const placements = [
+    { key: 'slots', ids: sections.flatMap(section => section.slots ?? []), validIds: slotIds },
+    { key: 'settings', ids: sections.flatMap(section => section.settings ?? []), validIds: settingIds },
+  ];
+
+  if (new Set(sections.map(section => section.id)).size !== sections.length) {
+    context.addIssue({ code: 'custom', path: ['editorSections'], message: 'Section IDs must be unique' });
+  }
+  for (const { key, ids, validIds } of placements) {
+    if (new Set(ids).size !== ids.length || ids.some(id => !validIds.has(id))) {
+      context.addIssue({ code: 'custom', path: ['editorSections'], message: `Section ${key} must reference known IDs once each` });
+    }
+  }
+
+  manifest.settings.forEach((setting, index) => {
+    const invalidCondition = setting.showWhen?.some(condition => 'slotId' in condition
+      ? !slotIds.has(condition.slotId)
+      : !settingIds.has(condition.settingId) || condition.settingId === setting.id);
+    if (invalidCondition) {
+      context.addIssue({ code: 'custom', path: ['settings', index, 'showWhen'], message: 'Conditions must reference a slot or another setting' });
+    }
+  });
 });
 
 export function validateProviderManifest(data: unknown): { valid: true; manifest: ProviderManifest } | { valid: false; error: string } {

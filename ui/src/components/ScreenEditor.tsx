@@ -6,54 +6,19 @@ import { api, type Screen, type Source, type TemplatePlugin } from '../lib/api';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import { ScreenContentFields } from './ScreenContentFields';
 
 const selectClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm';
 const tabs = [{ id: 'content', label: 'Content' }, { id: 'display', label: 'Display' }];
 
 function initialLinks(screen: Screen) {
-  const links: Record<string, string[]> = {};
+  const links = new Map<string, string[]>();
   for (const { slotId, sourceId } of screen.sourceLinks ?? []) {
-    (links[slotId] ??= []).push(sourceId);
+    const selected = links.get(slotId) ?? [];
+    selected.push(sourceId);
+    links.set(slotId, selected);
   }
-  return links;
-}
-
-function optionLabel(option: string) {
-  if (/^day_\d+$/.test(option)) return option.slice(4) + ' days';
-  if (option === 'h12' || option === 'h24') return option.slice(1) + '-hour';
-  const words = option.replace(/[_-]+/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function TemplateField({ setting, value, onChange }: {
-  setting: TemplatePlugin['settings'][number];
-  value: unknown;
-  onChange: (value: unknown) => void;
-}) {
-  const id = 'template-setting-' + setting.id;
-  if (setting.type === 'boolean') {
-    return <label className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 p-3 text-sm">
-      {setting.label}<input type="checkbox" className="accent-primary" checked={value === true} onChange={event => onChange(event.target.checked)} />
-    </label>;
-  }
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{setting.label}</Label>
-      {setting.type === 'enum' ? (
-        <select id={id} className={selectClass} value={typeof value === 'string' ? value : ''}
-          onChange={event => onChange(event.target.value || undefined)}>
-          <option value="">Use default</option>
-          {setting.options?.map(option => <option key={option} value={option}>{optionLabel(option)}</option>)}
-        </select>
-      ) : (
-        <Input id={id} type={setting.type === 'number' ? 'number' : 'text'}
-          step={setting.type === 'number' ? 'any' : undefined}
-          value={typeof value === 'string' || typeof value === 'number' ? value : ''}
-          onChange={event => onChange(setting.type === 'number'
-            ? (event.target.value === '' ? undefined : event.target.valueAsNumber) : event.target.value)} />
-      )}
-    </div>
-  );
+  return Object.fromEntries(links);
 }
 
 export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, onClose, onUpdated }: {
@@ -79,7 +44,6 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
   const [error, setError] = useState('');
   const template = templates.find(item => item.id === templateId);
   const templateChanged = templateId !== screen.templateId;
-  const groups = [...new Set(template?.settings.map(setting => setting.group || 'General'))];
 
   function selectTemplate(id: string) {
     setTemplateId(id);
@@ -141,7 +105,7 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
             </Tabs.List>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <fieldset disabled={busy}>
-                <Tabs.Content value="content" className="space-y-5">
+                <Tabs.Content value="content" forceMount className="space-y-5 data-[state=inactive]:hidden">
                   <div className="space-y-2">
                     <Label htmlFor="screen-template">Template</Label>
                     <select id="screen-template" value={templateId} className={selectClass} onChange={event => selectTemplate(event.target.value)}>
@@ -152,37 +116,12 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                     </select>
                     {templateChanged && <p className="text-xs text-muted-foreground">Set the source assignments for this template before generating.</p>}
                   </div>
-                  {template?.slots.map(slot => {
-                    const selected = links[slot.slotId] ?? [];
-                    const available = sources.filter(source => source.category === slot.category && (source.enabled || selected.includes(source.id)));
-                    return (
-                      <fieldset key={slot.slotId} className="space-y-2 rounded-lg border p-3">
-                        <legend className="px-1 text-sm font-semibold">{slot.label || slot.slotId}</legend>
-                        <p className="text-xs text-muted-foreground">{slot.min > 0 ? `Choose ${slot.min}–${slot.max}` : `Optional · up to ${slot.max}`}</p>
-                        {available.length === 0 && <p className="text-sm text-muted-foreground">No {slot.category} sources available.</p>}
-                        {available.map(source => {
-                          const checked = selected.includes(source.id);
-                          return <label key={source.id} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 p-2 text-sm">
-                            <span>{source.name}{!source.enabled && ' (disabled)'}</span>
-                            <input type="checkbox" className="accent-primary" checked={checked} disabled={!checked && selected.length >= slot.max}
-                              onChange={event => {
-                                setLinks({ ...links, [slot.slotId]: event.target.checked ? [...selected, source.id] : selected.filter(id => id !== source.id) });
-                                setLinksEdited(true);
-                              }} />
-                          </label>;
-                        })}
-                      </fieldset>
-                    );
-                  })}
-                  {groups.map(group => (
-                    <fieldset key={group} className="space-y-3 rounded-lg border p-3">
-                      <legend className="px-1 text-sm font-semibold">{group}</legend>
-                      {template?.settings.filter(setting => (setting.group || 'General') === group).map(setting => (
-                        <TemplateField key={setting.id} setting={setting} value={Object.prototype.hasOwnProperty.call(settings, setting.id) ? settings[setting.id] : setting.default}
-                          onChange={value => setSettings(current => ({ ...current, [setting.id]: value }))} />
-                      ))}
-                    </fieldset>
-                  ))}
+                  {template && <ScreenContentFields key={template.id} template={template} sources={sources} links={links}
+                    settings={settings} onSettingChange={(id, value) => setSettings(current => ({ ...current, [id]: value }))}
+                    onSlotChange={(id, ids) => {
+                      setLinks(current => ({ ...current, [id]: ids }));
+                      setLinksEdited(true);
+                    }} />}
                 </Tabs.Content>
                 <Tabs.Content value="display" className="space-y-4">
                   <div className="space-y-2"><Label htmlFor="edit-screen-name">Screen name</Label>

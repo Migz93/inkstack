@@ -51,7 +51,7 @@ import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement
 import { listHistoryRuns, listHistoryScreens, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
-import type { ProviderCategory, Screen } from '../../types.js';
+import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
 
 export const apiRouter = Router();
 
@@ -545,15 +545,10 @@ apiRouter.get('/plugins/providers', (req, res) => {
 
 apiRouter.get('/plugins/templates', (req, res) => {
   const plugins = getAllTemplatePlugins();
-  res.json(plugins.map(p => ({
-    id: p.id,
-    name: p.manifest.name,
-    description: p.manifest.description,
-    version: p.manifest.version,
-    isBuiltIn: p.isBuiltIn,
-    enabled: p.enabled,
-    slots: (p.manifest as { slots: unknown[] }).slots,
-    settings: (p.manifest as { settings: unknown[] }).settings,
+  res.json(plugins.map(({ manifest, isBuiltIn, enabled }) => ({
+    ...(manifest as TemplateManifest),
+    isBuiltIn,
+    enabled,
   })));
 });
 

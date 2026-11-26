@@ -1,3 +1,5 @@
+import type { TemplateManifest } from '../../../src/types/pluginManifests';
+
 const API_BASE = '';
 
 export class ApiError extends Error {
@@ -241,15 +243,9 @@ export interface ProviderPlugin {
   fields: { id: string; label: string; type: 'string' | 'number' | 'boolean' | 'enum' | 'secret'; required?: boolean; options?: string[]; default?: unknown }[];
 }
 
-export interface TemplatePlugin {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
+export interface TemplatePlugin extends TemplateManifest {
   isBuiltIn: boolean;
   enabled: boolean;
-  slots: { slotId: string; category: string; min: number; max: number; label?: string }[];
-  settings: { id: string; label: string; type: string; options?: string[]; group?: string; default?: unknown }[];
 }
 
 export interface Diagnostics {

@@ -35,7 +35,8 @@
       "label": "Show Background Image",
       "type": "boolean",
       "default": true,
-      "group": "Image"
+      "group": "Image",
+      "showWhen": [{ "slotId": "image" }]
     },
     {
       "id": "imageFit",
@@ -43,21 +44,28 @@
       "type": "enum",
       "options": ["cover", "contain", "stretch"],
       "default": "cover",
-      "group": "Image"
+      "group": "Image",
+      "showWhen": [
+        { "slotId": "image" },
+        { "settingId": "imageEnabled", "equals": true }
+      ],
+      "summarize": true
     },
     {
       "id": "showDate",
       "label": "Show Date",
       "type": "boolean",
       "default": true,
-      "group": "Date/Time"
+      "group": "Date/Time",
+      "showWhen": [{ "slotId": "clock" }]
     },
     {
       "id": "showTime",
       "label": "Show Time",
       "type": "boolean",
       "default": true,
-      "group": "Date/Time"
+      "group": "Date/Time",
+      "showWhen": [{ "slotId": "clock" }]
     },
     {
       "id": "dateStyle",
@@ -65,7 +73,11 @@
       "type": "enum",
       "options": ["day_name_only", "date_only", "day_name_plus_date"],
       "default": "day_name_plus_date",
-      "group": "Date/Time"
+      "group": "Date/Time",
+      "showWhen": [
+        { "slotId": "clock" },
+        { "settingId": "showDate", "equals": true }
+      ]
     },
     {
       "id": "timeFormat",
@@ -73,42 +85,52 @@
       "type": "enum",
       "options": ["h12", "h24"],
       "default": "h24",
-      "group": "Date/Time"
+      "group": "Date/Time",
+      "showWhen": [
+        { "slotId": "clock" },
+        { "settingId": "showTime", "equals": true }
+      ],
+      "summarize": true
     },
     {
       "id": "showTemp",
       "label": "Show Temperature",
       "type": "boolean",
       "default": true,
-      "group": "Weather"
+      "group": "Weather",
+      "showWhen": [{ "slotId": "weather" }]
     },
     {
       "id": "showHumidity",
       "label": "Show Humidity",
       "type": "boolean",
       "default": false,
-      "group": "Weather"
+      "group": "Weather",
+      "showWhen": [{ "slotId": "weather" }]
     },
     {
       "id": "showStatus",
       "label": "Show Status",
       "type": "boolean",
       "default": true,
-      "group": "Weather"
+      "group": "Weather",
+      "showWhen": [{ "slotId": "weather" }]
     },
     {
       "id": "showWindSpeed",
       "label": "Show Wind Speed",
       "type": "boolean",
       "default": false,
-      "group": "Weather"
+      "group": "Weather",
+      "showWhen": [{ "slotId": "weather" }]
     },
     {
       "id": "showWindDirection",
       "label": "Show Wind Direction",
       "type": "boolean",
       "default": false,
-      "group": "Weather"
+      "group": "Weather",
+      "showWhen": [{ "slotId": "weather" }]
     },
     {
       "id": "panelEnabled",
@@ -122,7 +144,8 @@
       "label": "Panel Opacity",
       "type": "number",
       "default": 0.7,
-      "group": "Layout"
+      "group": "Layout",
+      "showWhen": [{ "settingId": "panelEnabled", "equals": true }]
     },
     {
       "id": "panelPosition",
@@ -130,7 +153,9 @@
       "type": "enum",
       "options": ["left", "bottom"],
       "default": "bottom",
-      "group": "Layout"
+      "group": "Layout",
+      "showWhen": [{ "settingId": "panelEnabled", "equals": true }],
+      "summarize": true
     },
     {
       "id": "displayMode",
@@ -138,7 +163,37 @@
       "type": "enum",
       "options": ["standard", "compact"],
       "default": "standard",
-      "group": "Layout"
+      "group": "Layout",
+      "showWhen": [{ "settingId": "panelEnabled", "equals": true }]
+    }
+  ],
+  "editorSections": [
+    {
+      "id": "background",
+      "label": "Background image",
+      "collapsible": true,
+      "slots": ["image"],
+      "settings": ["imageEnabled", "imageFit"]
+    },
+    {
+      "id": "clock",
+      "label": "Clock",
+      "collapsible": true,
+      "slots": ["clock"],
+      "settings": ["showDate", "showTime", "dateStyle", "timeFormat"]
+    },
+    {
+      "id": "weather",
+      "label": "Weather",
+      "collapsible": true,
+      "slots": ["weather"],
+      "settings": ["showTemp", "showHumidity", "showStatus", "showWindSpeed", "showWindDirection"]
+    },
+    {
+      "id": "layout",
+      "label": "Layout",
+      "collapsible": true,
+      "settings": ["panelEnabled", "panelPosition", "panelOpacity", "displayMode"]
     }
   ]
 }

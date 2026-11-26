@@ -1,0 +1,64 @@
+export type ProviderCategory = 'weather' | 'calendar' | 'image' | 'date_time' | 'custom';
+
+export interface ProviderManifestField {
+  id: string;
+  label: string;
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'secret';
+  required?: boolean;
+  default?: unknown;
+  options?: string[]; // for enum type
+  description?: string;
+}
+
+export interface ProviderManifest {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  category: ProviderCategory;
+  fields: ProviderManifestField[];
+}
+
+export interface TemplateSlot {
+  slotId: string;
+  category: ProviderCategory;
+  min: number;
+  max: number;
+  label?: string;
+  description?: string;
+}
+
+export type TemplateEditorCondition =
+  | { slotId: string }
+  | { settingId: string; equals: boolean | string | number };
+
+export interface TemplateEditorSection {
+  id: string;
+  label: string;
+  collapsible?: boolean;
+  slots?: string[];
+  settings?: string[];
+}
+
+export interface TemplateSettingField {
+  id: string;
+  label: string;
+  type: 'string' | 'number' | 'boolean' | 'enum';
+  required?: boolean;
+  default?: unknown;
+  options?: string[]; // for enum type
+  group?: string;
+  description?: string;
+  showWhen?: TemplateEditorCondition[];
+  summarize?: boolean;
+}
+
+export interface TemplateManifest {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  slots: TemplateSlot[];
+  settings: TemplateSettingField[];
+  editorSections?: TemplateEditorSection[];
+}

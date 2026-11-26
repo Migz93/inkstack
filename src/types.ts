@@ -1,3 +1,10 @@
+import type { ProviderCategory, ProviderManifest, TemplateManifest } from './types/pluginManifests.js';
+
+export type {
+  ProviderCategory, ProviderManifest, ProviderManifestField, TemplateEditorCondition,
+  TemplateEditorSection, TemplateManifest, TemplateSettingField, TemplateSlot,
+} from './types/pluginManifests.js';
+
 // Core domain types for InkStack
 
 export interface Device {
@@ -29,7 +36,6 @@ export interface Screen {
   updatedAt: string;
 }
 
-export type ProviderCategory = 'weather' | 'calendar' | 'image' | 'date_time' | 'custom';
 
 export interface Source {
   id: string;
@@ -69,55 +75,6 @@ export interface User {
   username: string;
   passwordHash: string;
   createdAt: string;
-}
-
-// Plugin manifest types
-export interface ProviderManifestField {
-  id: string;
-  label: string;
-  type: 'string' | 'number' | 'boolean' | 'enum' | 'secret';
-  required?: boolean;
-  default?: unknown;
-  options?: string[]; // for enum type
-  description?: string;
-}
-
-export interface ProviderManifest {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  category: ProviderCategory;
-  fields: ProviderManifestField[];
-}
-
-export interface TemplateSlot {
-  slotId: string;
-  category: ProviderCategory;
-  min: number;
-  max: number;
-  label?: string;
-  description?: string;
-}
-
-export interface TemplateSettingField {
-  id: string;
-  label: string;
-  type: 'string' | 'number' | 'boolean' | 'enum';
-  required?: boolean;
-  default?: unknown;
-  options?: string[]; // for enum type
-  group?: string;
-  description?: string;
-}
-
-export interface TemplateManifest {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  slots: TemplateSlot[];
-  settings: TemplateSettingField[];
 }
 
 export interface DiscoveredPlugin {

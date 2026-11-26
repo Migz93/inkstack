@@ -259,6 +259,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await editScreen.click();
   await page.getByLabel(source.name, { exact: true }).check();
+  assert.equal(await newScreenEditor.getByLabel('View Mode').inputValue(), 'day_7');
+  const calendarEvents = newScreenEditor.locator('summary').filter({ hasText: 'Events' });
+  const eventTimeFormat = newScreenEditor.getByLabel('Time Format');
+  await eventTimeFormat.waitFor({ state: 'hidden' });
+  await calendarEvents.click();
+  await eventTimeFormat.selectOption('h12');
+  const showEventTimes = newScreenEditor.getByLabel('Show Event Times');
+  await showEventTimes.uncheck();
+  await eventTimeFormat.waitFor({ state: 'hidden' });
+  await showEventTimes.check();
+  assert.equal(await eventTimeFormat.inputValue(), 'h12');
+  await eventTimeFormat.selectOption('h24');
   await page.getByRole('button', { name: 'Save screen' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await generateScreen();
@@ -658,7 +670,35 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await page.getByRole('tab', { name: 'Content' }).click();
   await page.getByLabel('Template', { exact: true }).selectOption('hub');
-  await page.getByLabel('Kitchen clock', { exact: true }).check();
+  const clockSection = newScreenEditor.locator('summary').filter({ hasText: 'Clock' });
+  await clockSection.getByText('No source selected', { exact: true }).waitFor();
+  assert.equal(await newScreenEditor.locator('details[open]').count(), 0);
+  await clockSection.click();
+  const hubTimeFormat = newScreenEditor.getByLabel('Time Format');
+  await hubTimeFormat.waitFor({ state: 'hidden' });
+  await newScreenEditor.getByLabel('Clock source', { exact: true }).selectOption({ label: 'Kitchen clock' });
+  assert.equal(await hubTimeFormat.inputValue(), 'h24');
+  await hubTimeFormat.selectOption('h12');
+  await newScreenEditor.getByLabel('Show Time', { exact: true }).uncheck();
+  await hubTimeFormat.waitFor({ state: 'hidden' });
+  await newScreenEditor.getByLabel('Show Time', { exact: true }).check();
+  assert.equal(await hubTimeFormat.inputValue(), 'h12');
+  await clockSection.getByText('Kitchen clock · 12-hour').waitFor();
+  const weatherSection = newScreenEditor.locator('summary').filter({ hasText: 'Weather' });
+  await weatherSection.getByText('No sources available', { exact: true }).waitFor();
+  await weatherSection.click();
+  assert.equal(await newScreenEditor.getByLabel('Weather source').isDisabled(), true);
+  await newScreenEditor.getByLabel('Show Temperature').waitFor({ state: 'hidden' });
+  await weatherSection.click();
+  await newScreenEditor.locator('summary').filter({ hasText: 'Layout' }).click();
+  const panelPosition = newScreenEditor.getByLabel('Panel Position');
+  await panelPosition.selectOption('left');
+  await newScreenEditor.getByLabel('Show Info Panel').uncheck();
+  await panelPosition.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Display' }).click();
+  await page.getByRole('tab', { name: 'Content' }).click();
+  await newScreenEditor.getByLabel('Show Info Panel').check();
+  assert.equal(await panelPosition.inputValue(), 'left');
   await page.getByRole('tab', { name: 'Display' }).click();
   await page.getByLabel('Base body font size (px)').fill('25');
   await page.getByRole('button', { name: 'Save screen' }).click();
@@ -666,6 +706,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const switched = await (await request.get('/api/screens/' + screen.id)).json();
   assert.equal(switched.templateId, 'hub');
   assert.equal(switched.baseBodyFontPx, 25);
+  assert.equal(switched.templateSettings.timeFormat, 'h12');
+  assert.equal(switched.templateSettings.panelPosition, 'left');
   assert.deepEqual(switched.sourceLinks.map(link => [link.slotId, link.sourceId]), [['clock', clockSource.id]]);
 
   const invalidSettings = await request.put('/api/settings', {
@@ -692,6 +734,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await save('POST', '/api/generate/screen/' + customScreen.id, {});
     return (await request.get('/images/' + customScreen.publicToken + '.png')).body();
   };
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit screen: Fixture screen' }).click();
+  const fixtureEditor = page.getByRole('dialog', { name: 'Edit screen: Fixture screen' });
+  assert.equal(await fixtureEditor.getByLabel('message source', { exact: true }).inputValue(), customSource.id);
+  await fixtureEditor.getByRole('button', { name: 'Cancel' }).click();
+
   const renderedDefault = await render();
   assert.deepEqual([...PNG.sync.read(renderedDefault).data.subarray(0, 4)], [255, 0, 0, 255]);
   const families = await (await request.get('/api/fonts')).json();

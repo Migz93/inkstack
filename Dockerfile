@@ -32,6 +32,7 @@ WORKDIR /app/ui
 COPY ui/package*.json ./
 RUN npm ci
 COPY ui ./
+COPY src/types/pluginManifests.ts /app/src/types/pluginManifests.ts
 RUN npm run build
 
 FROM node:22.23.5-bookworm-slim
