@@ -284,7 +284,7 @@ export function SourcesPage() {
   });
   const providerNames = new Map(plugins.map(provider => [provider.id, provider.name]));
   const mutating = Boolean(togglingSource);
-  const actionClass = 'max-sm:h-11 justify-start gap-1.5 px-2';
+  const actionClass = 'h-8 justify-start gap-1.5 px-2 max-sm:h-11 pointer-coarse:h-11';
 
   return (
     <div className="space-y-6">
@@ -315,7 +315,7 @@ export function SourcesPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
           {sortedSources.map(source => {
             const category = categories.get(source.category);
             const CategoryIcon = category?.icon ?? Database;
@@ -324,8 +324,8 @@ export function SourcesPage() {
             const toggleLabel = source.enabled ? 'Disable' : 'Enable';
             return (
               <Card key={source.id} role="region" aria-labelledby={headingId}
-                className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)]">
-                <div role="group" aria-label={`Actions for ${source.name}`} className="grid content-center gap-1.5 border-r p-2 sm:p-3">
+                className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)]">
+                <div role="group" aria-label={`Actions for ${source.name}`} className="grid content-center gap-1 border-r p-2">
                   <Button variant="outline" size="sm" className={actionClass} id={`edit-source-${source.id}`}
                     aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} disabled={mutating}
                     onClick={event => setEditor({ source, trigger: event.currentTarget })}>
@@ -364,7 +364,7 @@ export function SourcesPage() {
                     <Trash2 size={14} className="shrink-0" aria-hidden /> Delete
                   </Button>
                 </div>
-                <div className="flex min-w-0 flex-col items-start justify-center gap-1 p-3 sm:p-4">
+                <div className="flex min-w-0 flex-col items-start justify-center gap-1 p-3">
                   <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                     <CategoryIcon size={14} className="shrink-0" aria-hidden />
                     <span className="min-w-0 break-words">{category?.label ?? source.category}</span>

@@ -420,6 +420,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const clockCard = page.getByRole('region', { name: 'Kitchen clock' });
   const actions = calendarCard.getByRole('group', { name: 'Actions for Test Calendar' });
   assert.deepEqual((await actions.getByRole('button').allTextContents()).map(label => label.trim()), ['Edit', 'Used by', 'Disable', 'Delete']);
+  for (const [width, columns] of [[700, 1], [1024, 2], [1280, 3], [1440, 4]]) {
+    await page.setViewportSize({ width, height: desktopViewport.height });
+    const tracks = await calendarCard.evaluate(card => getComputedStyle(card.parentElement).gridTemplateColumns);
+    assert.equal(tracks.split(' ').length, columns, `source columns at ${width}px`);
+  }
+  await page.setViewportSize(desktopViewport);
   const desktopCalendarBounds = await calendarCard.boundingBox();
   const desktopClockBounds = await clockCard.boundingBox();
   assert.equal(desktopCalendarBounds.y, desktopClockBounds.y);
