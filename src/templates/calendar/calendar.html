@@ -165,8 +165,13 @@
     }
 
     .feed-red { background: #ff0000; }
-    .feed-blue { background: #0000ff; }
+    .feed-orange { background: #ff8000; }
+    .feed-yellow { background: #ffff00; }
     .feed-green { background: #00ff00; }
+    .feed-sky-blue { background: #00a0ff; }
+    .feed-blue { background: #0000ff; }
+    .feed-purple { background: #a000a0; }
+    .feed-black { background: #000000; }
 
     .overflow-indicator {
       padding-top: 4px;
@@ -180,7 +185,7 @@
   <div id="container"></div>
   <script>
     const container = document.getElementById('container');
-    const feedColours = new Set(['red', 'blue', 'green']);
+    const feedColours = new Set(['red', 'orange', 'yellow', 'green', 'sky-blue', 'blue', 'purple', 'black']);
     const rollingDays = new Map([['day_5', 5], ['day_7', 7], ['day_14', 14], ['day_35', 35]]);
 
     function escapeHtml(value) {

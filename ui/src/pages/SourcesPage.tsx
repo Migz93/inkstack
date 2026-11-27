@@ -22,7 +22,7 @@ const categories = new Map<string, { label: string; icon: LucideIcon }>([
 const categoryOrder = Array.from(categories.keys());
 
 function colourName(colour: CalendarFeedColour) {
-  return colour[0].toUpperCase() + colour.slice(1);
+  return colour[0].toUpperCase() + colour.slice(1).replace('-', ' ');
 }
 
 function CalendarColourPicker({ sourceId, value, onChange }: {
@@ -35,7 +35,7 @@ function CalendarColourPicker({ sourceId, value, onChange }: {
   return (
     <fieldset className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Calendar feed colour</legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {[null, ...calendarFeedColours].map(colour => {
           const swatch = colour ?? automaticColour;
           return (
@@ -51,6 +51,7 @@ function CalendarColourPicker({ sourceId, value, onChange }: {
           );
         })}
       </div>
+      <p className="text-xs text-muted-foreground">Six-colour e-ink displays blend some shades.</p>
     </fieldset>
   );
 }
