@@ -2,7 +2,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useConfirmation } from '../components/ConfirmDialog';
-import { api, Source, ProviderPlugin, type CalendarFeedColour } from '../lib/api';
+import { api, Source, ProviderPlugin } from '../lib/api';
+import {
+  calendarFeedColours, calendarFeedColourValues, resolveCalendarFeedColour, type CalendarFeedColour,
+} from '../../../src/types/calendarFeedColours';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -17,6 +20,40 @@ const categories = new Map<string, { label: string; icon: LucideIcon }>([
   ['custom', { label: 'Custom', icon: Database }],
 ]);
 const categoryOrder = Array.from(categories.keys());
+
+function colourName(colour: CalendarFeedColour) {
+  return colour[0].toUpperCase() + colour.slice(1);
+}
+
+function CalendarColourPicker({ sourceId, value, onChange }: {
+  sourceId?: string;
+  value: CalendarFeedColour | null;
+  onChange: (colour: CalendarFeedColour | null) => void;
+}) {
+  const automaticColour = sourceId ? resolveCalendarFeedColour(sourceId, null) : null;
+
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-sm font-medium">Calendar feed colour</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[null, ...calendarFeedColours].map(colour => {
+          const swatch = colour ?? automaticColour;
+          return (
+            <label key={colour ?? 'automatic'} className="cursor-pointer">
+              <input type="radio" name="calendarFeedColour" value={colour ?? ''} className="peer sr-only"
+                checked={value === colour} onChange={() => onChange(colour)} />
+              <span className="flex min-h-11 items-center gap-2 rounded-lg border px-2 text-sm peer-checked:border-primary peer-checked:bg-muted peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-50">
+                <span className="size-5 shrink-0 rounded-sm border border-foreground/20 bg-muted" aria-hidden="true"
+                  style={swatch ? { backgroundColor: calendarFeedColourValues[swatch] } : undefined} />
+                {colour ? colourName(colour) : 'Automatic'}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 
 function SourceFields({ plugin, prefix, config, onChange }: {
   plugin: ProviderPlugin;
@@ -149,17 +186,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                 </div>
                 {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={setConfig} />}
                 {isCalendar && (
-                  <div className="space-y-2">
-                    <Label htmlFor={prefix + 'calendarColour'}>Calendar feed colour</Label>
-                    <select id={prefix + 'calendarColour'} value={calendarColour ?? ''}
-                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                      onChange={event => setCalendarColour((event.target.value || null) as CalendarFeedColour | null)}>
-                      <option value="">Automatic</option>
-                      <option value="red">Red</option>
-                      <option value="blue">Blue</option>
-                      <option value="green">Green</option>
-                    </select>
-                  </div>
+                  <CalendarColourPicker sourceId={source?.id} value={calendarColour} onChange={setCalendarColour} />
                 )}
               </fieldset>
             </div>
@@ -335,6 +362,8 @@ export function SourcesPage() {
           {sortedSources.map(source => {
             const category = categories.get(source.category);
             const CategoryIcon = category?.icon ?? Database;
+            const colour = source.category === 'calendar' ? resolveCalendarFeedColour(source.id, source.calendarColour) : null;
+            const swatchLabel = colour ? colourName(colour) + (source.calendarColour === null ? ' (automatic)' : '') : '';
             const headingId = `source-${source.id}`;
             const screenCount = source.usedBy?.length ?? 0;
             const toggleLabel = source.enabled ? 'Disable' : 'Enable';
@@ -379,6 +408,11 @@ export function SourcesPage() {
                   <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                     <CategoryIcon size={14} className="shrink-0" aria-hidden />
                     <span className="min-w-0 break-words">{category?.label ?? source.category}</span>
+                    {colour && (
+                      <span role="img" aria-label={`Calendar feed colour: ${swatchLabel}`} title={swatchLabel}
+                        className="size-3 shrink-0 rounded-xs border border-foreground/20"
+                        style={{ backgroundColor: calendarFeedColourValues[colour] }} />
+                    )}
                   </p>
                   <h2 id={headingId} className="max-w-full text-base font-semibold">
                     <button type="button" id={`edit-source-${source.id}`}

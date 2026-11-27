@@ -1,4 +1,5 @@
 import type { TemplateManifest } from '../../../src/types/pluginManifests';
+import type { CalendarFeedColour } from '../../../src/types/calendarFeedColours';
 
 const API_BASE = '';
 
@@ -192,8 +193,6 @@ export interface Screen {
   updatedAt: string;
   sourceLinks?: { slotId: string; sourceId: string; position: number }[];
 }
-
-export type CalendarFeedColour = 'red' | 'blue' | 'green';
 
 export interface Source {
   id: string;

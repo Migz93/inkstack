@@ -51,7 +51,8 @@ import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement
 import { listHistoryRuns, listHistoryScreens, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
-import { calendarFeedColours, type ProviderCategory, type Screen, type TemplateManifest } from '../../types.js';
+import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
+import { calendarFeedColours } from '../../types/calendarFeedColours.js';
 
 export const apiRouter = Router();
 

@@ -427,13 +427,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   const calendarCard = page.getByRole('region', { name: 'Test Calendar' });
   const calendarTitle = calendarCard.getByRole('button', { name: 'Test Calendar', exact: true });
+  const automaticSwatch = calendarCard.getByRole('img', { name: /Calendar feed colour: (Red|Blue|Green) \(automatic\)/ });
+  const initialSwatchLabel = await automaticSwatch.getAttribute('aria-label');
+  const swatchColour = swatch => swatch.evaluate(item => getComputedStyle(item).backgroundColor);
+  const automaticBackground = await swatchColour(automaticSwatch);
+  assert.match(automaticBackground, /^rgb\((255, 0, 0|0, 0, 255|0, 255, 0)\)$/);
+
   await calendarTitle.click();
   const calendarEditor = page.getByRole('dialog', { name: 'Edit source: Test Calendar' });
-  const calendarColour = calendarEditor.getByLabel('Calendar feed colour');
-  assert.equal(await calendarColour.inputValue(), '');
-  await calendarColour.selectOption('green');
+  const calendarColour = calendarEditor.getByRole('group', { name: 'Calendar feed colour' });
+  const automaticOption = calendarColour.getByRole('radio', { name: 'Automatic' });
+  const greenOption = calendarColour.getByRole('radio', { name: 'Green' });
+  assert(await automaticOption.isChecked());
+  await automaticOption.press('ArrowRight');
+  assert(await calendarColour.getByRole('radio', { name: 'Red' }).isChecked());
+  await calendarColour.getByText('Green', { exact: true }).click();
+  assert(await greenOption.isChecked());
   await calendarEditor.getByRole('button', { name: 'Save source' }).click();
   await calendarEditor.waitFor({ state: 'hidden' });
+  assert.equal(await swatchColour(calendarCard.getByRole('img', { name: 'Calendar feed colour: Green' })), 'rgb(0, 255, 0)');
   assert.equal((await (await request.get('/api/sources/' + source.id)).json()).calendarColour, 'green');
   assert.equal((await request.put('/api/sources/' + clockSource.id, { data: { calendarColour: 'red' } })).status(), 400);
   const clockCard = page.getByRole('region', { name: 'Kitchen clock' });
@@ -460,10 +472,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(reenabledSource.enabled, true);
   assert.equal(reenabledSource.calendarColour, 'green');
   await calendarTitle.click();
-  assert.equal(await calendarColour.inputValue(), 'green');
-  await calendarColour.selectOption('');
+  assert(await greenOption.isChecked());
+  await calendarColour.getByText('Automatic', { exact: true }).click();
   await calendarEditor.getByRole('button', { name: 'Save source' }).click();
   await calendarEditor.waitFor({ state: 'hidden' });
+  assert.equal(await automaticSwatch.getAttribute('aria-label'), initialSwatchLabel);
+  assert.equal(await swatchColour(automaticSwatch), automaticBackground);
   assert.equal((await (await request.get('/api/sources/' + source.id)).json()).calendarColour, null);
 
   const secondAgenda = await save('POST', '/api/devices/' + secondDevice.id + '/screens', {

@@ -1,4 +1,5 @@
 import type { ProviderCategory, ProviderManifest, TemplateManifest } from './types/pluginManifests.js';
+import type { CalendarFeedColour } from './types/calendarFeedColours.js';
 
 export type {
   ProviderCategory, ProviderManifest, ProviderManifestField, TemplateEditorCondition,
@@ -37,8 +38,7 @@ export interface Screen {
 }
 
 
-export const calendarFeedColours = ['red', 'blue', 'green'] as const;
-export type CalendarFeedColour = typeof calendarFeedColours[number];
+export type { CalendarFeedColour };
 
 export interface Source {
   id: string;

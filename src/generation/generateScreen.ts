@@ -1,4 +1,5 @@
-import { calendarFeedColours, type Device, type Screen, type RenderModel, type ProviderData, type Source } from '../types.js';
+import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
+import { resolveCalendarFeedColour } from '../types/calendarFeedColours.js';
 import { getScreenSourceLinks } from '../db/repos/screensRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplateManifest } from '../plugins/registry.js';
@@ -42,12 +43,6 @@ function rotateImage180(buffer: Buffer): Buffer {
   return PNG.sync.write(rotated);
 }
 
-function calendarColour(source: Source) {
-  // Automatic colours follow the source ID when screen assignments change.
-  const index = Array.from(source.id).reduce((sum, character) => sum + character.charCodeAt(0), 0);
-  return source.calendarColour ?? calendarFeedColours[index % calendarFeedColours.length];
-}
-
 export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
@@ -70,7 +65,7 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
         if (result === null) throw new Error('Provider is unavailable');
         sourcesFetched++;
         if (slot.category === 'calendar' && Array.isArray(result)) {
-          const feedColour = calendarColour(source);
+          const feedColour = resolveCalendarFeedColour(source.id, source.calendarColour);
           data.push(result.map(event => ({ ...event, feedColour })));
         } else {
           data.push(result);
