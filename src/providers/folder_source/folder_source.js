@@ -128,7 +128,7 @@ export async function selectPhotos(config, instanceName, instanceId, selection) 
   shown.add(first.file);
   if (selection.mode !== 'pair_opposite_photos' || first.shape === selection.orientation) return { photos };
 
-  if (first.shape !== 'square' && selection.orientation !== 'square') {
+  if (selection.orientation !== 'square') {
     const second = await findPhoto(remaining, first.shape, first.file) ??
       await findPhoto(previous, first.shape, first.file);
     if (second) {

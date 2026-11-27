@@ -183,6 +183,25 @@ test('folder photo selection matches screen orientation and consumes distinct pa
   assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: [] });
 });
 
+test('folder photo selection pairs squares on rectangular screens and fits a lone square', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-square-photos-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = path.join(directory, 'first.png');
+  const second = path.join(directory, 'second.png');
+  const square = PNG.sync.write(new PNG({ width: 8, height: 8 }));
+  await writeFile(first, square);
+  const config = { path: directory, rotationMode: 'alpha' };
+  const pick = (orientation, mode = 'pair_opposite_photos') =>
+    selectPhotos(config, 'Squares', 'square-album', { mode, orientation, screenId: orientation });
+  const photo = imageLocalPath => ({ imageLocalPath, sourceName: 'Squares' });
+  assert.deepEqual(await pick('landscape'), { photos: [photo(first)], fit: 'contain' });
+  await writeFile(second, square);
+  assert.deepEqual(await pick('landscape'), { photos: [photo(second), photo(first)] });
+  assert.deepEqual(await pick('portrait'), { photos: [photo(first), photo(second)] });
+  assert.deepEqual(await pick('square'), { photos: [photo(first)] });
+  assert.deepEqual(await pick('landscape', 'match_screen'), { photos: [] });
+});
+
 test('folder photo selection follows JPEG camera rotation metadata', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-rotated-photo-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
