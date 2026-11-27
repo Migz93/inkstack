@@ -255,12 +255,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), new URL(imageUrl, page.url()).href);
   await page.keyboard.press('Escape');
   await screenDialog.waitFor({ state: 'hidden' });
-  const editScreen = page.getByRole('button', { name: 'Edit screen: Agenda' });
+  const agendaCard = page.locator('#screen-' + screen.id);
+  const agendaTitle = agendaCard.getByRole('heading', { name: 'Agenda' });
+  const editScreen = agendaTitle.getByRole('button', { name: 'Agenda' });
   const generateButton = page.getByRole('button', { name: 'Generate screen: Agenda' });
   const deleteButton = page.getByRole('button', { name: 'Delete screen: Agenda' });
-  const screenActions = page.locator('#screen-' + screen.id).getByRole('button', { name: /^(Generate|Edit|Delete) screen:/ });
-  assert.deepEqual(await screenActions.allTextContents().then(items => items.map(item => item.trim())), ['Generate', 'Edit', 'Delete']);
-  const agendaTitle = page.locator('#screen-' + screen.id).getByRole('heading', { name: 'Agenda' });
+  const screenActions = agendaCard.getByRole('button', { name: /^(Generate|Edit|Delete) screen:/ });
+  assert.deepEqual(await screenActions.allTextContents().then(items => items.map(item => item.trim())), ['Generate', 'Delete']);
   const titleBounds = await agendaTitle.boundingBox();
   const buttonBounds = await generateButton.boundingBox();
   assert(titleBounds && buttonBounds && buttonBounds.x >= titleBounds.x + titleBounds.width);
@@ -277,7 +278,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await generateButton.click();
   }
 
-  await editScreen.click();
+  await editScreen.press('Enter');
   await page.getByLabel(source.name, { exact: true }).check();
   const viewMode = newScreenEditor.getByLabel('View Mode');
   assert.equal(await viewMode.inputValue(), 'day_7');
@@ -782,6 +783,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(await page.getByRole('tab', { name: 'Image link' }).count(), 0);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: 'Edit screen: Agenda' }).waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await editScreen.elementHandle());
 
   const previewTabCount = context.pages().length;
   await previewScreen.click();
@@ -964,7 +966,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     return (await request.get('/images/' + customScreen.publicToken + '.png')).body();
   };
   await page.reload();
-  await page.getByRole('button', { name: 'Edit screen: Fixture screen' }).click();
+  await page.getByRole('heading', { name: 'Fixture screen' }).getByRole('button').click();
   const fixtureEditor = page.getByRole('dialog', { name: 'Edit screen: Fixture screen' });
   assert.equal(await fixtureEditor.getByLabel('message source', { exact: true }).inputValue(), customSource.id);
   const fixtureStyle = fixtureEditor.getByLabel('Style', { exact: true });

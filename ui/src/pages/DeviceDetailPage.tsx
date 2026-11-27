@@ -1,5 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { ChevronRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { AddScreenDialog } from '../components/AddScreenDialog';
@@ -152,7 +152,13 @@ function DeviceDetail({ id }: { id: string }) {
                     <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
                     <div className="flex flex-wrap items-center gap-3 px-1">
                       <div className="min-w-0 flex-1 basis-28">
-                        <h3 className="break-words text-base font-semibold">{screen.name}</h3>
+                        <h3 className="max-w-full text-base font-semibold">
+                          <button type="button" id={`edit-screen-${screen.id}`}
+                            className="inline-flex max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+                            aria-haspopup="dialog" aria-description="Edit screen" onClick={() => setEditing(screen.id)}>
+                            <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{screen.name}</span>
+                          </button>
+                        </h3>
                         <p className="text-xs text-muted-foreground">
                           {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
                         </p>
@@ -163,10 +169,6 @@ function DeviceDetail({ id }: { id: string }) {
                           onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id), `Generated “${screen.name}”.`)}>
                           <RefreshCw size={14} aria-hidden className={working === screen.id ? 'animate-spin' : undefined} />
                           {working === screen.id ? 'Generating…' : 'Generate'}
-                        </Button>
-                        <Button id={`edit-screen-${screen.id}`} size="sm" variant="outline" className="gap-2"
-                          aria-label={`Edit screen: ${screen.name}`} onClick={() => setEditing(screen.id)}>
-                          <Pencil size={14} aria-hidden /> Edit
                         </Button>
                         <Button size="sm" variant="outline" className="gap-2 text-destructive hover:bg-destructive/10"
                           aria-label={`Delete screen: ${screen.name}`} aria-haspopup="dialog" disabled={!!working}
