@@ -183,6 +183,34 @@
       line-height: 1.1;
     }
 
+    .forecast-temperatures {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.25em 0.65em;
+    }
+
+    .panel.bottom .forecast-temperatures,
+    .panel.overlay .forecast-temperatures {
+      justify-content: flex-end;
+    }
+
+    .panel.left .forecast-temperatures {
+      justify-content: flex-start;
+    }
+
+    .forecast-temperature {
+      display: flex;
+      align-items: center;
+      gap: 0.24em;
+      white-space: nowrap;
+    }
+
+    .forecast-temperature-label {
+      font-size: 0.8em;
+      font-weight: normal;
+    }
+
     .weather-status {
       font-size: var(--font-small);
     }
@@ -303,23 +331,31 @@
       return html + '</div>';
     }
 
-    function formatTemperature(values, unit) {
-      const rounded = [...new Set(values.filter(Number.isFinite).map(Math.round))];
-      if (!rounded.length) return '';
+    function formatTemperature(value, unit) {
+      if (!Number.isFinite(value)) return '';
       const suffix = unit === '°C' || unit === '°F' ? unit : '°';
-      return rounded.join('–') + suffix;
+      return Math.round(value) + suffix;
+    }
+
+    function renderForecastTemperatures({ low, high } = {}, unit) {
+      return [['Low', low], ['High', high]].map(([label, value]) => {
+        const temperature = formatTemperature(value, unit);
+        return temperature ? `<span class="forecast-temperature"><span class="forecast-temperature-label">${label}</span> <span>${temperature}</span></span>` : '';
+      }).filter(Boolean).join(' ');
     }
 
     function renderWeather(data, settings, isCompact = false) {
       const compactClass = isCompact ? ' compact' : '';
       const today = settings.weatherMode === 'today';
-      const temperatures = today ? [data.forecast?.low, data.forecast?.high] : [data.temperature];
-      const temperature = formatTemperature(temperatures, data.temperatureUnit);
+      const temperature = today
+        ? renderForecastTemperatures(data.forecast ?? undefined, data.temperatureUnit)
+        : formatTemperature(data.temperature, data.temperatureUnit);
       const status = today ? data.forecast?.status : data.status;
       let html = '';
 
       if (settings.showTemp !== false && temperature) {
-        html += `<div class="temperature">${temperature}</div>`;
+        const forecastClass = today ? ' forecast-temperatures' : '';
+        html += `<div class="temperature${forecastClass}">${temperature}</div>`;
       }
 
       if (settings.showStatus !== false && typeof status === 'string' && status.trim()) {
