@@ -2,7 +2,7 @@ import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
 import { resolveCalendarFeedColour } from '../types/calendarFeedColours.js';
 import { getScreenSourceLinks } from '../db/repos/screensRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
-import { getTemplateManifest } from '../plugins/registry.js';
+import { getTemplateManifest, getTemplatePlugin } from '../plugins/registry.js';
 import { fetchProviderData } from './providersRunner.js';
 import { renderScreen } from '../render/playwright.js';
 import { atomicWriteFile } from '../storage/atomicWrite.js';
@@ -43,6 +43,20 @@ function rotateImage180(buffer: Buffer): Buffer {
   return PNG.sync.write(rotated);
 }
 
+function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']): boolean {
+  switch (slotId) {
+    case 'image':
+      return settings.imageEnabled !== false;
+    case 'clock':
+      return settings.showTime !== false || settings.showDate !== false;
+    case 'weather':
+      return settings.showTemp !== false || settings.showStatus !== false ||
+        Boolean(settings.showHumidity || settings.showWindSpeed || settings.showWindDirection);
+    default:
+      return true;
+  }
+}
+
 export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
@@ -50,10 +64,13 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
     return { success: false, error: `Template not found: ${screen.templateId}` };
   }
 
+  const isBuiltInHub = screen.templateId === 'hub' && getTemplatePlugin(screen.templateId)?.isBuiltIn;
   const links = getScreenSourceLinks(screen.id);
   const sourceDataBySlot: Record<string, ProviderData | ProviderData[]> = {};
 
   for (const slot of templateManifest.slots) {
+    if (isBuiltInHub && !hubSlotIsVisible(slot.slotId, screen.templateSettings)) continue;
+
     const data: ProviderData[] = [];
     let sourcesFetched = 0;
 

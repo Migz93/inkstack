@@ -68,7 +68,7 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 20px;
+      padding: clamp(10px, 2.5vmin, 24px);
     }
 
     .panel.compact {
@@ -82,6 +82,33 @@
       flex-direction: row;
       justify-content: space-between;
       align-items: center;
+      gap: clamp(12px, 3vw, 40px);
+    }
+
+    .panel.bottom .datetime-block { text-align: left; }
+
+    .panel.bottom .weather-block {
+      margin-inline-start: auto;
+      text-align: right;
+    }
+
+    .panel.bottom.compact {
+      --compact-text: max(1px, calc(var(--font-body) * .875 + clamp(-3px, (100vmin - 480px) / 60, 12px)));
+      min-height: 11.25vh;
+      padding: clamp(6px, 1.5vh, 16px) clamp(12px, 2.5vw, 36px);
+    }
+
+    .panel.bottom.compact .date,
+    .panel.bottom.compact .weather-status {
+      font-size: var(--compact-text);
+    }
+
+    .panel.bottom.compact .temperature {
+      font-size: calc(var(--compact-text) * 1.17);
+    }
+
+    .panel.bottom.compact .date:only-child {
+      font-weight: 700;
     }
 
     .panel.left {
@@ -89,22 +116,26 @@
       left: 0;
       bottom: 0;
       width: 40%;
-      max-width: 300px;
+      max-width: max(300px, 25vw);
     }
 
-    .datetime-block {
+    .datetime-block,
+    .weather-block {
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       text-align: center;
     }
 
     .datetime-block.compact {
       display: flex;
-      align-items: center;
-      gap: 12px;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 2px 12px;
     }
 
     .panel.left .datetime-block {
       text-align: left;
-      margin-bottom: 20px;
     }
 
     .time {
@@ -122,15 +153,19 @@
       margin-top: 0;
     }
 
-    .weather-block {
-      text-align: center;
+    .panel.left .datetime-block + .weather-block {
+      margin-top: 20px;
     }
 
     .weather-block.compact {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: nowrap;
+      align-items: baseline;
+      gap: 2px 8px;
+      flex-wrap: wrap;
+    }
+
+    .panel.bottom .weather-block.compact {
+      justify-content: flex-end;
     }
 
     .panel.left .weather-block {
@@ -140,6 +175,7 @@
     .temperature {
       font-size: var(--font-subheading);
       font-weight: bold;
+      line-height: 1.1;
     }
 
     .weather-status {
@@ -156,23 +192,22 @@
     }
 
     .compact .weather-details {
+      flex-basis: 100%;
       margin-top: 0;
     }
 
-    .no-panel .datetime-block,
-    .no-panel .weather-block {
-      position: absolute;
-      z-index: 1;
+    .panel.overlay {
+      top: 0;
+      left: 0;
+      right: 0;
+      flex-direction: row;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
     }
 
-    .no-panel .datetime-block {
-      top: 20px;
-      left: 20px;
-    }
-
-    .no-panel .weather-block {
-      top: 20px;
-      right: 20px;
+    .panel.overlay .weather-block {
+      margin-inline-start: auto;
       text-align: right;
     }
   </style>
@@ -214,33 +249,17 @@
       const clockData = slots.clock;
       const weatherData = slots.weather;
 
-      const hasDateTime = clockData && (settings.showDate !== false || settings.showTime !== false);
-      const hasWeather = weatherData;
+      const compact = panelEnabled && isCompact;
+      const dateTime = clockData && (settings.showDate !== false || settings.showTime !== false)
+        ? renderDateTime(clockData, settings, compact)
+        : '';
+      const weather = weatherData ? renderWeather(weatherData, settings, compact) : '';
 
-      if (panelEnabled && (hasDateTime || hasWeather)) {
-        const bgColor = `rgba(255, 255, 255, ${panelOpacity})`;
-        const compactClass = isCompact ? ' compact' : '';
-        html += `<div class="panel ${panelPosition}${compactClass}" style="background: ${bgColor};">`;
-
-        if (hasDateTime) {
-          html += renderDateTime(clockData, settings, isCompact);
-        }
-
-        if (hasWeather) {
-          html += renderWeather(weatherData, settings, isCompact);
-        }
-
-        html += '</div>';
-      } else {
-        container.classList.add('no-panel');
-
-        if (hasDateTime) {
-          html += renderDateTime(clockData, settings);
-        }
-
-        if (hasWeather) {
-          html += renderWeather(weatherData, settings);
-        }
+      if (dateTime || weather) {
+        const layout = panelEnabled ? panelPosition : 'overlay';
+        const compactClass = compact ? ' compact' : '';
+        const background = panelEnabled ? ` style="background: rgba(255, 255, 255, ${panelOpacity});"` : '';
+        html += `<div class="panel ${layout}${compactClass}"${background}>${dateTime}${weather}</div>`;
       }
 
       container.innerHTML = html;
@@ -293,24 +312,24 @@
 
     function renderWeather(data, settings, isCompact = false) {
       const compactClass = isCompact ? ' compact' : '';
-      let html = `<div class="weather-block${compactClass}">`;
+      let html = '';
 
-      if (settings.showTemp !== false) {
+      if (settings.showTemp !== false && Number.isFinite(data.temperature)) {
         html += `<div class="temperature">${Math.round(data.temperature)}°</div>`;
       }
 
-      if (settings.showStatus !== false) {
+      if (settings.showStatus !== false && typeof data.status === 'string' && data.status.trim()) {
         html += `<div class="weather-status">${escapeHtml(data.status)}</div>`;
       }
 
       const details = [];
-      if (settings.showHumidity) {
+      if (settings.showHumidity && Number.isFinite(data.humidity)) {
         details.push(`${escapeHtml(data.humidity)}% humidity`);
       }
-      if (settings.showWindSpeed) {
+      if (settings.showWindSpeed && Number.isFinite(data.windSpeed)) {
         details.push(`Wind: ${escapeHtml(data.windSpeed)}`);
       }
-      if (settings.showWindDirection) {
+      if (settings.showWindDirection && Number.isFinite(data.windDirection)) {
         details.push(`${escapeHtml(data.windDirection)}°`);
       }
 
@@ -318,8 +337,7 @@
         html += `<div class="weather-details">${details.join(' · ')}</div>`;
       }
 
-      html += '</div>';
-      return html;
+      return html ? `<div class="weather-block${compactClass}">${html}</div>` : '';
     }
 
     // Model will be injected by the renderer

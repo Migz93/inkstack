@@ -119,3 +119,59 @@ test('Hub combines a photo, clock, weather and display options', async t => {
   assert.equal(await page.locator('.date').count(), 0);
   assert.match(await page.locator('.weather-details').textContent(), /68% humidity.*Wind: 12.*90°/);
 });
+
+test('Hub keeps the daily bar compact and fits clock and weather across display sizes', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 480 }, locale: 'en-GB' });
+  await page.setContent(await readFile('src/templates/hub/hub.html', 'utf8'));
+  await page.addStyleTag({ content: 'html, body { height: 100%; }' });
+  const weather = { temperature: 10, status: 'Overcast', windSpeed: 12, windDirection: 90, humidity: 68 };
+  const render = (settings, data = weather) => page.evaluate(({ settings, data }) => {
+    window.render({
+      templateSettings: settings,
+      sourceDataBySlot: {
+        clock: { now: '2026-11-27T12:00:00Z', timezone: 'UTC' },
+        weather: data,
+      },
+    });
+  }, { settings, data });
+
+  await render({ displayMode: 'compact', showTime: false });
+  const panel = page.locator('.panel.bottom');
+  const date = page.locator('.date');
+  const status = page.locator('.weather-status');
+  const fontSize = element => element.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+  assert.equal(await date.textContent(), 'Friday 27 November');
+  assert.equal(await page.locator('.time').count(), 0);
+  assert.equal((await panel.boundingBox()).height, 54);
+  const dateSize = await fontSize(date);
+  assert.equal(await fontSize(status), dateSize);
+  assert((await fontSize(page.locator('.temperature'))) - dateSize < 5);
+
+  const detailed = {
+    displayMode: 'compact', timeFormat: 'h12', showHumidity: true, showWindSpeed: true, showWindDirection: true,
+  };
+  for (const [width, height] of [[600, 400], [1600, 1200]]) {
+    await page.setViewportSize({ width, height });
+    for (const layout of [{}, { panelPosition: 'left' }, { panelEnabled: false }]) {
+      await render({ ...detailed, ...layout }, { ...weather, status: 'Thunderstorm with Hail' });
+      assert.match(await page.locator('.time').textContent(), /12:00/);
+      assert.equal(await page.locator('.weather-status').textContent(), 'Thunderstorm with Hail');
+      assert.match(await page.locator('.weather-details').textContent(), /68% humidity.*Wind: 12.*90°/);
+      for (const selector of ['.time', '.date', '.temperature', '.weather-status', '.weather-details']) {
+        const box = await page.locator(selector).boundingBox();
+        assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+      }
+      const clock = await page.locator('.datetime-block').boundingBox();
+      const conditions = await page.locator('.weather-block').boundingBox();
+      assert(clock.x + clock.width <= conditions.x || clock.y + clock.height <= conditions.y);
+    }
+  }
+
+  await render({ showDate: false, showTime: false, showTemp: false, showStatus: false });
+  assert.equal(await page.locator('.panel, .weather-block').count(), 0);
+  await render({ showDate: false, showTime: false, showHumidity: true }, { temperature: null, status: '', humidity: 0 });
+  assert.equal(await page.locator('.temperature, .weather-status').count(), 0);
+  assert.equal(await page.locator('.weather-details').textContent(), '0% humidity');
+});

@@ -979,6 +979,32 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(switched.templateSettings.panelPosition, 'left');
   assert.deepEqual(switched.sourceLinks.map(link => [link.slotId, link.sourceId]), [['clock', clockSource.id]]);
 
+  const unavailableImage = await save('POST', '/api/sources', {
+    name: 'Unavailable photo', providerId: 'url_image',
+    config: { url: 'http://127.0.0.1:' + calendar.address().port + '/photo.png' },
+  });
+  const hubLinks = [
+    { slotId: 'clock', sourceId: clockSource.id },
+    { slotId: 'image', sourceId: unavailableImage.id },
+  ];
+  const dailyHub = { displayMode: 'compact', showTime: false, imageEnabled: false };
+  await save('PUT', '/api/screens/' + screen.id, { links: hubLinks, templateSettings: dailyHub });
+  const hubGenerationUrl = '/api/generate/screen/' + screen.id;
+  await save('POST', hubGenerationUrl, {});
+  const dailyPng = await (await request.get(replacement)).body();
+  assert.notDeepEqual(dailyPng, png);
+  const hubImage = PNG.sync.read(dailyPng);
+  assert.deepEqual([hubImage.width, hubImage.height], [800, 480]);
+
+  await save('PUT', '/api/screens/' + screen.id, { templateSettings: { ...dailyHub, imageEnabled: true } });
+  const visibleImageFailure = await request.post(hubGenerationUrl, { data: {} });
+  assert.equal(visibleImageFailure.status(), 400);
+  assert.match((await visibleImageFailure.json()).error, /Unable to load source "Unavailable photo"/);
+  assert.deepEqual(await (await request.get(replacement)).body(), dailyPng);
+  await save('PUT', '/api/screens/' + screen.id, {
+    links: hubLinks.slice(0, 1), templateSettings: switched.templateSettings,
+  });
+
   const invalidSettings = await request.put('/api/settings', {
     data: { timezone: 'Invalid/Timezone', historyMaxRunsPerDevice: 1 },
   });
