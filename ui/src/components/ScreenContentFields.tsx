@@ -196,11 +196,14 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
             {slots.length > 0 && <div className="space-y-3">{slots.map(renderSlot)}</div>}
             {fields.length > 0 && (
               <div className={`grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-2 ${slots.length ? 'border-t pt-4' : ''}`}>
-                {fields.map(field => (
-                  <div key={field.id} className={singleToggle && field.type === 'boolean' ? 'sm:col-span-2' : 'min-w-0'}>
-                    {renderSetting(field)}
-                  </div>
-                ))}
+                {fields.map(field => {
+                  const fullWidth = field.fullWidth || (singleToggle && field.type === 'boolean');
+                  return (
+                    <div key={field.id} className={fullWidth ? 'min-w-0 sm:col-span-2' : 'min-w-0'}>
+                      {renderSetting(field)}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

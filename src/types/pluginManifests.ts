@@ -52,6 +52,7 @@ export interface TemplateSettingField {
   description?: string;
   showWhen?: TemplateEditorCondition[];
   summarize?: boolean;
+  fullWidth?: boolean;
 }
 
 export interface TemplateManifest {

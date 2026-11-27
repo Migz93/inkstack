@@ -23,6 +23,8 @@ a time. Its header summarizes assigned sources and visible settings marked
 `layout`, `calendar`, or `events`. Unlisted controls use the
 default layout, which puts sources first and organizes settings by `group`.
 
+Use `fullWidth: true` for a setting that should occupy its own row in a section.
+
 A setting can specify `showWhen` conditions. All conditions must match:
 
 - `{ "slotId": "clock" }` matches when the slot has an enabled source.

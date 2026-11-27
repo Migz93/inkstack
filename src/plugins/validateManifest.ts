@@ -47,6 +47,7 @@ const templateSettingSchema = z.object({
   description: z.string().optional(),
   showWhen: z.array(templateEditorCondition).optional(),
   summarize: z.boolean().optional(),
+  fullWidth: z.boolean().optional(),
 });
 
 const templateManifestSchema = z.object({

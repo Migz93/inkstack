@@ -1066,8 +1066,34 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await hubEditor.locator('summary').filter({ hasText: 'Weather' }).click();
   const weatherMode = hubEditor.getByLabel('Weather Mode', { exact: true });
   assert.equal(await weatherMode.inputValue(), 'current');
+  const showTemperature = hubEditor.getByRole('switch', { name: 'Show Temperature', exact: true });
+  const showStatus = hubEditor.getByRole('switch', { name: 'Show Status', exact: true });
+  const showHumidity = hubEditor.getByRole('switch', { name: 'Show Humidity', exact: true });
+  assert(await showHumidity.isVisible());
+  const hubViewport = page.viewportSize();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  async function checkWeatherRows(columns) {
+    const sourceBox = await hubEditor.getByLabel('Weather source', { exact: true }).boundingBox();
+    const modeBox = await weatherMode.boundingBox();
+    const temperatureBox = await showTemperature.boundingBox();
+    const statusBox = await showStatus.boundingBox();
+    assert.equal(modeBox.width, sourceBox.width);
+    assert(modeBox.y + modeBox.height <= temperatureBox.y);
+    if (columns === 2) {
+      assert.equal(temperatureBox.y, statusBox.y);
+      assert(temperatureBox.x < statusBox.x);
+    } else {
+      assert.equal(temperatureBox.x, statusBox.x);
+      assert(temperatureBox.y < statusBox.y);
+    }
+  }
+  await checkWeatherRows(2);
   await weatherMode.selectOption('today');
-  await hubEditor.getByLabel('Show Humidity', { exact: true }).waitFor({ state: 'hidden' });
+  await showHumidity.waitFor({ state: 'hidden' });
+  await checkWeatherRows(2);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await checkWeatherRows(1);
+  await page.setViewportSize(hubViewport);
   await hubEditor.getByRole('button', { name: 'Save screen' }).click();
   await hubEditor.waitFor({ state: 'hidden' });
   await save('POST', hubGenerationUrl, {});

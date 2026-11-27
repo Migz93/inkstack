@@ -100,7 +100,8 @@
       "default": "current",
       "group": "Weather",
       "showWhen": [{ "slotId": "weather" }],
-      "summarize": true
+      "summarize": true,
+      "fullWidth": true
     },
     {
       "id": "showTemp",
@@ -210,7 +211,7 @@
       "icon": "weather",
       "collapsible": true,
       "slots": ["weather"],
-      "settings": ["weatherMode", "showTemp", "showHumidity", "showStatus", "showWindSpeed", "showWindDirection"]
+      "settings": ["weatherMode", "showTemp", "showStatus", "showWindSpeed", "showWindDirection", "showHumidity"]
     },
     {
       "id": "layout",
