@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Monitor, Pause, Pencil, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, ChevronRight, Monitor, Pause, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api, type Device } from '../lib/api';
 import { FormDialog } from '../components/FormDialog';
 import { useGenerationNotice } from '../components/GenerationNotice';
@@ -179,16 +179,15 @@ export function DevicesPage() {
                 <header className="space-y-3 border-b p-4 md:border-r md:border-b-0">
                   <div className="min-w-0 space-y-1 px-1">
                     <h2 id={headingId} className="break-words text-lg font-semibold">
-                      <Link to={url} className="underline-offset-4 hover:underline">{device.name}</Link>
+                      <Link to={url}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:min-h-11 pointer-coarse:min-h-11">
+                        <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{device.name}</span>
+                        <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+                      </Link>
                     </h2>
                     {!device.enabled && <p className="text-xs text-muted-foreground">Generation paused</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
-                    <Button asChild size="sm" variant="outline" className="justify-start gap-2">
-                      <Link to={url + '?tab=settings'} aria-label={`Edit device: ${device.name}`}>
-                        <Pencil size={14} aria-hidden /> Edit
-                      </Link>
-                    </Button>
                     <Button size="sm" variant="outline" className="justify-start gap-2" disabled={busy || !screens.length}
                       aria-label={`Generate screens for ${device.name}`}
                       onClick={() => void mutate(() => api.generateDevice(device.id), device)}>

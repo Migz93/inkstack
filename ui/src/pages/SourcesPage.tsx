@@ -326,11 +326,6 @@ export function SourcesPage() {
               <Card key={source.id} role="region" aria-labelledby={headingId}
                 className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)]">
                 <div role="group" aria-label={`Actions for ${source.name}`} className="grid content-center gap-1 border-r p-2">
-                  <Button variant="outline" size="sm" className={actionClass} id={`edit-source-${source.id}`}
-                    aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} disabled={mutating}
-                    onClick={event => setEditor({ source, trigger: event.currentTarget })}>
-                    <Pencil size={14} className="shrink-0" aria-hidden /> Edit
-                  </Button>
                   <Button variant="outline" size="sm" className={actionClass}
                     aria-haspopup="dialog" aria-label={`Used by: ${source.name}`}
                     onClick={event => setUsage({ source, trigger: event.currentTarget })}>
@@ -369,7 +364,15 @@ export function SourcesPage() {
                     <CategoryIcon size={14} className="shrink-0" aria-hidden />
                     <span className="min-w-0 break-words">{category?.label ?? source.category}</span>
                   </p>
-                  <h2 id={headingId} className="max-w-full break-words text-base font-semibold">{source.name}</h2>
+                  <h2 id={headingId} className="max-w-full text-base font-semibold">
+                    <button type="button" id={`edit-source-${source.id}`}
+                      className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11"
+                      aria-haspopup="dialog" aria-description="Edit source" disabled={mutating}
+                      onClick={event => setEditor({ source, trigger: event.currentTarget })}>
+                      <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{source.name}</span>
+                      <Pencil size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+                    </button>
+                  </h2>
                   <p className="max-w-full break-words text-sm text-muted-foreground">{providerNames.get(source.providerId) ?? source.providerId}</p>
                   <p aria-live="polite" className="mt-1 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
                     {source.enabled ? 'Enabled' : 'Disabled'}

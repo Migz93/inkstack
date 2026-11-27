@@ -385,16 +385,19 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(png.readUInt32BE(16), 800);
   assert.equal(png.readUInt32BE(20), 480);
 
-  await page.getByRole('link', { name: 'Edit device: Test Display' }).click();
+  assert.equal(await displayGroup.getByRole('link', { name: 'Edit device: Test Display' }).count(), 0);
+  await displayGroup.getByRole('link', { name: 'Test Display', exact: true }).click();
+  await page.waitForURL('**/devices/' + device.id);
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Device name').waitFor();
   await page.getByRole('combobox', { name: 'Default font' }).click();
   await page.getByRole('option', { name: 'Fixture Mono', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
-  const editSource = page.getByRole('button', { name: 'Edit source: System clock' });
+  const editSource = page.getByRole('heading', { name: 'System clock', exact: true }).getByRole('button');
   const desktopViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 540 });
-  await editSource.click();
+  await editSource.press('Enter');
   const sourceDialog = page.getByRole('dialog', { name: 'Edit source: System clock' });
   const sourceName = sourceDialog.getByLabel('Source Name');
   await sourceName.waitFor();
@@ -419,7 +422,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const calendarCard = page.getByRole('region', { name: 'Test Calendar' });
   const clockCard = page.getByRole('region', { name: 'Kitchen clock' });
   const actions = calendarCard.getByRole('group', { name: 'Actions for Test Calendar' });
-  assert.deepEqual((await actions.getByRole('button').allTextContents()).map(label => label.trim()), ['Edit', 'Used by', 'Disable', 'Delete']);
+  assert.deepEqual((await actions.getByRole('button').allTextContents()).map(label => label.trim()), ['Used by', 'Disable', 'Delete']);
   for (const [width, columns] of [[700, 1], [1024, 2], [1280, 3], [1440, 4]]) {
     await page.setViewportSize({ width, height: desktopViewport.height });
     const tracks = await calendarCard.evaluate(card => getComputedStyle(card.parentElement).gridTemplateColumns);
