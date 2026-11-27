@@ -376,7 +376,6 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await save('DELETE', '/api/screens/' + secondScreen.id, {});
   await save('DELETE', '/api/screens/' + thirdScreen.id, {});
-  await save('DELETE', '/api/devices/' + secondDevice.id, {});
 
   const response = await request.get(imageUrl);
   assert.equal(response.status(), 200);
@@ -417,15 +416,62 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('heading', { name: 'Kitchen clock', exact: true }).waitFor();
   assert.equal((await (await request.get('/api/sources/' + clockSource.id)).json()).name, 'Kitchen clock');
 
-  const sourceActions = page.getByRole('button', { name: 'Actions for Test Calendar' });
-  await sourceActions.click();
-  await page.getByRole('menuitem', { name: 'Delete source' }).click();
+  const calendarCard = page.getByRole('region', { name: 'Test Calendar' });
+  const clockCard = page.getByRole('region', { name: 'Kitchen clock' });
+  const actions = calendarCard.getByRole('group', { name: 'Actions for Test Calendar' });
+  assert.deepEqual((await actions.getByRole('button').allTextContents()).map(label => label.trim()), ['Edit', 'Used by', 'Disable', 'Delete']);
+  const desktopCalendarBounds = await calendarCard.boundingBox();
+  const desktopClockBounds = await clockCard.boundingBox();
+  assert.equal(desktopCalendarBounds.y, desktopClockBounds.y);
+  assert(desktopClockBounds.x > desktopCalendarBounds.x);
+  const disableSource = calendarCard.getByRole('button', { name: 'Disable source: Test Calendar' });
+  const enableSource = calendarCard.getByRole('button', { name: 'Enable source: Test Calendar' });
+  await disableSource.click();
+  await enableSource.waitFor();
+  assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, false);
+  await enableSource.click();
+  await disableSource.waitFor();
+  assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, true);
+
+  const secondAgenda = await save('POST', '/api/devices/' + secondDevice.id + '/screens', {
+    name: 'Office agenda', width: 400, height: 240, templateId: 'calendar',
+  });
+  await save('PUT', '/api/screens/' + secondAgenda.id + '/sources', {
+    links: [{ slotId: 'calendars', sourceId: source.id, position: 0 }],
+  });
+  await page.reload();
+
+  const deleteSource = calendarCard.getByRole('button', { name: 'Delete source: Test Calendar' });
+  await deleteSource.click();
   const sourceDeleteDialog = page.getByRole('alertdialog', { name: 'Delete source' });
-  await sourceDeleteDialog.getByText(/remove it from 1 screen/).waitFor();
+  await sourceDeleteDialog.getByText(/remove it from 2 screens/).waitFor();
   await sourceDeleteDialog.getByRole('button', { name: 'Cancel' }).click();
   await sourceDeleteDialog.waitFor({ state: 'hidden' });
-  await page.waitForFunction(button => document.activeElement === button, await sourceActions.elementHandle());
-  await page.getByRole('link', { name: 'Test Display · Agenda' }).click();
+  await page.waitForFunction(button => document.activeElement === button, await deleteSource.elementHandle());
+
+  await page.setViewportSize({ width: 320, height: 540 });
+  const usedBy = calendarCard.getByRole('button', { name: 'Used by: Test Calendar' });
+  await usedBy.waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Agenda', exact: true }).count(), 0);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  assert((await usedBy.boundingBox()).height >= 44);
+  assert((await calendarCard.getByRole('heading').boundingBox()).x > (await actions.boundingBox()).x);
+  assert((await clockCard.boundingBox()).y > (await calendarCard.boundingBox()).y);
+  await usedBy.click();
+  const usageDialog = page.getByRole('dialog', { name: 'Used by · Test Calendar' });
+  await usageDialog.getByText('2 screens across 2 devices').waitFor();
+  await usageDialog.getByRole('heading', { name: 'Office display' }).waitFor();
+  await usageDialog.getByRole('heading', { name: 'Test Display' }).waitFor();
+  assert.equal(await usageDialog.getByRole('link', { name: 'Office agenda' }).getAttribute('href'),
+    '/devices/' + secondDevice.id + '#screen-' + secondAgenda.id);
+  await page.keyboard.press('Escape');
+  await usageDialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(button => document.activeElement === button, await usedBy.elementHandle());
+  await page.setViewportSize(desktopViewport);
+  await usedBy.click();
+  await usageDialog.getByRole('link', { name: 'Agenda', exact: true }).click();
+  await page.waitForURL('**/devices/' + device.id + '#screen-' + screen.id);
+  await save('DELETE', '/api/devices/' + secondDevice.id, {});
   assert.match(page.url(), /#screen-/);
   await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
   const previewPath = '/api/screens/' + screen.id + '/preview.png';

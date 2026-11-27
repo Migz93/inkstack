@@ -1,13 +1,22 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ActionMenu } from '../components/ActionMenu';
+import { useConfirmation } from '../components/ConfirmDialog';
 import { api, Source, ProviderPlugin } from '../lib/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
-import { Pencil, Plus, X } from 'lucide-react';
+import { Card, CardContent } from '../components/ui/card';
+import { CalendarDays, Clock, CloudSun, Database, Image, Monitor, Pause, Pencil, Play, Plus, Trash2, X, type LucideIcon } from 'lucide-react';
+
+const categories = new Map<string, { label: string; icon: LucideIcon }>([
+  ['weather', { label: 'Weather', icon: CloudSun }],
+  ['calendar', { label: 'Calendar', icon: CalendarDays }],
+  ['image', { label: 'Image', icon: Image }],
+  ['date_time', { label: 'Date and time', icon: Clock }],
+  ['custom', { label: 'Custom', icon: Database }],
+]);
+const categoryOrder = Array.from(categories.keys());
 
 function SourceFields({ plugin, prefix, config, onChange }: {
   plugin: ProviderPlugin;
@@ -152,20 +161,86 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   );
 }
 
+function SourceUsageDialog({ source, onClose, restoreFocus }: {
+  source: Source;
+  onClose: () => void;
+  restoreFocus: () => void;
+}) {
+  const screens = source.usedBy ?? [];
+  const devices = new Map<string, typeof screens>();
+  for (const screen of screens) {
+    const deviceScreens = devices.get(screen.deviceId) ?? [];
+    deviceScreens.push(screen);
+    devices.set(screen.deviceId, deviceScreens);
+  }
+
+  return (
+    <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
+        <Dialog.Content
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            restoreFocus();
+          }}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4">
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">Used by · {source.name}</Dialog.Title>
+            <Dialog.Close asChild>
+              <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Close source usage">
+                <X size={18} aria-hidden />
+              </Button>
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
+            <Dialog.Description className="text-sm text-muted-foreground">
+              {screens.length
+                ? `${screens.length} ${screens.length === 1 ? 'screen' : 'screens'} across ${devices.size} ${devices.size === 1 ? 'device' : 'devices'}`
+                : 'No screens use this source.'}
+            </Dialog.Description>
+            {Array.from(devices, ([deviceId, deviceScreens]) => (
+              <section key={deviceId} className="space-y-1 border-t pt-3">
+                <h3 className="break-words text-sm font-semibold">{deviceScreens[0].deviceName}</h3>
+                <ul>
+                  {deviceScreens.map(screen => (
+                    <li key={screen.screenId}>
+                      <Link to={`/devices/${deviceId}#screen-${screen.screenId}`}
+                        className="flex min-h-11 items-center rounded-sm text-sm underline underline-offset-4 hover:text-muted-foreground">
+                        <span className="min-w-0 break-words">{screen.screenName}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function SourcesPage() {
   const [error, setError] = useState('');
   const [sources, setSources] = useState<Source[]>([]);
   const [plugins, setPlugins] = useState<ProviderPlugin[]>([]);
   const [loading, setLoading] = useState(true);
   const [editor, setEditor] = useState<{ source?: Source; trigger: HTMLButtonElement } | null>(null);
+  const [usage, setUsage] = useState<{ source: Source; trigger: HTMLButtonElement } | null>(null);
+  const [togglingSource, setTogglingSource] = useState<string>();
   const addButton = useRef<HTMLButtonElement>(null);
+  const { requestConfirmation, confirmationDialog } = useConfirmation();
 
   function openAdd(event: MouseEvent<HTMLButtonElement>) {
     setEditor({ trigger: event.currentTarget });
   }
 
+  function restoreFocus(trigger: HTMLButtonElement) {
+    (trigger.isConnected ? trigger : addButton.current)?.focus();
+  }
+
   useEffect(() => {
-    loadData();
+    void loadData();
   }, []);
 
   async function loadData() {
@@ -176,6 +251,7 @@ export function SourcesPage() {
       ]);
       setSources(sourcesData);
       setPlugins(pluginsData);
+      setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load sources.');
     } finally {
@@ -183,24 +259,17 @@ export function SourcesPage() {
     }
   }
 
-  async function handleDelete(source: Source) {
-    setError('');
-
-    try {
-      await api.deleteSource(source.id);
-      await loadData();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the source.');
-    }
-  }
-
   async function handleToggleEnabled(source: Source) {
+    if (togglingSource) return;
+    setTogglingSource(source.id);
     setError('');
     try {
-      await api.updateSource(source.id, { enabled: !source.enabled });
-      await loadData();
+      const updated = await api.updateSource(source.id, { enabled: !source.enabled });
+      setSources(current => current.map(item => item.id === source.id ? { ...updated, usedBy: item.usedBy } : item));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update the source.');
+    } finally {
+      setTogglingSource(undefined);
     }
   }
 
@@ -208,107 +277,105 @@ export function SourcesPage() {
     return <div className="text-muted-foreground">Loading...</div>;
   }
 
-  const groupedSources = sources.reduce((acc, source) => {
-    if (!acc[source.category]) acc[source.category] = [];
-    acc[source.category].push(source);
-    return acc;
-  }, {} as Record<string, Source[]>);
-
-  const categories = ['weather', 'calendar', 'image', 'date_time', 'custom'];
+  const sortedSources = [...sources].sort((a, b) => {
+    const aIndex = categoryOrder.indexOf(a.category);
+    const bIndex = categoryOrder.indexOf(b.category);
+    return (aIndex < 0 ? categoryOrder.length : aIndex) - (bIndex < 0 ? categoryOrder.length : bIndex);
+  });
   const providerNames = new Map(plugins.map(provider => [provider.id, provider.name]));
-  const providerName = (id: string) => providerNames.get(id) ?? id;
+  const mutating = Boolean(togglingSource);
+  const actionClass = 'max-sm:h-11 justify-start gap-1.5 px-2';
 
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="text-destructive">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Sources</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Configure data sources for your templates</p>
-        </div>
-        <Button id="add-source" ref={addButton} aria-haspopup="dialog" onClick={openAdd}>
-          <Plus className="mr-2 h-4 w-4" />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Sources</h1>
+        <Button id="add-source" ref={addButton} aria-haspopup="dialog" onClick={openAdd} disabled={mutating}>
+          <Plus className="mr-2 h-4 w-4" aria-hidden />
           Add Source
         </Button>
-      </div>
+      </header>
 
       {editor && <SourceEditor source={editor.source} plugins={plugins}
         onClose={() => setEditor(null)} onSaved={loadData}
-        restoreFocus={() => (editor.trigger.isConnected ? editor.trigger : addButton.current)?.focus()} />}
+        restoreFocus={() => restoreFocus(editor.trigger)} />}
+      {usage && <SourceUsageDialog source={usage.source} onClose={() => setUsage(null)}
+        restoreFocus={() => restoreFocus(usage.trigger)} />}
+      {confirmationDialog}
 
       {sources.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground mb-4">No sources configured yet</p>
+            <p className="mb-4 text-muted-foreground">No sources configured yet</p>
             <Button aria-haspopup="dialog" onClick={openAdd}>
-              <Plus className="mr-2 h-4 w-4" />
+              <Plus className="mr-2 h-4 w-4" aria-hidden />
               Add First Source
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-6">
-          {categories.map((category) => {
-            const categorySources = groupedSources[category];
-            if (!categorySources || categorySources.length === 0) return null;
-
+        <div className="grid gap-3 lg:grid-cols-2">
+          {sortedSources.map(source => {
+            const category = categories.get(source.category);
+            const CategoryIcon = category?.icon ?? Database;
+            const headingId = `source-${source.id}`;
+            const screenCount = source.usedBy?.length ?? 0;
+            const toggleLabel = source.enabled ? 'Disable' : 'Enable';
             return (
-              <div key={category}>
-                <h2 className="text-lg font-semibold mb-3 capitalize">{category === 'date_time' ? 'Date and time' : category}</h2>
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {categorySources.map((source) => (
-                    <Card key={source.id} className="flex min-w-0 flex-col">
-                      <CardHeader className="pb-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <CardTitle className="break-words text-base">{source.name}</CardTitle>
-                            <CardDescription>{providerName(source.providerId)}</CardDescription>
-                          </div>
-                          <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
-                            {source.enabled ? 'Enabled' : 'Disabled'}
-                          </span>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="flex flex-1 flex-col gap-3">
-                        <div>
-                          <h4 className="text-xs font-semibold">Used by</h4>
-                          {source.usedBy?.length ? (
-                            <ul className="mt-1 space-y-1 text-sm">
-                              {source.usedBy.map(screen => (
-                                <li key={screen.screenId}>
-                                  <Link to={`/devices/${screen.deviceId}#screen-${screen.screenId}`}
-                                    className="break-words underline-offset-4 hover:underline">
-                                    {screen.deviceName} · {screen.screenName}
-                                  </Link>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : <p className="mt-1 text-sm text-muted-foreground">No screens</p>}
-                        </div>
-                        <div className="mt-auto flex items-center justify-between border-t pt-2">
-                          <Button variant="outline" size="sm" className="gap-2" id={'edit-source-' + source.id}
-                            aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} onClick={event => setEditor({ source, trigger: event.currentTarget })}>
-                            <Pencil size={14} aria-hidden /> Edit source
-                          </Button>
-                          <ActionMenu label={`Actions for ${source.name}`} actions={[
-                            { label: source.enabled ? 'Disable source' : 'Enable source', run: () => void handleToggleEnabled(source) },
-                            { label: 'Delete source', confirmation: {
-                              title: 'Delete source',
-                              description: source.usedBy?.length
-                                ? `Delete “${source.name}”? This will remove it from ${source.usedBy.length} ${source.usedBy.length === 1 ? 'screen' : 'screens'}.`
-                                : `Delete “${source.name}”?`,
-                              confirmLabel: 'Delete source',
-                              destructive: true,
-                              onConfirm: () => handleDelete(source),
-                              restoreFocus: () => addButton.current?.focus(),
-                            } },
-                          ]} />
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+              <Card key={source.id} role="region" aria-labelledby={headingId}
+                className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)]">
+                <div role="group" aria-label={`Actions for ${source.name}`} className="grid content-center gap-1.5 border-r p-2 sm:p-3">
+                  <Button variant="outline" size="sm" className={actionClass} id={`edit-source-${source.id}`}
+                    aria-haspopup="dialog" aria-label={`Edit source: ${source.name}`} disabled={mutating}
+                    onClick={event => setEditor({ source, trigger: event.currentTarget })}>
+                    <Pencil size={14} className="shrink-0" aria-hidden /> Edit
+                  </Button>
+                  <Button variant="outline" size="sm" className={actionClass}
+                    aria-haspopup="dialog" aria-label={`Used by: ${source.name}`}
+                    onClick={event => setUsage({ source, trigger: event.currentTarget })}>
+                    <Monitor size={14} className="shrink-0" aria-hidden /> Used by
+                  </Button>
+                  <Button variant="outline" size="sm" className={`${actionClass} aria-disabled:opacity-60`}
+                    aria-label={`${toggleLabel} source: ${source.name}`} aria-disabled={mutating}
+                    onClick={() => void handleToggleEnabled(source)}>
+                    {source.enabled ? <Pause size={14} className="shrink-0" aria-hidden /> : <Play size={14} className="shrink-0" aria-hidden />}
+                    {toggleLabel}
+                  </Button>
+                  <Button variant="outline" size="sm" className={`${actionClass} text-destructive hover:bg-destructive/10`}
+                    aria-haspopup="dialog" aria-label={`Delete source: ${source.name}`} disabled={mutating}
+                    onClick={event => {
+                      const trigger = event.currentTarget;
+                      requestConfirmation({
+                        title: 'Delete source',
+                        description: screenCount
+                          ? `Delete “${source.name}”? This will remove it from ${screenCount} ${screenCount === 1 ? 'screen' : 'screens'}.`
+                          : `Delete “${source.name}”?`,
+                        confirmLabel: 'Delete source',
+                        destructive: true,
+                        onConfirm: async () => {
+                          await api.deleteSource(source.id);
+                          setSources(current => current.filter(item => item.id !== source.id));
+                          setError('');
+                        },
+                        restoreFocus: () => restoreFocus(trigger),
+                      });
+                    }}>
+                    <Trash2 size={14} className="shrink-0" aria-hidden /> Delete
+                  </Button>
                 </div>
-              </div>
+                <div className="flex min-w-0 flex-col items-start justify-center gap-1 p-3 sm:p-4">
+                  <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <CategoryIcon size={14} className="shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">{category?.label ?? source.category}</span>
+                  </p>
+                  <h2 id={headingId} className="max-w-full break-words text-base font-semibold">{source.name}</h2>
+                  <p className="max-w-full break-words text-sm text-muted-foreground">{providerNames.get(source.providerId) ?? source.providerId}</p>
+                  <p aria-live="polite" className="mt-1 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
+                    {source.enabled ? 'Enabled' : 'Disabled'}
+                  </p>
+                </div>
+              </Card>
             );
           })}
         </div>
