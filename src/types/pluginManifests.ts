@@ -17,6 +17,7 @@ export interface ProviderManifest {
   version: string;
   category: ProviderCategory;
   fields: ProviderManifestField[];
+  connectionTest?: boolean;
 }
 
 export interface TemplateSlot {
@@ -29,7 +30,7 @@ export interface TemplateSlot {
 }
 
 export type TemplateEditorCondition =
-  | { slotId: string; providerId?: string }
+  | { slotId: string; providerId?: string | string[] }
   | { settingId: string; equals: boolean | string | number };
 
 export interface TemplateEditorSection {

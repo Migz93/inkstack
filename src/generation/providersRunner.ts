@@ -10,6 +10,7 @@ interface ProviderModule {
   fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string) => Promise<ProviderData>;
   selectPhotos?: (config: Record<string, unknown>, instanceName: string, instanceId: string,
     selection: PhotoSelectionRequest) => Promise<ImageSelectionData>;
+  testConnection?: (config: Record<string, unknown>) => Promise<number>;
   fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
 }
 
@@ -34,6 +35,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
 
     const providerModule: ProviderModule = {
       fetchData: module.fetchData,
+      testConnection: typeof module.testConnection === 'function' ? module.testConnection : undefined,
       selectPhotos: typeof module.selectPhotos === 'function' ? module.selectPhotos : undefined,
       fetchForecast: typeof module.fetchForecast === 'function' ? module.fetchForecast : undefined,
     };
@@ -64,6 +66,16 @@ export async function fetchProviderData(
     return module.selectPhotos(resolved.config, source.name, source.id, photoSelection);
   }
   return module.fetchData(resolved.config, source.name, source.id);
+}
+
+export async function testProviderConnection(providerId: string, config: Record<string, unknown>): Promise<number> {
+  const manifest = getProviderManifest(providerId);
+  if (!manifest?.connectionTest) throw new Error('This provider has no connection test');
+  const module = await loadProviderModule(providerId);
+  if (!module?.testConnection) throw new Error('This provider has no connection test');
+  const resolved = resolveProviderConfig(manifest, config);
+  if ('error' in resolved) throw new Error(resolved.error);
+  return module.testConnection(resolved.config);
 }
 
 export function clearProviderCache(): void {

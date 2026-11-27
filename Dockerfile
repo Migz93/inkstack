@@ -46,6 +46,8 @@ COPY migrations ./migrations
 COPY src/providers ./providers
 COPY src/templates ./templates
 COPY --from=frontend /app/ui/dist ./ui/dist
+RUN apt-get update && apt-get install -y --no-install-recommends python3-smbc \
+    && rm -rf /var/lib/apt/lists/*
 RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && install -d -o node -g node -m 700 /config \
     && chmod -R a+rX /ms-playwright \

@@ -18,7 +18,11 @@ template changes, scheduling, history, fonts, and custom plugin enablement.
 The EE04 simulation checks browser flashing orchestration with a mock flasher,
 USB provisioning, assignments, PNG downloads, telemetry, and credential
 rotation. It also covers lost USB acknowledgements, private diagnostic output, offline status and recovery after status polling fails. USB unit tests cover silent firmware, rejected settings and releasing the port. Flashing a physical board still requires a hardware test.
-Provider tests cover the six built-ins using local files or mocked responses.
+Provider tests exercise the built-ins using local files or mocked responses.
+Set `INKSTACK_TEST_SMB_HOST` to the hostname of the disposable Samba fixture
+from `tests/fixtures/smb/Dockerfile` on an isolated Docker network to enable the
+authenticated SMB browser and generation test. The fixture uses synthetic
+credentials and requires SMB2 or later with signing.
 Template tests exercise Hub settings and all Calendar views.
 
 For a Docker smoke test, build a uniquely tagged image and use a fresh volume or

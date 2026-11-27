@@ -20,6 +20,7 @@ const providerManifestSchema = z.object({
   version: z.string(),
   category: z.enum(providerCategories as [ProviderCategory, ...ProviderCategory[]]),
   fields: z.array(providerFieldSchema),
+  connectionTest: z.boolean().optional(),
 });
 
 const templateSlotSchema = z.object({
@@ -32,7 +33,7 @@ const templateSlotSchema = z.object({
 });
 
 const templateEditorCondition = z.union([
-  z.strictObject({ slotId: z.string().min(1), providerId: z.string().min(1).optional() }),
+  z.strictObject({ slotId: z.string().min(1), providerId: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional() }),
   z.strictObject({ settingId: z.string().min(1), equals: z.union([z.boolean(), z.string(), z.number()]) }),
 ]);
 

@@ -1148,9 +1148,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await folderEditor.getByRole('button', { name: 'Save screen' }).click();
     await folderEditor.waitFor({ state: 'hidden' });
   }
-  async function renderedPhotoPixels() {
-    await save('POST', '/api/generate/screen/' + folderHub.id, {});
-    const response = await request.get('/images/' + folderHub.publicToken + '.png');
+  async function renderedPhotoPixels(target = folderHub) {
+    await save('POST', '/api/generate/screen/' + target.id, {});
+    const response = await request.get('/images/' + target.publicToken + '.png');
     const photo = PNG.sync.read(await response.body());
     const pixel = (x, y) => [...photo.data.subarray((y * photo.width + x) * 4, (y * photo.width + x) * 4 + 3)];
     return [pixel(0, 24), pixel(79, 24)];
@@ -1180,6 +1180,66 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await saveFolderSettings();
   assert.deepEqual(await renderedPhotoPixels(), [green, green]);
   await save('DELETE', '/api/screens/' + folderHub.id, {});
+
+  await t.test('reads an authenticated SMB album directly and keeps its password out of source responses', {
+    skip: !process.env.INKSTACK_TEST_SMB_HOST,
+  }, async () => {
+    const config = {
+      server: process.env.INKSTACK_TEST_SMB_HOST,
+      share: 'photos', folder: 'Album #1', username: 'fixture', password: 'disposable-smb-test-pass',
+      rotationMode: 'alpha',
+    };
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
+    await page.getByRole('button', { name: 'Add Source', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Add Source' });
+    await editor.getByLabel('Source Name').fill('Network test photos');
+    await editor.getByLabel('Provider Type').selectOption('smb_folder');
+    for (const [label, key] of [
+      ['Server', 'server'], ['Share', 'share'], ['Subfolder (optional)', 'folder'],
+      ['Username', 'username'], ['Password', 'password'],
+    ]) await editor.getByLabel(label, { exact: true }).fill(config[key]);
+    await editor.getByLabel('Rotation Mode').selectOption('alpha');
+    await editor.getByRole('button', { name: 'Test connection' }).click();
+    await editor.getByText('Connected. 3 supported photos found.', { exact: true }).waitFor();
+    await editor.getByRole('button', { name: 'Create Source' }).click();
+    await editor.waitFor({ state: 'hidden' });
+
+    const source = (await (await request.get('/api/sources')).json()).find(item => item.name === 'Network test photos');
+    assert(source);
+    assert.equal(source.config.password, undefined);
+    const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
+    assert.equal(edited.config.password, undefined);
+    const detail = await (await request.get('/api/sources/' + source.id)).json();
+    assert.equal(detail.config.password, undefined);
+    const tested = await save('POST', '/api/sources/test', {
+      providerId: 'smb_folder', sourceId: source.id, config: source.config,
+    });
+    assert.equal(tested.photoCount, 3);
+    const wrongPassword = await request.post('/api/sources/test', {
+      data: { providerId: 'smb_folder', config: { ...config, password: 'invalid-test-password' } },
+    });
+    assert.equal(wrongPassword.status(), 400);
+    const wrongMessage = (await wrongPassword.json()).error;
+    assert.match(wrongMessage, /denied/i);
+    assert(!wrongMessage.includes('invalid-test-password'));
+    const movedCredential = await request.post('/api/sources/test', {
+      data: { providerId: 'smb_folder', sourceId: source.id, config: { ...source.config, server: 'different.invalid' } },
+    });
+    assert.equal(movedCredential.status(), 400);
+    assert.match((await movedCredential.json()).error, /Password is required/);
+
+    const hub = await save('POST', '/api/devices/' + device.id + '/screens', {
+      name: 'Network Folder Hub', width: 80, height: 48, templateId: 'hub',
+    });
+    await save('PUT', '/api/screens/' + hub.id + '/sources', { links: [{ slotId: 'image', sourceId: source.id }] });
+    assert.deepEqual(await renderedPhotoPixels(hub), [red, blue]);
+    await save('PUT', '/api/screens/' + hub.id, { templateSettings: { photoLayout: 'match_screen' } });
+    assert.deepEqual(await renderedPhotoPixels(hub), [green, green]);
+    await save('DELETE', '/api/screens/' + hub.id, {});
+    await save('DELETE', '/api/sources/' + source.id, {});
+    await page.goto('/devices/' + device.id);
+  });
+
 
   await save('PUT', '/api/plugins/provider/fixture_provider/enabled', { enabled: true });
   await save('PUT', '/api/plugins/template/fixture_template/enabled', { enabled: true });

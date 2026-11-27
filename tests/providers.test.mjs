@@ -11,6 +11,7 @@ import { fetchData as fetchWeatherMap, fetchForecast as forecastWeatherMap } fro
 import { fetchData as fetchFolder, selectPhotos } from '../src/providers/folder_source/folder_source.js';
 import { fetchData as fetchTime } from '../src/providers/system_time/system_time.js';
 import { resolveProviderConfig } from '../dist/plugins/providerConfig.js';
+import { testConnection as testSmb } from '../src/providers/smb_folder/smb_folder.js';
 
 test('iCal expands longstanding recurrence, cancellations, moves and all-day dates', () => {
   const calendar = [
@@ -232,4 +233,12 @@ test('clock and configurable providers apply timezone, typed defaults, and zero 
     config: { lat: 0, lon: 0, units: 'metric' },
   });
   assert.match(resolveProviderConfig(manifest, { lat: '0', lon: 0 }).error, /Latitude/);
+});
+
+test('SMB connection validates server and share paths before opening the network', async () => {
+  const config = { server: 'photos.example', share: 'album', username: 'reader', password: 'fixture' };
+  await assert.rejects(testSmb({ ...config, server: 'smb://photos.example/album' }), /server hostname/);
+  await assert.rejects(testSmb({ ...config, share: 'one/two' }), /share name/);
+  await assert.rejects(testSmb({ ...config, folder: 'one/../two' }), /subfolder/);
+  await assert.rejects(testSmb({ ...config, password: '' }), /username and password/);
 });

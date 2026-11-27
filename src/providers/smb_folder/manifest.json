@@ -1,0 +1,17 @@
+{
+  "id": "smb_folder",
+  "name": "Network Folder (SMB)",
+  "description": "Photos from a network share accessed directly by Inkstack",
+  "version": "1.0.0",
+  "category": "image",
+  "connectionTest": true,
+  "fields": [
+    { "id": "server", "label": "Server", "type": "string", "required": true },
+    { "id": "share", "label": "Share", "type": "string", "required": true },
+    { "id": "folder", "label": "Subfolder (optional)", "type": "string" },
+    { "id": "username", "label": "Username", "type": "string", "required": true },
+    { "id": "password", "label": "Password", "type": "secret", "required": true },
+    { "id": "domain", "label": "Domain (optional)", "type": "string" },
+    { "id": "rotationMode", "label": "Rotation Mode", "type": "enum", "default": "random", "options": ["random", "alpha", "alpha_reverse"] }
+  ]
+}

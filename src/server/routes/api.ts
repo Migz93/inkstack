@@ -35,6 +35,8 @@ import {
 import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
+import { testProviderConnection } from '../../generation/providersRunner.js';
+import type { Source } from '../../types.js';
 import {
   generateAllDevices,
   reloadSchedules,
@@ -343,6 +345,44 @@ apiRouter.post('/screens/:id/regenerate-token', (req, res) => {
 
 // ============ Sources ============
 
+function publicSource(source: Source): Source {
+  if (source.providerId !== 'smb_folder') return source;
+  const config = { ...source.config };
+  delete config.password;
+  return { ...source, config };
+}
+
+function sourceConfig(config: Record<string, unknown>, existing: Source | null) {
+  if (existing?.providerId !== 'smb_folder' || (config.password !== undefined && config.password !== '')) return config;
+  const normalized = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+  const sameCredentials = normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
+    normalized(config.username) === normalized(existing.config.username) &&
+    normalized(config.domain) === normalized(existing.config.domain);
+  return sameCredentials ? { ...config, password: existing.config.password } : config;
+}
+
+const sourceTestInput = z.object({
+  providerId: z.string(),
+  sourceId: z.string().optional(),
+  config: z.record(z.string(), z.unknown()),
+});
+
+apiRouter.post('/sources/test', async (req, res) => {
+  const input = sourceTestInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: 'Enter valid source settings' });
+  const { providerId, sourceId, config } = input.data;
+  const existing = sourceId ? getSourceById(sourceId) : null;
+  if (sourceId && existing?.providerId !== providerId) {
+    return res.status(400).json({ error: 'Source does not match the provider' });
+  }
+  try {
+    const photoCount = await testProviderConnection(providerId, sourceConfig(config, existing));
+    res.json({ photoCount });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not test the connection' });
+  }
+});
+
 apiRouter.get('/sources', (req, res) => {
   const { category } = req.query;
 
@@ -368,7 +408,7 @@ apiRouter.get('/sources', (req, res) => {
     screens.push(screen);
     bySource.set(sourceId, screens);
   }
-  res.json(sources.map(source => ({ ...source, usedBy: bySource.get(source.id) ?? [] })));
+  res.json(sources.map(source => ({ ...publicSource(source), usedBy: bySource.get(source.id) ?? [] })));
 });
 
 apiRouter.get('/sources/:id', (req, res) => {
@@ -377,7 +417,7 @@ apiRouter.get('/sources/:id', (req, res) => {
     return res.status(404).json({ error: 'Source not found' });
   }
 
-  res.json(source);
+  res.json(publicSource(source));
 });
 
 apiRouter.post('/sources', (req, res) => {
@@ -391,7 +431,7 @@ apiRouter.post('/sources', (req, res) => {
   }
   const resolved = resolveProviderConfig(manifest, input.data.config ?? {});
   if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-  res.status(201).json(createSource({ ...input.data, config: resolved.config, category: manifest.category }));
+  res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
 });
 
 apiRouter.put('/sources/:id', (req, res) => {
@@ -406,11 +446,13 @@ apiRouter.put('/sources/:id', (req, res) => {
   if (update.config) {
     const manifest = getProviderManifest(existing.providerId);
     if (!manifest) return res.status(400).json({ error: 'Provider is unavailable' });
-    const resolved = resolveProviderConfig(manifest, update.config);
+    const resolved = resolveProviderConfig(manifest, sourceConfig(update.config, existing));
     if ('error' in resolved) return res.status(400).json({ error: resolved.error });
     update.config = resolved.config;
   }
-  res.json(updateSource(existing.id, update));
+  const updated = updateSource(existing.id, update);
+  if (!updated) return res.status(404).json({ error: 'Source not found' });
+  res.json(publicSource(updated));
 });
 
 apiRouter.delete('/sources/:id', (req, res) => {
@@ -548,6 +590,7 @@ apiRouter.get('/plugins/providers', (req, res) => {
     isBuiltIn: p.isBuiltIn,
     enabled: p.enabled,
     fields: (p.manifest as { fields: unknown[] }).fields,
+    connectionTest: (p.manifest as { connectionTest?: boolean }).connectionTest,
   })));
 });
 

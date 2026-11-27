@@ -112,10 +112,9 @@ export interface CalendarEvent {
   feedColour?: CalendarFeedColour;
 }
 
-export interface ImageData {
-  imageLocalPath: string;
-  sourceName: string;
-}
+export type ImageData = { sourceName: string } & (
+  { imageLocalPath: string } | { imageDataUrl: string }
+);
 
 export interface PhotoSelectionRequest {
   screenId: string;

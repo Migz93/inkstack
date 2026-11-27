@@ -56,11 +56,12 @@ function CalendarColourPicker({ sourceId, value, onChange }: {
   );
 }
 
-function SourceFields({ plugin, prefix, config, onChange }: {
+function SourceFields({ plugin, prefix, config, onChange, hasSavedPassword }: {
   plugin: ProviderPlugin;
   prefix: string;
   config: Record<string, unknown>;
   onChange: (config: Record<string, unknown>) => void;
+  hasSavedPassword: boolean;
 }) {
   return (
     <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
@@ -82,7 +83,8 @@ function SourceFields({ plugin, prefix, config, onChange }: {
               <input type="checkbox" id={id} checked={value === true}
                 onChange={event => setValue(event.target.checked)} />
             ) : (
-              <Input id={id} required={field.required}
+              <Input id={id} required={field.required && !(hasSavedPassword && field.id === 'password')}
+                placeholder={hasSavedPassword && field.id === 'password' ? 'Leave blank to keep saved password' : undefined}
                 type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
                 step={field.type === 'number' ? 'any' : undefined}
                 value={typeof value === 'string' || typeof value === 'number' ? value : ''}
@@ -116,10 +118,34 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   const providerIdField = source ? 'editProviderType' : 'providerType';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [connectionResult, setConnectionResult] = useState('');
+  const busy = saving || testing;
+
+  function changeConfig(next: Record<string, unknown>) {
+    setConfig(next);
+    setConnectionResult('');
+    setError('');
+  }
+
+  async function testConnection() {
+    if (busy) return;
+    setTesting(true);
+    setError('');
+    setConnectionResult('');
+    try {
+      const { photoCount } = await api.testSource(providerId, config, source?.id);
+      setConnectionResult(`Connected. ${photoCount} supported ${photoCount === 1 ? 'photo' : 'photos'} found.`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not test the connection.');
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || (!source && !plugin?.enabled) || saving) return;
+    if (!name.trim() || (!source && !plugin?.enabled) || busy) return;
     setError('');
     setSaving(true);
     try {
@@ -136,7 +162,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   }
 
   return (
-    <Dialog.Root open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+    <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
         <Dialog.Content aria-describedby={undefined}
@@ -152,14 +178,14 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
           <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
             <Dialog.Title className="min-w-0 break-words text-lg font-semibold">{source ? `Edit source: ${source.name}` : 'Add Source'}</Dialog.Title>
             <Dialog.Close asChild>
-              <Button type="button" size="icon" variant="ghost" aria-label="Close editor" disabled={saving}>
+              <Button type="button" size="icon" variant="ghost" aria-label="Close editor" disabled={busy}>
                 <X size={18} aria-hidden />
               </Button>
             </Dialog.Close>
           </div>
           <form onSubmit={save} className="flex min-h-0 flex-col">
             <div className="min-h-0 overflow-y-auto px-5 py-5">
-              <fieldset disabled={saving} className="min-w-0 space-y-4">
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="min-w-0 space-y-2">
                     <Label htmlFor={nameId}>Source Name</Label>
@@ -175,7 +201,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                         onChange={event => {
                           setProviderId(event.target.value);
-                          setConfig({});
+                          changeConfig({});
                         }}>
                         <option value="">Choose a provider</option>
                         {plugins.filter(item => item.enabled).map(item => (
@@ -185,7 +211,16 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                     )}
                   </div>
                 </div>
-                {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={setConfig} />}
+                {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={changeConfig}
+                  hasSavedPassword={source?.providerId === 'smb_folder'} />}
+                {plugin?.connectionTest && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="outline" onClick={() => void testConnection()}>
+                      {testing ? 'Testing…' : 'Test connection'}
+                    </Button>
+                    {connectionResult && <p role="status" className="text-sm text-muted-foreground">{connectionResult}</p>}
+                  </div>
+                )}
                 {isCalendar && (
                   <CalendarColourPicker sourceId={source?.id} value={calendarColour} onChange={setCalendarColour} />
                 )}
@@ -193,8 +228,8 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
             </div>
             {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
             <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
-              <Dialog.Close asChild><Button type="button" variant="outline" disabled={saving}>Cancel</Button></Dialog.Close>
-              <Button type="submit" disabled={saving || !name.trim() || (!source && !plugin?.enabled)}>
+              <Dialog.Close asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></Dialog.Close>
+              <Button type="submit" disabled={busy || !name.trim() || (!source && !plugin?.enabled)}>
                 {saving ? 'Saving…' : source ? 'Save source' : 'Create Source'}
               </Button>
             </div>

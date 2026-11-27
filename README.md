@@ -15,7 +15,7 @@ on a schedule.
 
 ## Hub photos
 
-For a Hub screen using a folder source, **Background image → Photo Layout**
+For a Hub screen using a local or network folder source, **Background image → Photo Layout**
 defaults to **Smart**. It shows matching photos on their own and pairs two
 photos of the same shape when they do not match the screen. Pairs sit side
 by side on landscape screens and stack on portrait screens. **Match screen**
@@ -23,6 +23,12 @@ selects only photos with the same orientation as the display.
 
 Single photos and pairs use a centred crop to fill their space, including
 URL images. In Smart mode, an unmatched photo with no partner fits in full.
+
+Add **Network Folder (SMB)** in Sources to use a share directly from Inkstack.
+Enter a server hostname or IPv4 address, the share name, an optional subfolder,
+and a read-only account. **Test connection** reports how many supported photos
+are visible. A network folder can use the same rotation and Hub layout options
+as a local folder. Photos over 32 MiB are skipped.
 
 ## Hub weather
 

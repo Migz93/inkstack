@@ -58,7 +58,7 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-function folderPhotoSelection(screen: Screen): PhotoSelectionRequest {
+function hubPhotoSelection(screen: Screen): PhotoSelectionRequest {
   const mode = screen.templateSettings.photoLayout === 'match_screen' ? 'match_screen' : 'smart';
   const { width, height } = screen;
   const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
@@ -88,8 +88,8 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
-      const photoSelection = isBuiltInHub && slot.slotId === 'image' && source.providerId === 'folder_source'
-        ? folderPhotoSelection(screen)
+      const photoSelection = isBuiltInHub && slot.slotId === 'image'
+        ? hubPhotoSelection(screen)
         : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {

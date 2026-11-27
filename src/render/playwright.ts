@@ -23,7 +23,7 @@ let browser: Browser | undefined;
 async function embedImages(data: unknown): Promise<unknown> {
   if (Array.isArray(data)) return Promise.all(data.map(embedImages));
   if (!data || typeof data !== 'object' || !('imageLocalPath' in data)) return data;
-  const image = data as ImageData;
+  const image = data as Extract<ImageData, { imageLocalPath: string }>;
   const mime = IMAGE_TYPES[path.extname(image.imageLocalPath).toLowerCase()];
   if (!mime) throw new Error('Unsupported source image format');
   const bytes = await readFile(image.imageLocalPath);

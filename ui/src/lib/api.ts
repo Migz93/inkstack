@@ -106,6 +106,10 @@ export const api = {
     fetchApi<{ publicToken: string }>(`/api/screens/${id}/regenerate-token`, { method: 'POST' }),
 
   // Sources
+  testSource: (providerId: string, config: Record<string, unknown>, sourceId?: string) =>
+    fetchApi<{ photoCount: number }>('/api/sources/test', {
+      method: 'POST', body: JSON.stringify({ providerId, config, sourceId }),
+    }),
   getSources: () => fetchApi<Source[]>('/api/sources'),
   getSource: (id: string) => fetchApi<Source>(`/api/sources/${id}`),
   createSource: (data: Partial<Source>) =>
@@ -242,6 +246,7 @@ export interface ProviderPlugin {
   category: string;
   isBuiltIn: boolean;
   enabled: boolean;
+  connectionTest?: boolean;
   fields: { id: string; label: string; type: 'string' | 'number' | 'boolean' | 'enum' | 'secret'; required?: boolean; options?: string[]; default?: unknown }[];
 }
 

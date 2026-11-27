@@ -46,7 +46,7 @@
       "default": "smart",
       "group": "Image",
       "showWhen": [
-        { "slotId": "image", "providerId": "folder_source" },
+        { "slotId": "image", "providerId": ["folder_source", "smb_folder"] },
         { "settingId": "imageEnabled", "equals": true }
       ],
       "summarize": true
