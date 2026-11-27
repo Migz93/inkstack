@@ -1,5 +1,5 @@
 import { resolveProviderConfig } from '../plugins/providerConfig.js';
-import type { Source, ProviderData } from '../types.js';
+import type { Source, ProviderData, WeatherData } from '../types.js';
 import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
 import path from 'path';
 
@@ -8,6 +8,7 @@ const providerModules = new Map<string, ProviderModule>();
 
 interface ProviderModule {
   fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string) => Promise<ProviderData>;
+  fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
 }
 
 async function loadProviderModule(providerId: string): Promise<ProviderModule | null> {
@@ -31,6 +32,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
 
     const providerModule: ProviderModule = {
       fetchData: module.fetchData,
+      fetchForecast: typeof module.fetchForecast === 'function' ? module.fetchForecast : undefined,
     };
 
     providerModules.set(providerId, providerModule);
@@ -41,7 +43,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
   }
 }
 
-export async function fetchProviderData(source: Source): Promise<ProviderData | null> {
+export async function fetchProviderData(source: Source, { forecast = false } = {}): Promise<ProviderData | null> {
   const module = await loadProviderModule(source.providerId);
   if (!module) {
     return null;
@@ -51,6 +53,7 @@ export async function fetchProviderData(source: Source): Promise<ProviderData | 
   if (!manifest) return null;
   const resolved = resolveProviderConfig(manifest, source.config);
   if ('error' in resolved) throw new Error(resolved.error);
+  if (forecast) return module.fetchForecast ? module.fetchForecast(resolved.config) : null;
   return module.fetchData(resolved.config, source.name, source.id);
 }
 

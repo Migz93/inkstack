@@ -41,6 +41,7 @@ async function runGeneration(deviceId: string, screenId: string | undefined, onl
   const run = createRun(deviceId);
   const timestamp = run.startedAt.replace(/[:.]/g, '-');
   const errors: string[] = [];
+  const warnings: string[] = [];
   const images = new Map<string, Buffer>();
 
   try {
@@ -49,6 +50,7 @@ async function runGeneration(deviceId: string, screenId: string | undefined, onl
         const result = await generateScreen(device, screen);
         if (result.success && result.imageBuffer) {
           images.set(screen.id, result.imageBuffer);
+          for (const warning of result.warnings ?? []) warnings.push(screen.name + ': ' + warning);
         } else {
           errors.push(screen.name + ': ' + (result.error ?? 'Render failed'));
         }
@@ -68,7 +70,7 @@ async function runGeneration(deviceId: string, screenId: string | undefined, onl
     errors.push('Could not archive render');
   } finally {
     await cleanupHistory(deviceId).catch(error => console.error('Could not clean generation history', error));
-    completeRun(run.id, errors.length ? 'failed' : 'success', errors.join('; ') || undefined);
+    completeRun(run.id, errors.length ? 'failed' : 'success', [...errors, ...warnings].join('; ') || undefined);
   }
 
   return errors.length ? { success: false, error: errors.join('; ') } : { success: true };

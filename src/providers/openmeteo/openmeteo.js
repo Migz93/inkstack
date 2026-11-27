@@ -32,13 +32,22 @@ const WEATHER_CODES = {
   99: 'Heavy Thunderstorm',
 };
 
-export async function fetchData(config) {
-  const { lat, lon, units } = config;
+const CURRENT_FIELDS = 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m';
+const DAILY_FIELDS = 'temperature_2m_min,temperature_2m_max,weather_code';
 
-  const temperatureUnit = units === 'imperial' ? 'fahrenheit' : 'celsius';
-  const windSpeedUnit = units === 'imperial' ? 'mph' : 'kmh';
+function weatherStatus(code) {
+  return Number.isFinite(code) ? WEATHER_CODES[code] : undefined;
+}
 
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m&temperature_unit=${temperatureUnit}&wind_speed_unit=${windSpeedUnit}`;
+async function requestWeather({ lat, lon, units }, params) {
+  const imperial = units === 'imperial';
+  const query = new URLSearchParams({
+    latitude: lat, longitude: lon,
+    temperature_unit: imperial ? 'fahrenheit' : 'celsius',
+    wind_speed_unit: imperial ? 'mph' : 'kmh',
+    ...params,
+  });
+  const url = 'https://api.open-meteo.com/v1/forecast?' + query;
 
   const retryDelays = [2000, 5000];
   let response;
@@ -74,14 +83,31 @@ export async function fetchData(config) {
     await new Promise(resolve => setTimeout(resolve, delay));
   }
 
-  const data = await response.json();
-  const current = data.current;
+  return response.json();
+}
 
+export async function fetchData(config) {
+  const { current } = await requestWeather(config, { current: CURRENT_FIELDS });
+  const imperial = config.units === 'imperial';
   return {
-    temperature: current.temperature_2m,
-    humidity: current.relative_humidity_2m,
-    status: WEATHER_CODES[current.weather_code] || 'Unknown',
-    windSpeed: current.wind_speed_10m,
-    windDirection: current.wind_direction_10m,
+    temperature: current?.temperature_2m ?? undefined,
+    temperatureUnit: imperial ? '°F' : '°C',
+    humidity: current?.relative_humidity_2m ?? undefined,
+    status: weatherStatus(current?.weather_code),
+    windSpeed: current?.wind_speed_10m ?? undefined,
+    windSpeedUnit: imperial ? 'mph' : 'km/h',
+    windDirection: current?.wind_direction_10m ?? undefined,
+  };
+}
+
+export async function fetchForecast(config) {
+  const { daily } = await requestWeather(config, { daily: DAILY_FIELDS, timezone: 'auto', forecast_days: '1' });
+  return {
+    temperatureUnit: config.units === 'imperial' ? '°F' : '°C',
+    forecast: {
+      low: daily?.temperature_2m_min?.[0] ?? undefined,
+      high: daily?.temperature_2m_max?.[0] ?? undefined,
+      status: weatherStatus(daily?.weather_code?.[0]),
+    },
   };
 }

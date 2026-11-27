@@ -18,9 +18,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const app = path.join(directory, 'app');
   const config = path.join(directory, 'config');
   const providerDir = path.join(config, 'providers', 'fixture_provider');
+  const forecastDir = path.join(config, 'providers', 'fixture_weather');
   const templateDir = path.join(config, 'templates', 'fixture_template');
   const fonts = path.join(config, 'fonts');
-  await Promise.all([providerDir, templateDir, fonts].map(folder => mkdir(folder, { recursive: true })));
+  await Promise.all([providerDir, forecastDir, templateDir, fonts].map(folder => mkdir(folder, { recursive: true })));
   const plugin = { name: 'Fixture', description: 'Integration test', version: '1.0.0' };
   await Promise.all([
     writeFile(path.join(providerDir, 'manifest.json'), JSON.stringify({
@@ -29,6 +30,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     })),
     writeFile(path.join(providerDir, 'fixture_provider.js'),
       'export async function fetchData(config) {return { text: config.enabled ? "A typeface test" : "Unexpected default" };}'),
+    writeFile(path.join(forecastDir, 'manifest.json'), JSON.stringify({
+      ...plugin, id: 'fixture_weather', category: 'weather', fields: [],
+    })),
+    writeFile(path.join(forecastDir, 'fixture_weather.js'), [
+      'export async function fetchData() { throw new Error("Current weather is unavailable"); }',
+      'export async function fetchForecast() { return { temperatureUnit: "°C", forecast: { low: 8, high: 12, status: "Rain" } }; }',
+    ].join('\n')),
     writeFile(path.join(templateDir, 'manifest.json'), JSON.stringify({
       ...plugin, id: 'fixture_template', slots: [{ slotId: 'message', category: 'custom', min: 1, max: 1 }],
       settings: [{ id: 'style', label: 'Style', type: 'enum', options: ['plain', 'bold'] }],
@@ -59,7 +67,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   ]);
 
   let sourceAvailable = true;
-  const calendar = createServer((_request, response) => {
+  const calendar = createServer((request, response) => {
+    if (request.url === '/corrupt.png') {
+      response.setHeader('Content-Type', 'image/png');
+      response.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      return;
+    }
     if (!sourceAvailable) {
       response.writeHead(503).end();
       return;
@@ -996,11 +1009,37 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const hubImage = PNG.sync.read(dailyPng);
   assert.deepEqual([hubImage.width, hubImage.height], [800, 480]);
 
-  await save('PUT', '/api/screens/' + screen.id, { templateSettings: { ...dailyHub, imageEnabled: true } });
-  const visibleImageFailure = await request.post(hubGenerationUrl, { data: {} });
-  assert.equal(visibleImageFailure.status(), 400);
-  assert.match((await visibleImageFailure.json()).error, /Unable to load source "Unavailable photo"/);
-  assert.deepEqual(await (await request.get(replacement)).body(), dailyPng);
+  async function latestHubRun() {
+    const { runs } = await (await request.get('/api/devices/' + device.id + '/history/page')).json();
+    return runs[0];
+  }
+  assert.equal((await latestHubRun()).errorMessage, null);
+
+  const partialSettings = { ...dailyHub, dateStyle: 'day_name_only', imageEnabled: true };
+  await save('PUT', '/api/screens/' + screen.id, { templateSettings: partialSettings });
+  await save('POST', hubGenerationUrl, {});
+  const partialPng = await (await request.get(replacement)).body();
+  assert.notDeepEqual(partialPng, dailyPng);
+  const partialRun = await latestHubRun();
+  assert.equal(partialRun.status, 'success');
+  assert.match(partialRun.errorMessage, /Unable to load source "Unavailable photo"/);
+  assert.deepEqual(partialRun.screenIds, [screen.id]);
+
+  const corruptImage = await save('POST', '/api/sources', {
+    name: 'Corrupt photo', providerId: 'url_image',
+    config: { url: 'http://127.0.0.1:' + calendar.address().port + '/corrupt.png' },
+  });
+  const corruptLink = { slotId: 'image', sourceId: corruptImage.id };
+  await save('PUT', '/api/screens/' + screen.id, { links: [hubLinks[0], corruptLink] });
+  await save('POST', hubGenerationUrl, {});
+  assert.match((await latestHubRun()).errorMessage, /No displayable content from source "Corrupt photo"/);
+
+  await save('PUT', '/api/screens/' + screen.id, { links: [corruptLink] });
+  const totalFailure = await request.post(hubGenerationUrl, { data: {} });
+  assert.equal(totalFailure.status(), 400);
+  assert.match((await totalFailure.json()).error, /No displayable content from source "Corrupt photo"/);
+  assert.equal((await latestHubRun()).status, 'failed');
+  assert.deepEqual(await (await request.get(replacement)).body(), partialPng);
   await save('PUT', '/api/screens/' + screen.id, {
     links: hubLinks.slice(0, 1), templateSettings: switched.templateSettings,
   });
@@ -1015,6 +1054,27 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     allowCustomProviders: true, allowCustomTemplates: true, historyMaxRunsPerDevice: 1,
     locale: 'fr-FR', timezone: 'America/Los_Angeles',
   });
+  await save('PUT', '/api/plugins/provider/fixture_weather/enabled', { enabled: true });
+  const forecastSource = await save('POST', '/api/sources', { name: 'Forecast fixture', providerId: 'fixture_weather' });
+  await save('PUT', '/api/screens/' + screen.id, {
+    links: [{ slotId: 'weather', sourceId: forecastSource.id }],
+    templateSettings: dailyHub,
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: switched.name, exact: true }).getByRole('button').click();
+  const hubEditor = page.getByRole('dialog', { name: 'Edit screen: ' + switched.name });
+  await hubEditor.locator('summary').filter({ hasText: 'Weather' }).click();
+  const weatherMode = hubEditor.getByLabel('Weather Mode', { exact: true });
+  assert.equal(await weatherMode.inputValue(), 'current');
+  await weatherMode.selectOption('today');
+  await hubEditor.getByLabel('Show Humidity', { exact: true }).waitFor({ state: 'hidden' });
+  await hubEditor.getByRole('button', { name: 'Save screen' }).click();
+  await hubEditor.waitFor({ state: 'hidden' });
+  await save('POST', hubGenerationUrl, {});
+  const forecastRun = await latestHubRun();
+  assert.equal(forecastRun.status, 'success');
+  assert.equal(forecastRun.errorMessage, null);
+
   await save('PUT', '/api/plugins/provider/fixture_provider/enabled', { enabled: true });
   await save('PUT', '/api/plugins/template/fixture_template/enabled', { enabled: true });
   const customSource = await save('POST', '/api/sources', { name: 'Fixture source', providerId: 'fixture_provider' });

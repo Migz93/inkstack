@@ -39,7 +39,12 @@ export async function shutdownPlaywright(): Promise<void> {
   browser = undefined;
 }
 
-export async function renderScreen(templateId: string, model: RenderModel): Promise<Buffer> {
+interface RenderScreenResult {
+  imageBuffer: Buffer;
+  renderedHubSlots: string[];
+}
+
+export async function renderScreen(templateId: string, model: RenderModel): Promise<RenderScreenResult> {
   if (!browser?.isConnected()) throw new Error('Renderer is unavailable');
   const template = getTemplatePlugin(templateId);
   if (!template?.enabled) throw new Error('Template is missing or disabled');
@@ -49,8 +54,16 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     if (error.code !== 'ENOENT') throw error;
     return readFile(path.join(template.path, 'index.html'), 'utf8');
   });
+  const isHub = template.isBuiltIn && templateId === 'hub';
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
-    Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => [slot, await embedImages(data)]),
+    Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
+      try {
+        return [slot, await embedImages(data)];
+      } catch (error) {
+        if (isHub && slot === 'image') return [slot, undefined];
+        throw error;
+      }
+    }),
   ));
   const app = getSettings();
   const locale = resolveAppLocale(app);
@@ -76,7 +89,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     await page.goto(url, { waitUntil: template.isBuiltIn ? 'load' : 'networkidle', timeout: 15_000 });
 
     await page.addStyleTag({ content: '* { box-sizing: border-box; } html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-family); }' });
-    await page.evaluate(async ({ baseFont, fontFamily, fontBase64 }) => {
+    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, isHub }) => {
       const style = document.documentElement.style;
       if (fontBase64) {
         const font = new FontFace('Inkstack Custom Font', 'url(data:application/octet-stream;base64,' + fontBase64 + ')');
@@ -89,12 +102,21 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
       style.setProperty('--font-small', Math.round(baseFont * 0.85) + 'px');
       style.setProperty('--font-tiny', Math.round(baseFont * 0.72) + 'px');
       await document.fonts.ready;
-      await Promise.all(Array.from(document.images, image => image.decode()));
+      await Promise.all(Array.from(document.images, async image => {
+        try {
+          await image.decode();
+        } catch (error) {
+          if (!isHub || image.dataset.hubSlot !== 'image') throw error;
+          image.remove();
+        }
+      }));
       window.dispatchEvent(new Event('inkstack:layout-ready'));
-    }, { baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64 });
+      return isHub ? Array.from(document.querySelectorAll<HTMLElement>('[data-hub-slot]'), item => item.dataset.hubSlot!) : [];
+    }, { baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, isHub });
 
     if (pageErrors.length) throw new Error('Template failed to render', { cause: pageErrors[0] });
-    return await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });
+    const imageBuffer = await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });
+    return { imageBuffer, renderedHubSlots };
   } finally {
     await page.close();
   }

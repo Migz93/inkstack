@@ -5,8 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { PNG } from 'pngjs';
 import { parseCalendar } from '../src/providers/ical_url/ical_url.js';
-import { fetchData as fetchMeteo } from '../src/providers/openmeteo/openmeteo.js';
-import { fetchData as fetchWeatherMap } from '../src/providers/openweathermap/openweathermap.js';
+import { fetchData as fetchMeteo, fetchForecast as forecastMeteo } from '../src/providers/openmeteo/openmeteo.js';
+import { fetchData as fetchWeatherMap, fetchForecast as forecastWeatherMap } from '../src/providers/openweathermap/openweathermap.js';
 import { fetchData as fetchFolder } from '../src/providers/folder_source/folder_source.js';
 import { fetchData as fetchTime } from '../src/providers/system_time/system_time.js';
 import { resolveProviderConfig } from '../dist/plugins/providerConfig.js';
@@ -52,12 +52,71 @@ test('weather providers send the correct units and return normalized conditions'
     });
   });
   assert.deepEqual(await fetchMeteo({ lat: 0, lon: 0, units: 'imperial' }), {
-    temperature: 61, humidity: 70, status: 'Overcast', windSpeed: 8, windDirection: 90,
+    temperature: 61, temperatureUnit: '°F', humidity: 70, status: 'Overcast', windSpeed: 8, windSpeedUnit: 'mph', windDirection: 90,
   });
   assert.deepEqual(await fetchWeatherMap({ apiKey: 'fixture', lat: 0, lon: 0 }), {
-    temperature: 12, humidity: 65, status: 'Clouds', windSpeed: 7.2, windDirection: 180,
+    temperature: 12, temperatureUnit: '°C', humidity: 65, status: 'Clouds', windSpeed: 7.2, windSpeedUnit: 'km/h', windDirection: 180,
   });
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test('weather providers keep missing values distinct from zero', async t => {
+  t.mock.method(globalThis, 'fetch', async url => Response.json(
+    new URL(url).hostname === 'api.open-meteo.com'
+      ? { current: { temperature_2m: 0, relative_humidity_2m: null, weather_code: null } }
+      : { main: { temp: null, humidity: 0 }, wind: { speed: 0 } },
+  ));
+  const meteo = await fetchMeteo({ lat: 0, lon: 0 });
+  assert.equal(meteo.temperature, 0);
+  assert.equal(meteo.humidity, undefined);
+  assert.equal(meteo.status, undefined);
+
+  const weatherMap = await fetchWeatherMap({ lat: 0, lon: 0, apiKey: 'fixture', units: 'imperial' });
+  assert.equal(weatherMap.temperature, undefined);
+  assert.equal(weatherMap.temperatureUnit, '°F');
+  assert.equal(weatherMap.humidity, 0);
+  assert.equal(weatherMap.windSpeed, 0);
+  assert.equal(weatherMap.windSpeedUnit, 'mph');
+  assert.equal(weatherMap.windDirection, undefined);
+});
+
+test('today forecasts use the weather location’s local day and requested units', async t => {
+  let now = Date.parse('2026-11-27T17:30:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const sample = (time, temp, main) => ({ dt: Date.parse(time) / 1000, main: { temp }, weather: [{ main }] });
+  t.mock.method(globalThis, 'fetch', async url => {
+    const request = new URL(url);
+    if (request.hostname === 'api.open-meteo.com') {
+      assert.equal(request.searchParams.get('timezone'), 'auto');
+      assert.equal(request.searchParams.get('forecast_days'), '1');
+      assert.equal(request.searchParams.get('daily'), 'temperature_2m_min,temperature_2m_max,weather_code');
+      assert.equal(request.searchParams.has('current'), false);
+      return Response.json({
+        daily: { temperature_2m_min: [8], temperature_2m_max: [12], weather_code: [63] },
+      });
+    }
+    assert.equal(request.pathname, '/data/2.5/forecast');
+    assert.equal(request.searchParams.get('units'), 'imperial');
+    return Response.json({
+      city: { timezone: 7200 },
+      list: [
+        sample('2026-11-26T21:00:00Z', 30, 'Snow'),
+        sample('2026-11-27T15:00:00Z', 55, 'Clear'),
+        sample('2026-11-27T18:00:00Z', 48, 'Clouds'),
+        sample('2026-11-27T21:00:00Z', 44, 'Rain'),
+        sample('2026-11-27T22:00:00Z', 36, 'Snow'),
+      ],
+    });
+  });
+  assert.deepEqual(await forecastMeteo({ lat: 0, lon: 0 }), {
+    temperatureUnit: '°C', forecast: { low: 8, high: 12, status: 'Rain' },
+  });
+  const config = { lat: 0, lon: 0, apiKey: 'fixture', units: 'imperial' };
+  assert.deepEqual(await forecastWeatherMap(config), {
+    temperatureUnit: '°F', forecast: { low: 44, high: 48, status: 'Rain' },
+  });
+  now = Date.parse('2026-11-28T22:00:00Z');
+  assert.deepEqual((await forecastWeatherMap(config)).forecast, { low: undefined, high: undefined, status: undefined });
 });
 
 test('folder rotation is per source and remote images stay valid in the cache', async t => {

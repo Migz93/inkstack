@@ -13,6 +13,7 @@ import { PNG } from 'pngjs';
 export interface GenerateScreenResult {
   success: boolean;
   error?: string;
+  warnings?: string[];
   imageBuffer?: Buffer;
   outputPath?: string;
 }
@@ -51,7 +52,7 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
       return settings.showTime !== false || settings.showDate !== false;
     case 'weather':
       return settings.showTemp !== false || settings.showStatus !== false ||
-        Boolean(settings.showHumidity || settings.showWindSpeed || settings.showWindDirection);
+        (settings.weatherMode !== 'today' && Boolean(settings.showHumidity || settings.showWindSpeed || settings.showWindDirection));
     default:
       return true;
   }
@@ -66,6 +67,8 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
 
   const isBuiltInHub = screen.templateId === 'hub' && getTemplatePlugin(screen.templateId)?.isBuiltIn;
   const links = getScreenSourceLinks(screen.id);
+  const hubSources = new Map<string, string>();
+  const warnings = new Map<string, string>();
   const sourceDataBySlot: Record<string, ProviderData | ProviderData[]> = {};
 
   for (const slot of templateManifest.slots) {
@@ -77,8 +80,10 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
     for (const link of links.filter(link => link.slotId === slot.slotId)) {
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
+      const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
+      if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
-        const result = await fetchProviderData(source);
+        const result = await fetchProviderData(source, { forecast });
         if (result === null) throw new Error('Provider is unavailable');
         sourcesFetched++;
         if (slot.category === 'calendar' && Array.isArray(result)) {
@@ -88,7 +93,10 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
           data.push(result);
         }
       } catch {
-        return { success: false, error: 'Unable to load source "' + source.name + '"' };
+        const message = forecast ? 'Unable to load today’s forecast from' : 'Unable to load source';
+        const error = `${message} "${source.name}"`;
+        if (!isBuiltInHub || slot.min > 0) return { success: false, error };
+        warnings.set(slot.slotId, error);
       }
     }
 
@@ -117,13 +125,21 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
   };
 
   try {
-    let imageBuffer = await renderScreen(screen.templateId, renderModel);
-    if (screen.flipOutput) imageBuffer = rotateImage180(imageBuffer);
+    const { imageBuffer: renderedImage, renderedHubSlots } = await renderScreen(screen.templateId, renderModel);
+    for (const [slotId, name] of hubSources) {
+      if (!warnings.has(slotId) && !renderedHubSlots.includes(slotId)) {
+        warnings.set(slotId, `No displayable content from source "${name}"`);
+      }
+    }
+    if (hubSources.size && !renderedHubSlots.length) {
+      return { success: false, error: [...warnings.values()].join('; ') };
+    }
+    let imageBuffer = screen.flipOutput ? rotateImage180(renderedImage) : renderedImage;
     if (screen.einkProcessingEnabled) imageBuffer = await processEinkImage(imageBuffer);
 
     const outputPath = getOutputPath(device.id, screen.id);
     await atomicWriteFile(outputPath, imageBuffer);
-    return { success: true, imageBuffer, outputPath };
+    return { success: true, imageBuffer, outputPath, warnings: [...warnings.values()] };
   } catch (err) {
     return {
       success: false,

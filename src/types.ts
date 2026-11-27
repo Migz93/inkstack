@@ -92,11 +92,14 @@ export interface DiscoveredPlugin {
 
 // Normalized data contracts for providers
 export interface WeatherData {
-  temperature: number;
-  humidity: number;
-  status: string;
-  windSpeed: number;
-  windDirection: number;
+  temperature?: number;
+  temperatureUnit?: '°C' | '°F';
+  humidity?: number;
+  status?: string;
+  windSpeed?: number;
+  windSpeedUnit?: 'km/h' | 'mph';
+  windDirection?: number;
+  forecast?: { low?: number; high?: number; status?: string };
 }
 
 export interface CalendarEvent {

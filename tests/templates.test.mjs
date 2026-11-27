@@ -156,6 +156,23 @@ test('Hub keeps the daily bar compact and fits clock and weather across display 
     assert(Math.abs(bounds.y + bounds.height / 2 - panelCenter) < 0.5);
   }
 
+  const dailyWeather = {
+    ...weather, temperatureUnit: '°C', windSpeedUnit: 'km/h', forecast: { low: 8.1, high: 12.2, status: 'Rain' },
+  };
+  await render({ displayMode: 'compact', showTime: false, weatherMode: 'today', showWindSpeed: true }, dailyWeather);
+  assert.equal(await temperature.textContent(), '8–12°C');
+  assert.equal(await status.textContent(), 'Rain');
+  assert.equal(await page.locator('.weather-details').count(), 0);
+  assert.equal((await panel.boundingBox()).height, 54);
+  await render({ showWindSpeed: true }, dailyWeather);
+  assert.equal(await temperature.textContent(), '10°C');
+  assert.equal(await page.locator('.weather-details').textContent(), 'Wind: 12 km/h');
+  await render({ showDate: false, showTime: false, weatherMode: 'today' }, {
+    ...weather, temperatureUnit: '°F', forecast: { high: 32 },
+  });
+  assert.equal(await temperature.textContent(), '32°F');
+  assert.equal(await status.count(), 0);
+
   const detailed = {
     displayMode: 'compact', timeFormat: 'h12', showHumidity: true, showWindSpeed: true, showWindDirection: true,
   };

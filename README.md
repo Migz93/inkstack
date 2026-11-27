@@ -13,6 +13,19 @@ on a schedule.
 - Device settings include schedule overrides, default fonts, and generation history.
 - [Flash and pair an EE04 from the browser](docs/ee04-setup.md), then have it check in and fetch an assigned PNG.
 
+## Hub weather
+
+In a Hub screen’s **Weather** settings, choose **Current** for the latest
+conditions or **Today** for a compact low–high temperature and conditions
+summary. Today uses the weather location’s local date. Open-Meteo supplies a
+daily forecast. OpenWeatherMap uses the remaining three-hour forecast samples
+for that date, so its range can cover less than a full day. Current mode also
+supports humidity and wind details when the provider supplies them.
+
+If a visible Hub source fails, Inkstack publishes any remaining content and
+lists the missing source in generation history. When every visible source
+fails, it keeps the previous image.
+
 ## Run with Docker
 
 ```sh

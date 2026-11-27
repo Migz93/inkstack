@@ -9,6 +9,7 @@ const statusColors = {
   success: 'bg-success/10 text-success',
   failed: 'bg-destructive/10 text-destructive',
   running: 'bg-muted text-muted-foreground',
+  warning: 'bg-warning/10 text-warning',
 };
 
 function HistoryRow({ deviceId, run, screenNames }: {
@@ -18,6 +19,7 @@ function HistoryRow({ deviceId, run, screenNames }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const errorId = useId();
+  const hasWarnings = run.status === 'success' && Boolean(run.errorMessage);
 
   return (
     <li className="py-2">
@@ -26,8 +28,8 @@ function HistoryRow({ deviceId, run, screenNames }: {
           <time className="text-sm tabular-nums" dateTime={run.startedAt}>
             {formatDate.format(new Date(run.startedAt))}
           </time>
-          <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusColors[run.status]}`}>
-            {run.status}
+          <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusColors[hasWarnings ? 'warning' : run.status]}`}>
+            {hasWarnings ? 'With warnings' : run.status}
           </span>
           {run.errorMessage && <button type="button" className="text-xs text-muted-foreground underline underline-offset-2"
             aria-expanded={expanded} aria-controls={errorId} onClick={() => setExpanded(value => !value)}>
@@ -54,7 +56,7 @@ function HistoryRow({ deviceId, run, screenNames }: {
         )}
       </div>
       {run.errorMessage && (
-        <p id={errorId} hidden={!expanded} className="mt-2 break-words text-sm text-destructive">{run.errorMessage}</p>
+        <p id={errorId} hidden={!expanded} className={`mt-2 break-words text-sm ${hasWarnings ? 'text-foreground' : 'text-destructive'}`}>{run.errorMessage}</p>
       )}
     </li>
   );
