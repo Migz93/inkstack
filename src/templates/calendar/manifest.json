@@ -53,6 +53,13 @@
       "showWhen": [{ "settingId": "showTimes", "equals": true }]
     },
     {
+      "id": "showFeedColours",
+      "label": "Show calendar feed colours",
+      "type": "boolean",
+      "default": true,
+      "group": "Display"
+    },
+    {
       "id": "maxEventsPerDay",
       "label": "Max Events Per Day",
       "type": "number",
@@ -80,7 +87,7 @@
       "label": "Calendar layout",
       "icon": "layout",
       "collapsible": true,
-      "settings": ["showWeekdayHeader"]
+      "settings": ["showWeekdayHeader", "showFeedColours"]
     }
   ]
 }

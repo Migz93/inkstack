@@ -5,425 +5,319 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Calendar</title>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     :root {
       --font-family: sans-serif;
-      --font-heading: 43px;
-      --font-subheading: 32px;
-      --font-body: 24px;
-      --font-small: 20px;
       --font-tiny: 17px;
+      --calendar-text: max(11px, calc(var(--font-tiny) * .88));
+      --calendar-label: max(10px, calc(var(--font-tiny) * .76));
+      --day-padding: max(3px, min(9px, 1.125vw));
     }
 
     body {
-      width: 100%;
+      margin: 0;
       height: 100vh;
-      font-family: var(--font-family);
       background: white;
       color: black;
+      font-family: var(--font-family);
       overflow: hidden;
-      margin: 0;
-      padding: 0;
     }
 
-    .calendar-container {
-      width: 100%;
+    #container { height: 100%; }
+
+    .calendar {
+      display: flex;
+      flex-direction: column;
       height: 100%;
-      display: flex;
-      flex-direction: column;
+      border: 1px solid black;
     }
 
-    .weekday-header {
+    .weekday-header, .day-grid {
       display: grid;
-      gap: 2px;
-      margin-bottom: 4px;
+      grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     }
 
-    .weekday-header .day-name {
-      text-align: center;
+    .weekday-header span {
+      padding: 3px var(--day-padding);
+      font-size: var(--calendar-label);
       font-weight: bold;
-      font-size: var(--font-tiny);
-      padding: 4px;
-      background: #f0f0f0;
     }
 
-    .days-grid {
+    .day-grid {
       flex: 1;
-      display: grid;
-      gap: 2px;
-      overflow: hidden;
+      min-height: 0;
+      grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
     }
 
-    .day-cell {
-      border: 1px solid #ccc;
-      padding: 4px;
-      overflow: hidden;
+    .day-grid-cell, .day-cell {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 0;
+      border-top: 1px solid black;
+      border-right: 1px solid black;
+    }
+
+    .weekday-header span, .day-grid-cell, .day-cell { min-width: 0; }
+    .weekday-header span:not(:last-child) { border-right: 1px solid black; }
+    .last-column { border-right: 0; }
+    .first-row { border-top: 0; }
+    .weekday-header + .day-grid { border-top: 1px solid black; }
+
+    .day-heading {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 2px;
+      margin: 0;
+      padding: 6px var(--day-padding);
+      border-bottom: 1px solid black;
+      overflow: hidden;
     }
 
-    .day-cell.today {
-      border: 2px solid black;
+    .weekday, .month {
+      font-size: var(--calendar-label);
+      line-height: 1.15;
+      text-transform: uppercase;
     }
 
-    .day-cell.other-month {
-      background: #f8f8f8;
-      color: #999;
+    .date-line {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      white-space: nowrap;
     }
 
     .day-number {
-      font-weight: bold;
-      font-size: var(--font-tiny);
-      margin-bottom: 2px;
+      display: inline-block;
+      padding: 3px 0;
+      font-size: max(14px, calc(var(--font-tiny) * 1.53));
+      line-height: 1;
     }
 
-    .events-list {
-      flex: 1;
-      overflow: hidden;
-      font-size: var(--font-tiny);
-    }
-
-    .event {
-      padding: 2px 3px;
-      margin-bottom: 2px;
-      background: #e8e8e8;
-      border-radius: 2px;
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-      min-height: 0;
-    }
-
-    .event.all-day {
-      background: #333;
+    .today .day-number {
+      padding-inline: 4px;
+      background: black;
       color: white;
     }
 
-    .event-time {
+    .compact .day-heading {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: flex-start;
+      gap: 3px;
+      padding-block: 2px;
+    }
+
+    .compact .day-number { font-size: var(--calendar-text); }
+    .compact .weekday, .compact .month { font-size: max(9px, calc(var(--calendar-label) * .85)); }
+    .other-month .day-number { font-weight: normal; }
+
+    .events-list {
+      margin: 7px var(--day-padding) 4px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .compact .events-list { margin-block: 3px 2px; }
+    .events-list [hidden] { display: none; }
+    .event { padding-bottom: 8px; }
+    .compact .event { padding-bottom: 3px; }
+
+    .event-label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 2px;
+      min-width: 0;
+    }
+
+    .event-time, .overflow-indicator {
+      font-size: var(--calendar-label);
+      line-height: 1.15;
       font-weight: bold;
-      font-size: var(--font-tiny);
-      line-height: 1.1;
       white-space: nowrap;
+    }
+
+    .event-time {
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .event-title {
-      font-size: var(--font-tiny);
-      line-height: 1.1;
       display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
+      min-width: 0;
       overflow: hidden;
-      text-overflow: ellipsis;
-      word-wrap: break-word;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+      font-size: var(--calendar-text);
+      line-height: 1.15;
     }
+
+    .compact .event-title { -webkit-line-clamp: 1; }
+
+    .feed-mark {
+      flex: 0 0 4px;
+      height: .75em;
+      font-size: var(--calendar-label);
+    }
+
+    .feed-0 { background: #ff0000; }
+    .feed-1 { background: #0000ff; }
+    .feed-2 { background: #00ff00; }
 
     .overflow-indicator {
-      font-size: var(--font-tiny);
-      color: #666;
-      font-style: italic;
+      padding-top: 4px;
+      border-top: 1px solid black;
     }
 
-    /* Grid view for day_X modes - column-based layout */
-    .day-grid-container {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .day-grid-header {
-      display: grid;
-      gap: 0;
-    }
-
-    .day-grid-header .day-name {
-      text-align: center;
-      font-weight: bold;
-      font-size: var(--font-tiny);
-      padding: 4px;
-      background: #f0f0f0;
-      border: 1px solid #ccc;
-    }
-
-    .day-grid-body {
-      flex: 1;
-      display: grid;
-      gap: 0;
-      overflow: hidden;
-    }
-
-    .day-grid-cell {
-      border: 1px solid #ccc;
-      padding: 4px;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .day-grid-cell.today {
-      border: 2px solid black;
-      background: #fffacd;
-    }
-
-    .day-grid-date {
-      font-weight: bold;
-      font-size: var(--font-tiny);
-      margin-bottom: 4px;
-      border-bottom: 1px solid #eee;
-      padding-bottom: 2px;
-    }
+    .compact .overflow-indicator { padding-top: 2px; }
   </style>
 </head>
 <body>
-  <div class="calendar-container" id="container">
-    <!-- Content injected by template renderer -->
-  </div>
+  <div id="container"></div>
   <script>
+    const container = document.getElementById('container');
+    const rollingDays = new Map([['day_5', 5], ['day_7', 7], ['day_14', 14], ['day_35', 35]]);
+
     function escapeHtml(value) {
       const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
       return String(value).replace(/[&<>"']/g, character => entities[character]);
     }
 
     function render(model) {
-      const container = document.getElementById('container');
       const settings = model.templateSettings || {};
-      const slots = model.sourceDataBySlot || {};
-
-      // Get all calendar events from all calendar sources
-      const calendarsData = slots.calendars || [];
-      const allEvents = Array.isArray(calendarsData) ? calendarsData.flat() : [];
-
-      const viewMode = settings.viewMode || 'day_7';
-      const showWeekdayHeader = settings.showWeekdayHeader !== false;
-      const showAllDay = settings.showAllDay !== false;
-      const showTimes = settings.showTimes !== false;
-      const timeFormat = settings.timeFormat || 'h24';
-      const maxEventsPerDay = settings.maxEventsPerDay ?? 6;
-
+      const feeds = model.sourceDataBySlot?.calendars;
+      const events = Array.isArray(feeds) ? feeds.flatMap((feed, index) => (
+        Array.isArray(feed) ? feed.map(event => ({ ...event, feedColour: index % 3 })) : []
+      )) : [];
+      const options = {
+        showWeekdayHeader: settings.showWeekdayHeader !== false,
+        showAllDay: settings.showAllDay !== false,
+        showTimes: settings.showTimes !== false,
+        showFeedColours: settings.showFeedColours !== false,
+        timeFormat: settings.timeFormat === 'h12' ? 'h12' : 'h23',
+        maxEventsPerDay: Number.isFinite(settings.maxEventsPerDay)
+          ? Math.max(0, Math.floor(settings.maxEventsPerDay)) : 6,
+      };
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-
-      let html = '';
-
-      if (viewMode === 'month') {
-        html = renderMonthView(today, allEvents, {
-          showWeekdayHeader,
-          showAllDay,
-          showTimes,
-          timeFormat,
-          maxEventsPerDay,
-        });
-      } else {
-        const days = parseInt(viewMode.split('_')[1]) || 7;
-        html = renderDayGridView(today, days, allEvents, {
-          showWeekdayHeader,
-          showAllDay,
-          showTimes,
-          timeFormat,
-          maxEventsPerDay,
-        });
-      }
-
-      container.innerHTML = html;
+      const isMonth = settings.viewMode === 'month';
+      const dates = isMonth ? getMonthDates(today) : getRollingDates(today, rollingDays.get(settings.viewMode) ?? 7);
+      const cols = Math.min(dates.length, 7);
+      const rows = Math.ceil(dates.length / cols);
+      const weekdays = dates.slice(0, cols).map(date => date.toLocaleDateString(undefined, { weekday: 'short' }));
+      const header = isMonth && options.showWeekdayHeader
+        ? `<div class="weekday-header">${weekdays.map(day => `<span>${day}</span>`).join('')}</div>` : '';
+      const cells = dates.map((date, index) => {
+        const classes = [
+          isMonth ? 'day-cell' : 'day-grid-cell',
+          +date === +today ? 'today' : '',
+          isMonth && date.getMonth() !== today.getMonth() ? 'other-month' : '',
+          index < cols ? 'first-row' : '',
+          (index + 1) % cols === 0 ? 'last-column' : '',
+        ].join(' ');
+        const weekday = !isMonth && options.showWeekdayHeader
+          ? `<span class="weekday">${weekdays[index % cols]}</span>` : '';
+        const month = index === 0 || date.getDate() === 1
+          ? `<span class="month">${date.toLocaleDateString(undefined, { month: 'short' })}</span>` : '';
+        const dayEvents = getEventsForDay(date, events, options);
+        return `<section class="${classes}">
+          <h2 class="day-heading">${weekday}<span class="date-line"><span class="day-number">${date.getDate()}</span>${month}</span></h2>
+          ${renderEvents(dayEvents, options)}
+        </section>`;
+      });
+      container.innerHTML = `<div class="calendar${rows > 1 ? ' compact' : ''}" style="--columns:${cols};--rows:${rows}">
+        ${header}<div class="day-grid">${cells.join('')}</div>
+      </div>`;
+      fitEvents();
     }
 
-    function renderMonthView(today, events, options) {
-      const year = today.getFullYear();
-      const month = today.getMonth();
-
-      const firstDay = new Date(year, month, 1);
-      const lastDay = new Date(year, month + 1, 0);
-
-      // Start from Sunday of the week containing the 1st
-      const startDate = new Date(firstDay);
-      startDate.setDate(startDate.getDate() - startDate.getDay());
-
-      // End on Saturday of the week containing the last day
-      const endDate = new Date(lastDay);
-      endDate.setDate(endDate.getDate() + (6 - endDate.getDay()));
-
-      const weeks = (Math.round((endDate - startDate) / 86_400_000) + 1) / 7;
-
-      let html = '';
-
-      if (options.showWeekdayHeader) {
-        html += '<div class="weekday-header" style="grid-template-columns: repeat(7, 1fr);">';
-        for (let index = 0; index < 7; index++) {
-          const date = new Date(startDate);
-          date.setDate(date.getDate() + index);
-          html += `<div class="day-name">${date.toLocaleDateString(undefined, { weekday: 'short' })}</div>`;
-        }
-        html += '</div>';
-      }
-
-      html += `<div class="days-grid" style="grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(${weeks}, 1fr);">`;
-
-      const currentDate = new Date(startDate);
-      while (currentDate <= endDate) {
-        const isToday = currentDate.toDateString() === today.toDateString();
-        const isOtherMonth = currentDate.getMonth() !== month;
-
-        const dayEvents = getEventsForDay(currentDate, events, options);
-
-        let classes = 'day-cell';
-        if (isToday) classes += ' today';
-        if (isOtherMonth) classes += ' other-month';
-
-        html += `<div class="${classes}">`;
-        html += `<div class="day-number">${currentDate.getDate()}</div>`;
-        html += '<div class="events-list">';
-
-        const displayEvents = dayEvents.slice(0, options.maxEventsPerDay);
-        const overflow = dayEvents.length - displayEvents.length;
-
-        for (const event of displayEvents) {
-          html += renderEvent(event, options);
-        }
-
-        if (overflow > 0) {
-          html += `<div class="overflow-indicator">+${overflow} more</div>`;
-        }
-
-        html += '</div></div>';
-
-        currentDate.setDate(currentDate.getDate() + 1);
-      }
-
-      html += '</div>';
-      return html;
+    function getMonthDates(today) {
+      const first = new Date(today.getFullYear(), today.getMonth(), 1);
+      const last = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      first.setDate(first.getDate() - first.getDay());
+      last.setDate(last.getDate() + (6 - last.getDay()));
+      const days = Math.round((last - first) / 86_400_000) + 1;
+      return getRollingDates(first, days);
     }
 
-    function renderDayGridView(today, days, events, options) {
-      const cols = Math.min(days, 7);
-      const rows = Math.ceil(days / cols);
-
-      let html = '<div class="day-grid-container">';
-
-      // Header row with weekday names
-      if (options.showWeekdayHeader) {
-        html += `<div class="day-grid-header" style="grid-template-columns: repeat(${cols}, 1fr);">`;
-
-        // For the header, show the weekday names for each column
-        const currentDate = new Date(today);
-        for (let i = 0; i < cols; i++) {
-          html += `<div class="day-name">${currentDate.toLocaleDateString(undefined, { weekday: 'short' })}</div>`;
-          currentDate.setDate(currentDate.getDate() + 1);
-        }
-        html += '</div>';
-      }
-
-      // Body grid with day cells
-      html += `<div class="day-grid-body" style="grid-template-columns: repeat(${cols}, 1fr); grid-template-rows: repeat(${rows}, 1fr);">`;
-
-      const currentDate = new Date(today);
-
-      for (let i = 0; i < days; i++) {
-        const isToday = i === 0;
-        const dayEvents = getEventsForDay(currentDate, events, options);
-
-        const dayName = currentDate.toLocaleDateString(undefined, { weekday: 'short' });
-        const dateNum = currentDate.getDate();
-        const monthName = currentDate.toLocaleDateString(undefined, { month: 'short' });
-
-        html += `<div class="day-grid-cell${isToday ? ' today' : ''}">`;
-        html += `<div class="day-grid-date">${dayName} ${monthName} ${dateNum}</div>`;
-        html += '<div class="events-list">';
-
-        const displayEvents = dayEvents.slice(0, options.maxEventsPerDay);
-        const overflow = dayEvents.length - displayEvents.length;
-
-        for (const event of displayEvents) {
-          html += renderEvent(event, options);
-        }
-
-        if (overflow > 0) {
-          html += `<div class="overflow-indicator">+${overflow} more</div>`;
-        }
-
-        html += '</div></div>';
-
-        currentDate.setDate(currentDate.getDate() + 1);
-      }
-
-      html += '</div></div>';
-      return html;
+    function getRollingDates(first, days) {
+      return Array.from({ length: days }, (_, index) => {
+        const date = new Date(first);
+        date.setDate(first.getDate() + index);
+        return date;
+      });
     }
 
     function getEventsForDay(date, events, options) {
-      const dayStart = new Date(date);
-      dayStart.setHours(0, 0, 0, 0);
-      const nextDay = new Date(dayStart);
+      const nextDay = new Date(date);
       nextDay.setDate(nextDay.getDate() + 1);
       const dateKey = [
-        dayStart.getFullYear(),
-        String(dayStart.getMonth() + 1).padStart(2, '0'),
-        String(dayStart.getDate()).padStart(2, '0'),
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
       ].join('-');
 
-      const dayEvents = events.filter(event => {
+      return events.filter(event => {
         if (event.allDay) {
           if (!options.showAllDay) return false;
           const start = event.start.slice(0, 10);
           const end = event.end.slice(0, 10);
           return dateKey === start || (start < dateKey && dateKey < end);
         }
-
         const start = new Date(event.start);
         const end = new Date(event.end);
-        return start < nextDay && (end > dayStart || (start >= dayStart && +start === +end));
-      });
-
-      // Sort: all-day first, then by start time
-      dayEvents.sort((a, b) => {
-        if (a.allDay && !b.allDay) return -1;
-        if (!a.allDay && b.allDay) return 1;
-        return new Date(a.start) - new Date(b.start);
-      });
-
-      return dayEvents;
+        return start < nextDay && (end > date || (start >= date && +start === +end));
+      }).sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || new Date(a.start) - new Date(b.start));
     }
 
-    function renderEvent(event, options) {
-      const isAllDay = event.allDay;
+    function renderEvents(events, options) {
+      const rows = events.slice(0, options.maxEventsPerDay).map(event => {
+        const time = event.allDay ? 'All day' : options.showTimes
+          ? new Date(event.start).toLocaleTimeString(undefined, {
+            hour: 'numeric', minute: '2-digit', hourCycle: options.timeFormat,
+          }) : '';
+        const mark = options.showFeedColours
+          ? `<span aria-hidden="true" class="feed-mark feed-${event.feedColour}"></span>` : '';
+        const title = `<div class="event-title">${escapeHtml(event.title)}</div>`;
+        const content = time ? `<div class="event-label">${mark}<span class="event-time">${time}</span></div>${title}`
+          : mark ? `<div class="event-label">${mark}${title}</div>` : title;
+        return `<div class="event">${content}</div>`;
+      });
+      return `<div class="events-list" data-total="${events.length}">
+        ${rows.join('')}<div class="overflow-indicator" hidden></div>
+      </div>`;
+    }
 
-      // Always use multi-line layout (3 lines max: 1 for time, 2 for title)
-      let html = `<div class="event${isAllDay ? ' all-day' : ''}">`;
+    function fitEvents() {
+      for (const list of container.querySelectorAll('.events-list[data-total]')) {
+        const total = Number(list.dataset.total);
+        if (!total) continue;
+        const rows = Array.from(list.querySelectorAll('.event'));
+        const counter = list.querySelector('.overflow-indicator');
+        rows.forEach(row => { row.hidden = false; });
+        counter.hidden = true;
+        const bounds = list.getBoundingClientRect();
+        const rowBottoms = rows.map(row => row.getBoundingClientRect().bottom);
+        if (rows.length === total && rowBottoms.at(-1) <= bounds.bottom) continue;
 
-      // Line 1: Time or "All day"
-      if (isAllDay) {
-        html += '<div class="event-time">All day</div>';
-      } else if (options.showTimes) {
-        const startTime = formatTime(new Date(event.start), options.timeFormat);
-        const endTime = formatTime(new Date(event.end), options.timeFormat);
-        html += `<div class="event-time">${startTime}–${endTime}</div>`;
+        counter.textContent = `+${total} more`;
+        counter.hidden = false;
+        const counterHeight = counter.getBoundingClientRect().height;
+        const firstHidden = rowBottoms.findIndex(rowBottom => rowBottom > bounds.bottom - counterHeight);
+        if (firstHidden !== -1) rows.slice(firstHidden).forEach(row => { row.hidden = true; });
+        const shown = firstHidden === -1 ? rows.length : firstHidden;
+        counter.textContent = `+${total - shown} more`;
+        counter.hidden = counterHeight > bounds.height;
       }
-
-      // Lines 2-3: Event title (wrapped, max 2 lines with ellipsis)
-      html += `<div class="event-title">${escapeHtml(event.title)}</div>`;
-      html += '</div>';
-      return html;
     }
 
-    function formatTime(date, format) {
-      const options = {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: format === 'h12',
-      };
-      return date.toLocaleTimeString(undefined, options);
-    }
-
-    // Model will be injected by the renderer
-    if (typeof __INKSTACK_MODEL__ !== 'undefined') {
-      render(__INKSTACK_MODEL__);
-    }
+    // Screen fonts and their size are applied by the renderer after initial markup.
+    window.addEventListener('inkstack:layout-ready', fitEvents);
+    if (typeof __INKSTACK_MODEL__ !== 'undefined') render(__INKSTACK_MODEL__);
   </script>
 </body>
 </html>

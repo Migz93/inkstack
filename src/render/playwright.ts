@@ -90,6 +90,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
       style.setProperty('--font-tiny', Math.round(baseFont * 0.72) + 'px');
       await document.fonts.ready;
       await Promise.all(Array.from(document.images, image => image.decode()));
+      window.dispatchEvent(new Event('inkstack:layout-ready'));
     }, { baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64 });
 
     if (pageErrors.length) throw new Error('Template failed to render', { cause: pageErrors[0] });

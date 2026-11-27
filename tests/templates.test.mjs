@@ -34,6 +34,68 @@ test('Calendar views honor local days, timing options and literal event titles',
   assert.equal(await page.locator('.event-time').count(), 0);
 });
 
+test('Calendar groups colour by feed and counts both capped and clipped events', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 800, height: 480 }, timezoneId: 'Europe/London', locale: 'en-GB',
+  });
+  await page.clock.setFixedTime(new Date('2026-11-27T12:00:00Z'));
+  await page.setContent(await readFile('src/templates/calendar/calendar.html', 'utf8'));
+  const feeds = [
+    Array.from({ length: 8 }, (_, index) => ({
+      title: 'Event ' + index, start: `2026-11-27T1${index}:00:00Z`,
+      end: `2026-11-27T1${index}:30:00Z`, allDay: false, sourceName: 'Calendar',
+    })),
+    [{ title: 'Another feed', start: '2026-11-27T10:30:00Z', end: '2026-11-27T11:00:00Z',
+      allDay: false, sourceName: 'Calendar' }],
+  ];
+  const render = (settings = {}) => page.evaluate(({ feeds, settings }) => {
+    window.render({ sourceDataBySlot: { calendars: feeds }, templateSettings: settings });
+  }, { feeds, settings });
+
+  await render();
+  const calendar = page.locator('.calendar');
+  assert.equal((await calendar.boundingBox()).height, 480);
+  assert.equal(await calendar.locator('.day-grid-cell').count(), 7);
+  assert.deepEqual(await calendar.locator('.month').allTextContents(), ['Nov', 'Dec']);
+  const today = calendar.locator('.today');
+  assert.equal(await today.locator('.day-number').textContent(), '27');
+  assert.equal(await today.locator('.day-number').evaluate(day => getComputedStyle(day).backgroundColor), 'rgb(0, 0, 0)');
+  const visibleEvents = today.locator('.event:visible');
+  assert.equal(await visibleEvents.count(), 6);
+  assert.equal(await visibleEvents.first().locator('.event-time').textContent(), '10:00');
+  assert.equal(await visibleEvents.first().locator('.feed-mark').evaluate(mark => getComputedStyle(mark).backgroundColor), 'rgb(255, 0, 0)');
+  assert.equal(await visibleEvents.nth(1).locator('.feed-mark').evaluate(mark => getComputedStyle(mark).backgroundColor), 'rgb(0, 0, 255)');
+  const overflow = today.locator('.overflow-indicator');
+  assert.equal(await overflow.textContent(), '+3 more');
+
+  await render({ maxEventsPerDay: 20 });
+  assert.equal(await visibleEvents.count(), 9);
+  assert.equal(await overflow.isVisible(), false);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--font-tiny', '36px');
+    window.dispatchEvent(new Event('inkstack:layout-ready'));
+  });
+  const count = await visibleEvents.count();
+  assert(count < 9);
+  assert.equal(await overflow.textContent(), `+${9 - count} more`);
+  assert(await today.locator('.events-list').evaluate(list => {
+    const bottom = list.getBoundingClientRect().bottom;
+    return [...list.querySelectorAll('.event:not([hidden]), .overflow-indicator')].every(item =>
+      item.getBoundingClientRect().bottom <= bottom);
+  }));
+
+  await page.evaluate(() => document.documentElement.style.removeProperty('--font-tiny'));
+  await render({ showFeedColours: false, maxEventsPerDay: 2 });
+  assert.equal(await today.locator('.feed-mark').count(), 0);
+  assert.equal(await visibleEvents.count(), 2);
+  assert.equal(await overflow.textContent(), '+7 more');
+  await render({ viewMode: 'day_35', showWeekdayHeader: false });
+  assert.deepEqual(await calendar.locator('.month').allTextContents(), ['Nov', 'Dec']);
+  assert.equal(await calendar.locator('.weekday').count(), 0);
+});
+
 test('Hub combines a photo, clock, weather and display options', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

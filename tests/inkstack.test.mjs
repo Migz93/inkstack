@@ -297,8 +297,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await showEventTimes.check();
   assert.equal(await eventTimeFormat.inputValue(), 'h12');
   await eventTimeFormat.selectOption('h24');
+  await newScreenEditor.locator('summary').filter({ hasText: 'Calendar layout' }).click();
+  const feedColours = newScreenEditor.getByRole('switch', { name: 'Show calendar feed colours' });
+  assert(await feedColours.isChecked());
+  await feedColours.uncheck();
   await page.getByRole('button', { name: 'Save screen' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal((await (await request.get('/api/screens/' + screen.id)).json()).templateSettings.showFeedColours, false);
   let releaseGeneration;
   const generationGate = new Promise(resolve => { releaseGeneration = resolve; });
   await page.route('**/api/generate/screen/' + screen.id, async route => {
