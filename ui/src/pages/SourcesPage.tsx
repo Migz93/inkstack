@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent } from '../components/ui/card';
-import { CalendarDays, Clock, CloudSun, Database, Image, Monitor, Pause, Pencil, Play, Plus, Trash2, X, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Clock, CloudSun, Database, Image, Monitor, Pause, Play, Plus, Trash2, X, type LucideIcon } from 'lucide-react';
 
 const categories = new Map<string, { label: string; icon: LucideIcon }>([
   ['weather', { label: 'Weather', icon: CloudSun }],
@@ -366,11 +366,10 @@ export function SourcesPage() {
                   </p>
                   <h2 id={headingId} className="max-w-full text-base font-semibold">
                     <button type="button" id={`edit-source-${source.id}`}
-                      className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11"
+                      className="inline-flex max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11"
                       aria-haspopup="dialog" aria-description="Edit source" disabled={mutating}
                       onClick={event => setEditor({ source, trigger: event.currentTarget })}>
                       <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{source.name}</span>
-                      <Pencil size={14} className="shrink-0 text-muted-foreground" aria-hidden />
                     </button>
                   </h2>
                   <p className="max-w-full break-words text-sm text-muted-foreground">{providerNames.get(source.providerId) ?? source.providerId}</p>
