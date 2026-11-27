@@ -144,10 +144,17 @@ test('Hub keeps the daily bar compact and fits clock and weather across display 
   const fontSize = element => element.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
   assert.equal(await date.textContent(), 'Friday 27 November');
   assert.equal(await page.locator('.time').count(), 0);
-  assert.equal((await panel.boundingBox()).height, 54);
+  const panelBounds = await panel.boundingBox();
+  assert.equal(panelBounds.height, 54);
   const dateSize = await fontSize(date);
   assert.equal(await fontSize(status), dateSize);
-  assert((await fontSize(page.locator('.temperature'))) - dateSize < 5);
+  const temperature = page.locator('.temperature');
+  assert((await fontSize(temperature)) - dateSize < 5);
+  const panelCenter = panelBounds.y + panelBounds.height / 2;
+  for (const item of [date, temperature, status]) {
+    const bounds = await item.boundingBox();
+    assert(Math.abs(bounds.y + bounds.height / 2 - panelCenter) < 0.5);
+  }
 
   const detailed = {
     displayMode: 'compact', timeFormat: 'h12', showHumidity: true, showWindSpeed: true, showWindDirection: true,
