@@ -51,7 +51,7 @@ import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement
 import { listHistoryRuns, listHistoryScreens, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
-import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
+import { calendarFeedColours, type ProviderCategory, type Screen, type TemplateManifest } from '../../types.js';
 
 export const apiRouter = Router();
 
@@ -109,6 +109,7 @@ const sourceInput = z.object({
   name: label,
   providerId: label,
   config: z.record(z.string(), z.unknown()).optional(),
+  calendarColour: z.enum(calendarFeedColours).nullable().optional(),
   enabled: z.boolean().optional(),
 });
 
@@ -384,6 +385,9 @@ apiRouter.post('/sources', (req, res) => {
   const plugin = getProviderPlugin(input.data.providerId);
   const manifest = getProviderManifest(input.data.providerId);
   if (!plugin?.enabled || !manifest) return res.status(400).json({ error: 'Choose an enabled provider' });
+  if (input.data.calendarColour && manifest.category !== 'calendar') {
+    return res.status(400).json({ error: 'Only calendar sources can have a feed colour' });
+  }
   const resolved = resolveProviderConfig(manifest, input.data.config ?? {});
   if ('error' in resolved) return res.status(400).json({ error: resolved.error });
   res.status(201).json(createSource({ ...input.data, config: resolved.config, category: manifest.category }));
@@ -395,6 +399,9 @@ apiRouter.put('/sources/:id', (req, res) => {
   const existing = getSourceById(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Source not found' });
   const update = input.data;
+  if (update.calendarColour && existing.category !== 'calendar') {
+    return res.status(400).json({ error: 'Only calendar sources can have a feed colour' });
+  }
   if (update.config) {
     const manifest = getProviderManifest(existing.providerId);
     if (!manifest) return res.status(400).json({ error: 'Provider is unavailable' });

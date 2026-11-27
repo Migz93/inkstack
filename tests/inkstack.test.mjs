@@ -426,6 +426,16 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await (await request.get('/api/sources/' + clockSource.id)).json()).name, 'Kitchen clock');
 
   const calendarCard = page.getByRole('region', { name: 'Test Calendar' });
+  const calendarTitle = calendarCard.getByRole('button', { name: 'Test Calendar', exact: true });
+  await calendarTitle.click();
+  const calendarEditor = page.getByRole('dialog', { name: 'Edit source: Test Calendar' });
+  const calendarColour = calendarEditor.getByLabel('Calendar feed colour');
+  assert.equal(await calendarColour.inputValue(), '');
+  await calendarColour.selectOption('green');
+  await calendarEditor.getByRole('button', { name: 'Save source' }).click();
+  await calendarEditor.waitFor({ state: 'hidden' });
+  assert.equal((await (await request.get('/api/sources/' + source.id)).json()).calendarColour, 'green');
+  assert.equal((await request.put('/api/sources/' + clockSource.id, { data: { calendarColour: 'red' } })).status(), 400);
   const clockCard = page.getByRole('region', { name: 'Kitchen clock' });
   const actions = calendarCard.getByRole('group', { name: 'Actions for Test Calendar' });
   assert.deepEqual((await actions.getByRole('button').allTextContents()).map(label => label.trim()), ['Used by', 'Disable', 'Delete']);
@@ -446,7 +456,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, false);
   await enableSource.click();
   await disableSource.waitFor();
-  assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, true);
+  const reenabledSource = await (await request.get('/api/sources/' + source.id)).json();
+  assert.equal(reenabledSource.enabled, true);
+  assert.equal(reenabledSource.calendarColour, 'green');
+  await calendarTitle.click();
+  assert.equal(await calendarColour.inputValue(), 'green');
+  await calendarColour.selectOption('');
+  await calendarEditor.getByRole('button', { name: 'Save source' }).click();
+  await calendarEditor.waitFor({ state: 'hidden' });
+  assert.equal((await (await request.get('/api/sources/' + source.id)).json()).calendarColour, null);
 
   const secondAgenda = await save('POST', '/api/devices/' + secondDevice.id + '/screens', {
     name: 'Office agenda', width: 400, height: 240, templateId: 'calendar',

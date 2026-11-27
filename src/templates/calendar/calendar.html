@@ -164,9 +164,9 @@
       font-size: var(--calendar-label);
     }
 
-    .feed-0 { background: #ff0000; }
-    .feed-1 { background: #0000ff; }
-    .feed-2 { background: #00ff00; }
+    .feed-red { background: #ff0000; }
+    .feed-blue { background: #0000ff; }
+    .feed-green { background: #00ff00; }
 
     .overflow-indicator {
       padding-top: 4px;
@@ -180,6 +180,7 @@
   <div id="container"></div>
   <script>
     const container = document.getElementById('container');
+    const feedColours = new Set(['red', 'blue', 'green']);
     const rollingDays = new Map([['day_5', 5], ['day_7', 7], ['day_14', 14], ['day_35', 35]]);
 
     function escapeHtml(value) {
@@ -190,9 +191,7 @@
     function render(model) {
       const settings = model.templateSettings || {};
       const feeds = model.sourceDataBySlot?.calendars;
-      const events = Array.isArray(feeds) ? feeds.flatMap((feed, index) => (
-        Array.isArray(feed) ? feed.map(event => ({ ...event, feedColour: index % 3 })) : []
-      )) : [];
+      const events = Array.isArray(feeds) ? feeds.filter(Array.isArray).flat() : [];
       const options = {
         showWeekdayHeader: settings.showWeekdayHeader !== false,
         showAllDay: settings.showAllDay !== false,
@@ -280,7 +279,7 @@
           ? new Date(event.start).toLocaleTimeString(undefined, {
             hour: 'numeric', minute: '2-digit', hourCycle: options.timeFormat,
           }) : '';
-        const mark = options.showFeedColours
+        const mark = options.showFeedColours && feedColours.has(event.feedColour)
           ? `<span aria-hidden="true" class="feed-mark feed-${event.feedColour}"></span>` : '';
         const title = `<div class="event-title">${escapeHtml(event.title)}</div>`;
         const content = time ? `<div class="event-label">${mark}<span class="event-time">${time}</span></div>${title}`

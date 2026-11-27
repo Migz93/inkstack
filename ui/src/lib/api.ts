@@ -193,11 +193,14 @@ export interface Screen {
   sourceLinks?: { slotId: string; sourceId: string; position: number }[];
 }
 
+export type CalendarFeedColour = 'red' | 'blue' | 'green';
+
 export interface Source {
   id: string;
   name: string;
   providerId: string;
   category: string;
+  calendarColour: CalendarFeedColour | null;
   config: Record<string, unknown>;
   usedBy?: { deviceId: string; deviceName: string; screenId: string; screenName: string }[];
   enabled: boolean;

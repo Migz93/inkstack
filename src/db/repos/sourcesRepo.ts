@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../db.js';
-import type { Source, ProviderCategory } from '../../types.js';
+import type { CalendarFeedColour, Source, ProviderCategory } from '../../types.js';
 
 interface SourceRow {
   id: string;
   name: string;
   provider_id: string;
   category: string;
+  calendar_colour: CalendarFeedColour | null;
   config_json: string;
   enabled: number;
   created_at: string;
@@ -19,6 +20,7 @@ function rowToSource(row: SourceRow): Source {
     name: row.name,
     providerId: row.provider_id,
     category: row.category as ProviderCategory,
+    calendarColour: row.calendar_colour,
     config: JSON.parse(row.config_json || '{}'),
     enabled: row.enabled === 1,
     createdAt: row.created_at,
@@ -62,6 +64,7 @@ export interface CreateSourceInput {
   name: string;
   providerId: string;
   category: ProviderCategory;
+  calendarColour?: CalendarFeedColour | null;
   config?: Record<string, unknown>;
   enabled?: boolean;
 }
@@ -76,6 +79,7 @@ export function createSource(input: CreateSourceInput): Source {
     name: input.name,
     providerId: input.providerId,
     category: input.category,
+    calendarColour: input.calendarColour ?? null,
     config: input.config ?? {},
     enabled: input.enabled ?? true,
     createdAt: now,
@@ -83,13 +87,14 @@ export function createSource(input: CreateSourceInput): Source {
   };
 
   db.prepare(
-    `INSERT INTO sources (id, name, provider_id, category, config_json, enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO sources (id, name, provider_id, category, calendar_colour, config_json, enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     source.id,
     source.name,
     source.providerId,
     source.category,
+    source.calendarColour,
     JSON.stringify(source.config),
     source.enabled ? 1 : 0,
     source.createdAt,
@@ -101,6 +106,7 @@ export function createSource(input: CreateSourceInput): Source {
 
 export interface UpdateSourceInput {
   name?: string;
+  calendarColour?: CalendarFeedColour | null;
   config?: Record<string, unknown>;
   enabled?: boolean;
 }
@@ -118,15 +124,16 @@ export function updateSource(
   const updated: Source = {
     ...existing,
     name: input.name ?? existing.name,
+    calendarColour: input.calendarColour === undefined ? existing.calendarColour : input.calendarColour,
     config: input.config ?? existing.config,
     enabled: input.enabled ?? existing.enabled,
     updatedAt: now,
   };
 
   db.prepare(
-    `UPDATE sources SET name = ?, config_json = ?, enabled = ?, updated_at = ?
+    `UPDATE sources SET name = ?, calendar_colour = ?, config_json = ?, enabled = ?, updated_at = ?
      WHERE id = ?`
-  ).run(updated.name, JSON.stringify(updated.config), updated.enabled ? 1 : 0, updated.updatedAt, id);
+  ).run(updated.name, updated.calendarColour, JSON.stringify(updated.config), updated.enabled ? 1 : 0, updated.updatedAt, id);
 
   return updated;
 }

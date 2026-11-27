@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useConfirmation } from '../components/ConfirmDialog';
-import { api, Source, ProviderPlugin } from '../lib/api';
+import { api, Source, ProviderPlugin, type CalendarFeedColour } from '../lib/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -70,7 +70,9 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   const [name, setName] = useState(source?.name ?? '');
   const [providerId, setProviderId] = useState(source?.providerId ?? '');
   const [config, setConfig] = useState(source?.config ?? {});
+  const [calendarColour, setCalendarColour] = useState(source?.calendarColour ?? null);
   const plugin = plugins.find(item => item.id === providerId);
+  const isCalendar = (source?.category ?? plugin?.category) === 'calendar';
   const prefix = source ? 'edit-' : 'new-';
   const nameId = source ? 'editSourceName' : 'sourceName';
   const providerIdField = source ? 'editProviderType' : 'providerType';
@@ -83,8 +85,9 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
     setError('');
     setSaving(true);
     try {
-      if (source) await api.updateSource(source.id, { name, config });
-      else await api.createSource({ name, providerId, config });
+      const settings = { name, config, ...(isCalendar ? { calendarColour } : {}) };
+      if (source) await api.updateSource(source.id, settings);
+      else await api.createSource({ ...settings, providerId });
       await onSaved();
       onClose();
     } catch (error) {
@@ -145,6 +148,19 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                   </div>
                 </div>
                 {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={setConfig} />}
+                {isCalendar && (
+                  <div className="space-y-2">
+                    <Label htmlFor={prefix + 'calendarColour'}>Calendar feed colour</Label>
+                    <select id={prefix + 'calendarColour'} value={calendarColour ?? ''}
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      onChange={event => setCalendarColour((event.target.value || null) as CalendarFeedColour | null)}>
+                      <option value="">Automatic</option>
+                      <option value="red">Red</option>
+                      <option value="blue">Blue</option>
+                      <option value="green">Green</option>
+                    </select>
+                  </div>
+                )}
               </fieldset>
             </div>
             {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}

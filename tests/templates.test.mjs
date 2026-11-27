@@ -45,10 +45,10 @@ test('Calendar groups colour by feed and counts both capped and clipped events',
   const feeds = [
     Array.from({ length: 8 }, (_, index) => ({
       title: 'Event ' + index, start: `2026-11-27T1${index}:00:00Z`,
-      end: `2026-11-27T1${index}:30:00Z`, allDay: false, sourceName: 'Calendar',
+      end: `2026-11-27T1${index}:30:00Z`, allDay: false, sourceName: 'Calendar', feedColour: 'red',
     })),
     [{ title: 'Another feed', start: '2026-11-27T10:30:00Z', end: '2026-11-27T11:00:00Z',
-      allDay: false, sourceName: 'Calendar' }],
+      allDay: false, sourceName: 'Calendar', feedColour: 'blue' }],
   ];
   const render = (settings = {}) => page.evaluate(({ feeds, settings }) => {
     window.render({ sourceDataBySlot: { calendars: feeds }, templateSettings: settings });

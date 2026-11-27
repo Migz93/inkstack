@@ -61,10 +61,12 @@ export function runMigrations(): void {
     const sql = readFileSync(filePath, 'utf-8');
 
     try {
-      database.exec(sql);
-      database
-        .prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)')
-        .run(migrationId, new Date().toISOString());
+      database.transaction(() => {
+        database.exec(sql);
+        database
+          .prepare('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)')
+          .run(migrationId, new Date().toISOString());
+      })();
       appliedCount++;
       console.log(`✅ Applied migration: ${migrationId}`);
     } catch (err) {

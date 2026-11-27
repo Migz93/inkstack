@@ -37,11 +37,15 @@ export interface Screen {
 }
 
 
+export const calendarFeedColours = ['red', 'blue', 'green'] as const;
+export type CalendarFeedColour = typeof calendarFeedColours[number];
+
 export interface Source {
   id: string;
   name: string;
   providerId: string;
   category: ProviderCategory;
+  calendarColour: CalendarFeedColour | null;
   config: Record<string, unknown>;
   enabled: boolean;
   createdAt: string;
@@ -102,6 +106,7 @@ export interface CalendarEvent {
   allDay: boolean;
   sourceName: string;
   uid?: string;
+  feedColour?: CalendarFeedColour;
 }
 
 export interface ImageData {
