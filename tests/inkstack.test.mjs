@@ -1153,16 +1153,22 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const response = await request.get('/images/' + folderHub.publicToken + '.png');
     const photo = PNG.sync.read(await response.body());
     const pixel = (x, y) => [...photo.data.subarray((y * photo.width + x) * 4, (y * photo.width + x) * 4 + 3)];
-    return [pixel(10, 24), pixel(70, 24)];
+    return [pixel(0, 24), pixel(79, 24)];
   }
   await openBackgroundSettings();
   const photoLayout = folderEditor.getByLabel('Photo Layout', { exact: true });
-  assert.equal(await photoLayout.inputValue(), 'single_photo');
-  await photoLayout.selectOption('pair_opposite_photos');
-  await saveFolderSettings();
+  assert.equal(await photoLayout.inputValue(), 'smart');
+  assert.deepEqual(await photoLayout.locator('option').allTextContents(), ['Smart', 'Match screen']);
+  await folderEditor.getByRole('button', { name: 'Cancel' }).click();
+  await folderEditor.waitFor({ state: 'hidden' });
   assert.deepEqual(await renderedPhotoPixels(), [red, blue]);
 
+  await save('PUT', '/api/screens/' + folderHub.id, {
+    templateSettings: { photoLayout: 'single_photo', imageFit: 'contain' },
+  });
+  await page.reload();
   await openBackgroundSettings();
+  assert.equal(await photoLayout.inputValue(), 'smart');
   await photoLayout.selectOption('match_screen');
   await saveFolderSettings();
   assert.deepEqual(await renderedPhotoPixels(), [green, green]);
@@ -1170,7 +1176,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await openBackgroundSettings();
   await folderEditor.getByLabel('Background Image source', { exact: true }).selectOption(singlePhoto.id);
   await photoLayout.waitFor({ state: 'hidden' });
-  await folderEditor.getByLabel('Image Fit', { exact: true }).waitFor();
+  assert.equal(await folderEditor.getByLabel('Image Fit', { exact: true }).count(), 0);
   await saveFolderSettings();
   assert.deepEqual(await renderedPhotoPixels(), [green, green]);
   await save('DELETE', '/api/screens/' + folderHub.id, {});

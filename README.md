@@ -16,13 +16,13 @@ on a schedule.
 ## Hub photos
 
 For a Hub screen using a folder source, **Background image → Photo Layout**
-offers **Single photo**, **Match screen**, and **Pair opposite photos**. Match
-screen selects photos with the same orientation as the display. Pair mode
-rotates through both orientations and pairs two portraits side by side on a
-landscape display or stacks two landscapes on a portrait display. It can also
-pair two square photos side by side or stacked to suit a rectangular display.
-If a photo has no partner, it is fitted on its own. URL images use the normal
-Image Fit setting.
+defaults to **Smart**. It shows matching photos on their own and pairs two
+photos of the same shape when they do not match the screen. Pairs sit side
+by side on landscape screens and stack on portrait screens. **Match screen**
+selects only photos with the same orientation as the display.
+
+Single photos and pairs use a centred crop to fill their space, including
+URL images. In Smart mode, an unmatched photo with no partner fits in full.
 
 ## Hub weather
 

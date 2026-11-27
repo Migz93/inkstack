@@ -169,13 +169,13 @@ test('folder photo selection matches screen orientation and consumes distinct pa
     return { ...result, photos: result.photos.map(photo => path.basename(photo.imageLocalPath)) };
   };
 
-  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
-  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['b.png'] });
-  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'second'), { photos: ['a.png', 'c.png'] });
-  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['d.png'], fit: 'contain' });
-  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
-  assert.deepEqual(await pick('pair_opposite_photos', 'portrait', 'portrait'), { photos: ['a.png'] });
-  assert.deepEqual(await pick('pair_opposite_photos', 'portrait', 'portrait'), { photos: ['b.png'], fit: 'contain' });
+  assert.deepEqual(await pick('smart', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('smart', 'landscape', 'first'), { photos: ['b.png'] });
+  assert.deepEqual(await pick('smart', 'landscape', 'second'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('smart', 'landscape', 'first'), { photos: ['d.png'], fit: 'contain' });
+  assert.deepEqual(await pick('smart', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('smart', 'portrait', 'portrait'), { photos: ['a.png'] });
+  assert.deepEqual(await pick('smart', 'portrait', 'portrait'), { photos: ['b.png'], fit: 'contain' });
   assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: ['b.png'] });
   await rm(path.join(directory, 'b.png'));
   assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: [] });
@@ -191,7 +191,7 @@ test('folder photo selection pairs squares on rectangular screens and fits a lon
   const square = PNG.sync.write(new PNG({ width: 8, height: 8 }));
   await writeFile(first, square);
   const config = { path: directory, rotationMode: 'alpha' };
-  const pick = (orientation, mode = 'pair_opposite_photos') =>
+  const pick = (orientation, mode = 'smart') =>
     selectPhotos(config, 'Squares', 'square-album', { mode, orientation, screenId: orientation });
   const photo = imageLocalPath => ({ imageLocalPath, sourceName: 'Squares' });
   assert.deepEqual(await pick('landscape'), { photos: [photo(first)], fit: 'contain' });

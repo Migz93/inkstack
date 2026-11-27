@@ -119,7 +119,7 @@ export interface ImageData {
 
 export interface PhotoSelectionRequest {
   screenId: string;
-  mode: 'match_screen' | 'pair_opposite_photos';
+  mode: 'match_screen' | 'smart';
   orientation: 'landscape' | 'portrait' | 'square';
 }
 

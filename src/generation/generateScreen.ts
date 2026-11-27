@@ -58,9 +58,8 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-function folderPhotoSelection(screen: Screen): PhotoSelectionRequest | undefined {
-  const mode = screen.templateSettings.photoLayout;
-  if (mode !== 'match_screen' && mode !== 'pair_opposite_photos') return undefined;
+function folderPhotoSelection(screen: Screen): PhotoSelectionRequest {
+  const mode = screen.templateSettings.photoLayout === 'match_screen' ? 'match_screen' : 'smart';
   const { width, height } = screen;
   const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
   return { screenId: screen.id, mode, orientation };

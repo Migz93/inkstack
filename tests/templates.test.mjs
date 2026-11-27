@@ -113,7 +113,9 @@ test('Hub combines a photo, clock, weather and display options', async t => {
       weather: { temperature: 14, status: 'Clouds', windSpeed: 12, windDirection: 90, humidity: 68 },
     },
   }));
-  assert.equal(await page.locator('.background-image.contain img').count(), 1);
+  const background = page.locator('.background-image img');
+  assert.equal(await background.count(), 1);
+  assert.equal(await background.evaluate(image => getComputedStyle(image).objectFit), 'cover');
   assert.equal(await page.locator('.panel.left.compact').count(), 1);
   assert.equal(await page.locator('.time').textContent(), '17:24');
   assert.equal(await page.locator('.date').count(), 0);
