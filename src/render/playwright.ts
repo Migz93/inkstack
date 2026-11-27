@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 
 import { chromium, type Browser } from 'playwright';
-import type { ImageData, RenderModel } from '../types.js';
+import type { ImageData, ImageSelectionData, RenderModel } from '../types.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { resolveAppLocale, resolveAppTimezone } from '../time/timezone.js';
@@ -28,6 +28,13 @@ async function embedImages(data: unknown): Promise<unknown> {
   if (!mime) throw new Error('Unsupported source image format');
   const bytes = await readFile(image.imageLocalPath);
   return { ...image, imageDataUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') };
+}
+
+async function embedHubPhotoSelection(selection: ImageSelectionData) {
+  const photos = await Promise.all(selection.photos.map(photo => embedImages(photo).catch(() => undefined)));
+  const available = photos.filter(Boolean);
+  const fit = selection.photos.length > 1 && available.length === 1 ? 'contain' : selection.fit;
+  return { photos: available, fit };
 }
 
 export async function initializePlaywright(): Promise<void> {
@@ -58,6 +65,9 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
     Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
       try {
+        if (isHub && slot === 'image' && data && !Array.isArray(data) && 'photos' in data) {
+          return [slot, await embedHubPhotoSelection(data)];
+        }
         return [slot, await embedImages(data)];
       } catch (error) {
         if (isHub && slot === 'image') return [slot, undefined];

@@ -62,6 +62,20 @@
       object-fit: fill;
     }
 
+    .background-image.pair:has(img + img) {
+      display: grid;
+      grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+    }
+
+    @media (orientation: portrait) {
+      .background-image.pair:has(img + img) {
+        grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr);
+      }
+    }
+
+    .background-image.pair img { object-fit: cover; }
+    .background-image.pair img:only-child { object-fit: contain; }
+
     .panel {
       position: absolute;
       z-index: 1;
@@ -255,6 +269,19 @@
       return String(value).replace(/[&<>"']/g, character => entities[character]);
     }
 
+    function renderBackground(data, fit) {
+      if (!data) return '';
+      const selection = Array.isArray(data.photos);
+      const photos = selection ? data.photos : [data];
+      const images = photos.map(photo => photo.imageDataUrl || photo.imageLocalPath).filter(Boolean);
+      if (!images.length) return '';
+      const fitClass = selection && images.length > 1
+        ? 'pair'
+        : selection && data.fit === 'contain' ? 'contain' : ['contain', 'stretch'].includes(fit) ? fit : 'cover';
+      return `<div class="background-image ${fitClass}">${images.map(src =>
+        `<img data-hub-slot="image" src="${escapeHtml(src)}" alt="">`).join('')}</div>`;
+    }
+
     function render(model) {
       const container = document.getElementById('container');
       const settings = model.templateSettings || {};
@@ -262,15 +289,7 @@
 
       let html = '';
 
-      // Background image
-      const imageData = slots.image;
-      if (settings.imageEnabled !== false && imageData && (imageData.imageDataUrl || imageData.imageLocalPath)) {
-        const fitClass = ['contain', 'stretch'].includes(settings.imageFit) ? settings.imageFit : 'cover';
-        const imageSrc = imageData.imageDataUrl || imageData.imageLocalPath;
-        html += `<div class="background-image ${fitClass}">
-          <img data-hub-slot="image" src="${escapeHtml(imageSrc)}" alt="">
-        </div>`;
-      }
+      if (settings.imageEnabled !== false) html += renderBackground(slots.image, settings.imageFit);
 
       // Panel or no-panel layout
       const panelEnabled = settings.panelEnabled !== false;

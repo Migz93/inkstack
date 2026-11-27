@@ -13,6 +13,16 @@ on a schedule.
 - Device settings include schedule overrides, default fonts, and generation history.
 - [Flash and pair an EE04 from the browser](docs/ee04-setup.md), then have it check in and fetch an assigned PNG.
 
+## Hub photos
+
+For a Hub screen using a folder source, **Background image → Photo Layout**
+offers **Single photo**, **Match screen**, and **Pair opposite photos**. Match
+screen selects photos with the same orientation as the display. Pair mode
+rotates through both orientations and pairs two portraits side by side on a
+landscape display or stacks two landscapes on a portrait display. If a photo
+has no partner, it is fitted on its own. URL images use the normal Image Fit
+setting.
+
 ## Hub weather
 
 In a Hub screen’s **Weather** settings, choose **Current** for the latest

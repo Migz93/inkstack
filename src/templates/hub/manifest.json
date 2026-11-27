@@ -39,6 +39,19 @@
       "showWhen": [{ "slotId": "image" }]
     },
     {
+      "id": "photoLayout",
+      "label": "Photo Layout",
+      "type": "enum",
+      "options": ["single_photo", "match_screen", "pair_opposite_photos"],
+      "default": "single_photo",
+      "group": "Image",
+      "showWhen": [
+        { "slotId": "image", "providerId": "folder_source" },
+        { "settingId": "imageEnabled", "equals": true }
+      ],
+      "summarize": true
+    },
+    {
       "id": "imageFit",
       "label": "Image Fit",
       "type": "enum",
@@ -195,7 +208,7 @@
       "icon": "image",
       "collapsible": true,
       "slots": ["image"],
-      "settings": ["imageEnabled", "imageFit"]
+      "settings": ["imageEnabled", "photoLayout", "imageFit"]
     },
     {
       "id": "clock",

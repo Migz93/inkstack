@@ -117,12 +117,23 @@ export interface ImageData {
   sourceName: string;
 }
 
+export interface PhotoSelectionRequest {
+  screenId: string;
+  mode: 'match_screen' | 'pair_opposite_photos';
+  orientation: 'landscape' | 'portrait' | 'square';
+}
+
+export interface ImageSelectionData {
+  photos: ImageData[];
+  fit?: 'contain';
+}
+
 export interface DateTimeData {
   now: string;
   timezone: string;
 }
 
-export type ProviderData = WeatherData | CalendarEvent[] | ImageData | DateTimeData;
+export type ProviderData = WeatherData | CalendarEvent[] | ImageData | ImageSelectionData | DateTimeData;
 
 // Render model passed to templates
 export interface RenderModel {

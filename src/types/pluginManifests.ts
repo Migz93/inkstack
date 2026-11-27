@@ -29,7 +29,7 @@ export interface TemplateSlot {
 }
 
 export type TemplateEditorCondition =
-  | { slotId: string }
+  | { slotId: string; providerId?: string }
   | { settingId: string; equals: boolean | string | number };
 
 export interface TemplateEditorSection {

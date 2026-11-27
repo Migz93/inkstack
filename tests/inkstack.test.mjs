@@ -66,8 +66,30 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
   ]);
 
+  function solidPhoto(width, height, rgb) {
+    const png = new PNG({ width, height });
+    png.data.fill(Buffer.from([...rgb, 255]));
+    return PNG.sync.write(png);
+  }
+  const folder = path.join(directory, 'photos');
+  await mkdir(folder);
+  const red = [255, 0, 0];
+  const blue = [0, 0, 255];
+  const green = [0, 255, 0];
+  const landscape = solidPhoto(12, 8, green);
+  await Promise.all([
+    writeFile(path.join(folder, 'a.png'), solidPhoto(8, 12, red)),
+    writeFile(path.join(folder, 'b.png'), landscape),
+    writeFile(path.join(folder, 'c.png'), solidPhoto(8, 12, blue)),
+  ]);
+
   let sourceAvailable = true;
   const calendar = createServer((request, response) => {
+    if (request.url === '/landscape.png') {
+      response.setHeader('Content-Type', 'image/png');
+      response.end(landscape);
+      return;
+    }
     if (request.url === '/corrupt.png') {
       response.setHeader('Content-Type', 'image/png');
       response.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -1100,6 +1122,58 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const forecastRun = await latestHubRun();
   assert.equal(forecastRun.status, 'success');
   assert.equal(forecastRun.errorMessage, null);
+
+  const album = await save('POST', '/api/sources', {
+    name: 'Fixture album', providerId: 'folder_source', config: { path: folder, rotationMode: 'alpha' },
+  });
+  const singlePhoto = await save('POST', '/api/sources', {
+    name: 'Fixture URL photo', providerId: 'url_image',
+    config: { url: 'http://127.0.0.1:' + calendar.address().port + '/landscape.png' },
+  });
+  const folderHub = await save('POST', '/api/devices/' + device.id + '/screens', {
+    name: 'Folder Hub', width: 80, height: 48, templateId: 'hub',
+  });
+  await save('PUT', '/api/screens/' + folderHub.id + '/sources', {
+    links: [{ slotId: 'image', sourceId: album.id }],
+  });
+
+  await page.reload();
+  const folderHubName = page.getByRole('heading', { name: 'Folder Hub', exact: true }).getByRole('button');
+  const folderEditor = page.getByRole('dialog', { name: 'Edit screen: Folder Hub' });
+  async function openBackgroundSettings() {
+    await folderHubName.click();
+    await folderEditor.locator('summary').filter({ hasText: 'Background image' }).click();
+  }
+  async function saveFolderSettings() {
+    await folderEditor.getByRole('button', { name: 'Save screen' }).click();
+    await folderEditor.waitFor({ state: 'hidden' });
+  }
+  async function renderedPhotoPixels() {
+    await save('POST', '/api/generate/screen/' + folderHub.id, {});
+    const response = await request.get('/images/' + folderHub.publicToken + '.png');
+    const photo = PNG.sync.read(await response.body());
+    const pixel = (x, y) => [...photo.data.subarray((y * photo.width + x) * 4, (y * photo.width + x) * 4 + 3)];
+    return [pixel(10, 24), pixel(70, 24)];
+  }
+  await openBackgroundSettings();
+  const photoLayout = folderEditor.getByLabel('Photo Layout', { exact: true });
+  assert.equal(await photoLayout.inputValue(), 'single_photo');
+  await photoLayout.selectOption('pair_opposite_photos');
+  await saveFolderSettings();
+  assert.deepEqual(await renderedPhotoPixels(), [red, blue]);
+
+  await openBackgroundSettings();
+  await photoLayout.selectOption('match_screen');
+  await saveFolderSettings();
+  assert.deepEqual(await renderedPhotoPixels(), [green, green]);
+
+  await openBackgroundSettings();
+  await folderEditor.getByLabel('Background Image source', { exact: true }).selectOption(singlePhoto.id);
+  await photoLayout.waitFor({ state: 'hidden' });
+  await folderEditor.getByLabel('Image Fit', { exact: true }).waitFor();
+  await saveFolderSettings();
+  assert.deepEqual(await renderedPhotoPixels(), [green, green]);
+  await save('DELETE', '/api/screens/' + folderHub.id, {});
 
   await save('PUT', '/api/plugins/provider/fixture_provider/enabled', { enabled: true });
   await save('PUT', '/api/plugins/template/fixture_template/enabled', { enabled: true });

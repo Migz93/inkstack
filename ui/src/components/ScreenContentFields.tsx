@@ -147,7 +147,10 @@ export function ScreenContentFields({ template, sources, links, settings, onSlot
   function visible(setting: Setting) {
     return setting.showWhen?.every(condition => {
       if ('slotId' in condition) {
-        return selectedFor(condition.slotId).some(id => sourcesById.get(id)?.enabled);
+        return selectedFor(condition.slotId).some(id => {
+          const source = sourcesById.get(id);
+          return source?.enabled && (!condition.providerId || source.providerId === condition.providerId);
+        });
       }
       const dependency = fieldsById.get(condition.settingId);
       return dependency !== undefined && (valueOf(dependency) ?? dependency.default) === condition.equals;

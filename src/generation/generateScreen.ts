@@ -1,4 +1,4 @@
-import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
+import type { Device, Screen, RenderModel, ProviderData, PhotoSelectionRequest } from '../types.js';
 import { resolveCalendarFeedColour } from '../types/calendarFeedColours.js';
 import { getScreenSourceLinks } from '../db/repos/screensRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
@@ -58,6 +58,14 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
+function folderPhotoSelection(screen: Screen): PhotoSelectionRequest | undefined {
+  const mode = screen.templateSettings.photoLayout;
+  if (mode !== 'match_screen' && mode !== 'pair_opposite_photos') return undefined;
+  const { width, height } = screen;
+  const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
+  return { screenId: screen.id, mode, orientation };
+}
+
 export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
@@ -81,9 +89,12 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
+      const photoSelection = isBuiltInHub && slot.slotId === 'image' && source.providerId === 'folder_source'
+        ? folderPhotoSelection(screen)
+        : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
-        const result = await fetchProviderData(source, { forecast });
+        const result = await fetchProviderData(source, { forecast, photoSelection });
         if (result === null) throw new Error('Provider is unavailable');
         sourcesFetched++;
         if (slot.category === 'calendar' && Array.isArray(result)) {
@@ -128,7 +139,12 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
     const { imageBuffer: renderedImage, renderedHubSlots } = await renderScreen(screen.templateId, renderModel);
     for (const [slotId, name] of hubSources) {
       if (!warnings.has(slotId) && !renderedHubSlots.includes(slotId)) {
-        warnings.set(slotId, `No displayable content from source "${name}"`);
+        const image = sourceDataBySlot[slotId];
+        const hasNoMatchingPhoto = slotId === 'image' && screen.templateSettings.photoLayout === 'match_screen' &&
+          !Array.isArray(image) && image && 'photos' in image && image.photos.length === 0;
+        warnings.set(slotId, hasNoMatchingPhoto
+          ? `No photos match this screen orientation in source "${name}"`
+          : `No displayable content from source "${name}"`);
       }
     }
     if (hubSources.size && !renderedHubSlots.length) {

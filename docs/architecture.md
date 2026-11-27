@@ -28,6 +28,8 @@ Use `fullWidth: true` for a setting that should occupy its own row in a section.
 A setting can specify `showWhen` conditions. All conditions must match:
 
 - `{ "slotId": "clock" }` matches when the slot has an enabled source.
+- `{ "slotId": "image", "providerId": "folder_source" }` matches an enabled
+  source from that provider assigned to the slot.
 - `{ "settingId": "showTime", "equals": true }` matches the draft value or
   its manifest default. `equals` accepts a boolean, string, or number.
 

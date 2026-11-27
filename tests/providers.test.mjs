@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PNG } from 'pngjs';
+import { chromium } from 'playwright';
 import { parseCalendar } from '../src/providers/ical_url/ical_url.js';
 import { fetchData as fetchMeteo, fetchForecast as forecastMeteo } from '../src/providers/openmeteo/openmeteo.js';
 import { fetchData as fetchWeatherMap, fetchForecast as forecastWeatherMap } from '../src/providers/openweathermap/openweathermap.js';
-import { fetchData as fetchFolder } from '../src/providers/folder_source/folder_source.js';
+import { fetchData as fetchFolder, selectPhotos } from '../src/providers/folder_source/folder_source.js';
 import { fetchData as fetchTime } from '../src/providers/system_time/system_time.js';
 import { resolveProviderConfig } from '../dist/plugins/providerConfig.js';
 
@@ -151,6 +152,54 @@ test('folder rotation is per source and remote images stay valid in the cache', 
   body = Buffer.from('invalid payload');
   await assert.rejects(fetchData({ url }, 'Fixture'), /signature/);
   assert.deepEqual(await readFile(photo.imageLocalPath), image);
+});
+
+test('folder photo selection matches screen orientation and consumes distinct pairs', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-album-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const writePng = (name, width, height) => writeFile(path.join(directory, name), PNG.sync.write(new PNG({ width, height })));
+  await writePng('a.png', 8, 12);
+  await writePng('b.png', 12, 8);
+  await writePng('c.png', 8, 12);
+  await writePng('d.png', 8, 8);
+  await writeFile(path.join(directory, 'corrupt.png'), '');
+  const options = { path: directory, rotationMode: 'alpha' };
+  const pick = async (mode, orientation, screenId) => {
+    const result = await selectPhotos(options, 'Album', 'shared', { mode, orientation, screenId });
+    return { ...result, photos: result.photos.map(photo => path.basename(photo.imageLocalPath)) };
+  };
+
+  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['b.png'] });
+  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'second'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['d.png'], fit: 'contain' });
+  assert.deepEqual(await pick('pair_opposite_photos', 'landscape', 'first'), { photos: ['a.png', 'c.png'] });
+  assert.deepEqual(await pick('pair_opposite_photos', 'portrait', 'portrait'), { photos: ['a.png'] });
+  assert.deepEqual(await pick('pair_opposite_photos', 'portrait', 'portrait'), { photos: ['b.png'], fit: 'contain' });
+  assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: ['b.png'] });
+  await rm(path.join(directory, 'b.png'));
+  assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: [] });
+  await writePng('b.png', 8, 12);
+  assert.deepEqual(await pick('match_screen', 'landscape', 'strict'), { photos: [] });
+});
+
+test('folder photo selection follows JPEG camera rotation metadata', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-rotated-photo-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 12, height: 8 } });
+  const image = await page.screenshot({ type: 'jpeg' });
+  // Inject an EXIF orientation of 6 into a landscape JPEG to make it visibly portrait.
+  const exif = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000', 'hex');
+  const file = path.join(directory, 'rotated.jpg');
+  await writeFile(file, Buffer.concat([image.subarray(0, 2), exif, image.subarray(2)]));
+  const options = { path: directory, rotationMode: 'alpha' };
+  const request = { screenId: 'portrait', mode: 'match_screen', orientation: 'portrait' };
+  assert.deepEqual((await selectPhotos(options, 'Album', 'rotated', request)).photos, [
+    { imageLocalPath: file, sourceName: 'Album' },
+  ]);
+  assert.deepEqual((await selectPhotos(options, 'Album', 'rotated', { ...request, orientation: 'landscape' })).photos, []);
 });
 
 test('clock and configurable providers apply timezone, typed defaults, and zero values', async () => {

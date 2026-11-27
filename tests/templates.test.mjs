@@ -205,3 +205,26 @@ test('Hub keeps the daily bar compact and fits clock and weather across display 
   assert.equal(await page.locator('.temperature, .weather-status').count(), 0);
   assert.equal(await page.locator('.weather-details').textContent(), '0% humidity');
 });
+
+test('Hub lays photo pairs across the short side and fits a single remaining photo', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 480 } });
+  await page.setContent(await readFile('src/templates/hub/hub.html', 'utf8'));
+  await page.addStyleTag({ content: 'html, body { height: 100%; }' });
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const photo = { imageDataUrl: canvas.toDataURL() };
+    window.render({ sourceDataBySlot: { image: { photos: [photo, photo] } } });
+  });
+  const photos = page.locator('.background-image img');
+  assert.equal(await photos.count(), 2);
+  assert.deepEqual(await photos.nth(0).boundingBox(), { x: 0, y: 0, width: 400, height: 480 });
+  assert.deepEqual(await photos.nth(1).boundingBox(), { x: 400, y: 0, width: 400, height: 480 });
+  await page.setViewportSize({ width: 480, height: 800 });
+  assert.deepEqual(await photos.nth(0).boundingBox(), { x: 0, y: 0, width: 480, height: 400 });
+  assert.deepEqual(await photos.nth(1).boundingBox(), { x: 0, y: 400, width: 480, height: 400 });
+  await photos.nth(0).evaluate(photo => photo.remove());
+  assert.deepEqual(await photos.boundingBox(), { x: 0, y: 0, width: 480, height: 800 });
+  assert.equal(await photos.evaluate(photo => getComputedStyle(photo).objectFit), 'contain');
+});

@@ -1,5 +1,5 @@
 import { resolveProviderConfig } from '../plugins/providerConfig.js';
-import type { Source, ProviderData, WeatherData } from '../types.js';
+import type { Source, ProviderData, WeatherData, ImageSelectionData, PhotoSelectionRequest } from '../types.js';
 import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
 import path from 'path';
 
@@ -8,6 +8,8 @@ const providerModules = new Map<string, ProviderModule>();
 
 interface ProviderModule {
   fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string) => Promise<ProviderData>;
+  selectPhotos?: (config: Record<string, unknown>, instanceName: string, instanceId: string,
+    selection: PhotoSelectionRequest) => Promise<ImageSelectionData>;
   fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
 }
 
@@ -32,6 +34,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
 
     const providerModule: ProviderModule = {
       fetchData: module.fetchData,
+      selectPhotos: typeof module.selectPhotos === 'function' ? module.selectPhotos : undefined,
       fetchForecast: typeof module.fetchForecast === 'function' ? module.fetchForecast : undefined,
     };
 
@@ -43,7 +46,10 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
   }
 }
 
-export async function fetchProviderData(source: Source, { forecast = false } = {}): Promise<ProviderData | null> {
+export async function fetchProviderData(
+  source: Source,
+  { forecast = false, photoSelection }: { forecast?: boolean; photoSelection?: PhotoSelectionRequest } = {},
+): Promise<ProviderData | null> {
   const module = await loadProviderModule(source.providerId);
   if (!module) {
     return null;
@@ -54,6 +60,9 @@ export async function fetchProviderData(source: Source, { forecast = false } = {
   const resolved = resolveProviderConfig(manifest, source.config);
   if ('error' in resolved) throw new Error(resolved.error);
   if (forecast) return module.fetchForecast ? module.fetchForecast(resolved.config) : null;
+  if (photoSelection && module.selectPhotos) {
+    return module.selectPhotos(resolved.config, source.name, source.id, photoSelection);
+  }
   return module.fetchData(resolved.config, source.name, source.id);
 }
 

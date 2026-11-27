@@ -32,7 +32,7 @@ const templateSlotSchema = z.object({
 });
 
 const templateEditorCondition = z.union([
-  z.strictObject({ slotId: z.string().min(1) }),
+  z.strictObject({ slotId: z.string().min(1), providerId: z.string().min(1).optional() }),
   z.strictObject({ settingId: z.string().min(1), equals: z.union([z.boolean(), z.string(), z.number()]) }),
 ]);
 
