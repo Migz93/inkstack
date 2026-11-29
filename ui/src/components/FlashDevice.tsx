@@ -294,7 +294,7 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
       {!supported ? (
         <div role="status" className="space-y-2 text-sm">
           <p>Open Inkstack over HTTPS or localhost in desktop Chrome or Edge to use USB flashing.</p>
-          <p className="text-muted-foreground">Plug the board into the computer running this browser. An HTTP-only server can be accessed through an SSH tunnel to localhost; see the <a className="underline" href="https://github.com/Migz93/inkstack/blob/rebuild/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
+          <p className="text-muted-foreground">Plug the board into the computer running this browser. An HTTP-only server can be accessed through an SSH tunnel to localhost; see the <a className="underline" href="https://github.com/Migz93/inkstack/blob/develop/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
         </div>
       ) : stage === 'done' ? (
         <p role="status" className="text-sm">{usingSavedSettings
