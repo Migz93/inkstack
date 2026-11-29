@@ -1402,6 +1402,65 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const readKeySetting = () => withDatabase(db =>
     db.prepare('SELECT value_json FROM settings WHERE key = ?').get(keySetting)?.value_json, true);
 
+  await t.test('generation history gives distinct credential recovery instructions', async () => {
+    const photoConfig = { url: 'http://127.0.0.1:' + calendar.address().port + '/landscape.png' };
+    const photo = await save('POST', '/api/sources', {
+      name: 'Credential recovery photo', providerId: 'url_image', config: photoConfig,
+    });
+    const recoveryHub = await save('POST', '/api/devices/' + device.id + '/screens', {
+      name: 'Credential recovery Hub', width: 320, height: 192, templateId: 'hub',
+    });
+    const links = [{ slotId: 'image', sourceId: photo.id }, { slotId: 'clock', sourceId: clockSource.id }];
+    await save('PUT', '/api/screens/' + recoveryHub.id + '/sources', { links });
+    const generateUrl = '/api/generate/screen/' + recoveryHub.id;
+    const keyValue = readKeySetting();
+    const updateKey = value => withDatabase(db => db.prepare('UPDATE settings SET value_json = ? WHERE key = ?')
+      .run(value, keySetting));
+
+    withDatabase(db => db.prepare("UPDATE sources SET config_json = json_set(config_json, '$.url.tag', ?) WHERE id = ?")
+      .run('damaged-fixture-tag', photo.id));
+    await save('POST', generateUrl, {});
+    const partial = await latestHubRun();
+    assert.equal(partial.status, 'success');
+    assert.match(partial.errorMessage, /Source "Credential recovery photo".*Re-enter it in Sources/);
+    assert(!partial.errorMessage.includes('damaged-fixture-tag'));
+
+    await save('PUT', '/api/sources/' + photo.id, { config: photoConfig });
+    await save('POST', generateUrl, {});
+    assert.equal((await latestHubRun()).errorMessage, null);
+
+    await save('PUT', '/api/screens/' + recoveryHub.id + '/sources', { links: links.slice(0, 1) });
+    try {
+      for (const invalidKey of [JSON.stringify('invalid-fixture-key'), undefined]) {
+        if (invalidKey === undefined) {
+          withDatabase(db => db.prepare('DELETE FROM settings WHERE key = ?').run(keySetting));
+        } else {
+          updateKey(invalidKey);
+        }
+        const failed = await request.post(generateUrl, { data: {} });
+        assert.equal(failed.status(), 400);
+        const run = await latestHubRun();
+        assert.equal(run.status, 'failed');
+        assert.match(run.errorMessage, /Source "Credential recovery photo".*Restore a complete Inkstack database backup/);
+        assert(!run.errorMessage.includes('Re-enter'));
+      }
+    } finally {
+      withDatabase(db => db.prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)')
+        .run(keySetting, keyValue));
+    }
+
+    await page.goto('/devices/' + device.id);
+    await page.getByRole('tab', { name: 'History' }).click();
+    const newestRun = page.getByRole('list', { name: 'Generation runs' }).getByRole('listitem').first();
+    await newestRun.getByRole('button', { name: 'Details', exact: true }).click();
+    await newestRun.getByText('Restore a complete Inkstack database backup', { exact: false }).waitFor();
+    await save('POST', generateUrl, {});
+    assert.equal((await latestHubRun()).errorMessage, null);
+    await save('DELETE', '/api/screens/' + recoveryHub.id, {});
+    await save('DELETE', '/api/sources/' + photo.id, {});
+    await page.goto('/devices/' + device.id);
+  });
+
   await t.test('encrypts and redacts provider secrets and preserves them on edit', async () => {
     const weather = await save('POST', '/api/sources', {
       name: 'Synthetic weather key', providerId: 'openweathermap', config: { apiKey: 'original-weather-key', lat: 0, lon: 0 },
@@ -1511,7 +1570,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       data: { providerId: 'smb_folder', sourceId: source.id, config: source.config },
     });
     assert.equal(missingKey.status(), 400);
-    assert.match((await missingKey.json()).error, /Could not open the saved SMB password/);
+    assert.match((await missingKey.json()).error, /Restore a complete Inkstack database backup/);
     const saveWithoutKey = await request.post('/api/sources', {
       data: { name: 'Missing-key test', providerId: 'smb_folder', config },
     });

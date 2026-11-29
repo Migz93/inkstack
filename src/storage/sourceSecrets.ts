@@ -7,6 +7,7 @@ import type { Source } from '../types.js';
 import { CONFIG_DIR } from './paths.js';
 
 const KEY_SETTING = 'storage.sourceCredentialsKey';
+const RESTORE_CREDENTIALS_KEY = 'The credentials key is missing or invalid. Restore a complete Inkstack database backup that contains the matching key.';
 export const HARDWARE_SETUP_DEFAULTS_SETTING = 'hardware.setupDefaults';
 const hardwareWifiScope = Buffer.from(JSON.stringify([HARDWARE_SETUP_DEFAULTS_SETTING, 'password']));
 const CLEANUP_SETTING = 'storage.sourceCredentialsCleanup';
@@ -49,9 +50,14 @@ function readDatabaseKey(): Buffer | undefined {
     | { value_json: string }
     | undefined;
   if (!row) return;
-  const key: unknown = JSON.parse(row.value_json);
+  let key: unknown;
+  try {
+    key = JSON.parse(row.value_json);
+  } catch {
+    throw new SourceCredentialError(RESTORE_CREDENTIALS_KEY);
+  }
   if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) {
-    throw new Error('Stored source credentials key is invalid');
+    throw new SourceCredentialError(RESTORE_CREDENTIALS_KEY);
   }
   return Buffer.from(key, 'hex');
 }
@@ -164,13 +170,16 @@ export function openSourceCredential(source: SourceConfig, field: string): strin
   if (typeof value === 'string' && isSmbPassword(source, field)) {
     throw new SourceCredentialError('The saved SMB password uses an old format. See the Inkstack deployment guide to restore this backup.');
   }
+  const key = readDatabaseKey();
+  if (!key) throw new SourceCredentialError(RESTORE_CREDENTIALS_KEY);
   try {
-    const key = readDatabaseKey();
-    if (!key) throw new Error('Missing source credentials key');
     return decryptCredential(source, field, value, key);
   } catch {
     const label = isSmbPassword(source, field) ? 'SMB password' : 'source credential';
-    throw new SourceCredentialError('Could not open the saved ' + label + '. Restore the database with its credentials key.');
+    throw new SourceCredentialError(
+      'Could not open the saved ' + label + '. Re-enter it in Sources and generate again. ' +
+      'If several saved credentials fail, restore a complete database backup with the matching key.',
+    );
   }
 }
 

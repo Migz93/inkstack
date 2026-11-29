@@ -7,6 +7,7 @@ import { fetchProviderData } from './providersRunner.js';
 import { renderScreen } from '../render/playwright.js';
 import { atomicWriteFile } from '../storage/atomicWrite.js';
 import { getOutputPath } from '../storage/paths.js';
+import { SourceCredentialError } from '../storage/sourceSecrets.js';
 import { processEinkImage } from './einkProcessorLab.js';
 import { PNG } from 'pngjs';
 
@@ -102,9 +103,11 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
         } else {
           data.push(result);
         }
-      } catch {
+      } catch (cause) {
         const message = forecast ? 'Unable to load today’s forecast from' : 'Unable to load source';
-        const error = `${message} "${source.name}"`;
+        const error = cause instanceof SourceCredentialError
+          ? `Source "${source.name}" could not load. ${cause.message}`
+          : `${message} "${source.name}"`;
         if (!isBuiltInHub || slot.min > 0) return { success: false, error };
         warnings.set(slot.slotId, error);
       }
