@@ -4,7 +4,7 @@ on:
   push:
     branches: [rebuild]
     paths:
-      - 'firmware/inkstack_ee04/**'
+      - 'firmware/**'
       - '.github/workflows/firmware.yml'
   workflow_dispatch:
 
@@ -32,10 +32,11 @@ jobs:
           "$RUNNER_TEMP/arduino-cli/arduino-cli" lib install ArduinoJson@7.4.2
       - name: Compile EE04 firmware
         run: |
-          "$RUNNER_TEMP/arduino-cli/arduino-cli" compile --fqbn esp32:esp32:XIAO_ESP32S3_Plus \
-            --output-dir "$RUNNER_TEMP/inkstack-ee04" firmware/inkstack_ee04
+          ARDUINO_CLI="$RUNNER_TEMP/arduino-cli/arduino-cli" sh firmware/build-ee04.sh "$RUNNER_TEMP/inkstack-ee04"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: inkstack-ee04-usb
-          path: ${{ runner.temp }}/inkstack-ee04/inkstack_ee04.ino.merged.bin
+          path: |
+            ${{ runner.temp }}/inkstack-ee04/inkstack_ee04.ino.merged.bin
+            ${{ runner.temp }}/inkstack-ee04/*-LICENSE.txt
           if-no-files-found: error

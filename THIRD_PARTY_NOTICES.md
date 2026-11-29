@@ -1,5 +1,10 @@
 # Third-party notices
 
+The EE04 firmware uses [Seeed_GFX2](https://github.com/Seeed-Studio/Seeed_GFX2)
+under its upstream MIT and third-party terms and [PNGdec](https://github.com/bitbank2/PNGdec)
+under Apache 2.0. The firmware build ships both upstream licence files alongside
+its binaries.
+
 Inkstack's six-colour processing in `src/generation/einkProcessorLab.ts`
 draws on [E-Ink-Picture-Processor](https://github.com/asterias42/E-Ink-Picture-Processor).
 The upstream licence follows.

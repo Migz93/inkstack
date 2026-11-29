@@ -9,6 +9,8 @@ import { Label } from './ui/label';
 
 const downloadLabels = {
   received: 'PNG received',
+  displayed: 'Image displayed',
+  display_failed: 'Display refresh failed',
   unavailable: 'Image unavailable',
   failed: 'Download failed',
 };
@@ -17,6 +19,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [boards, setBoards] = useState<BoardProfile[]>([]);
   const [connection, setConnection] = useState<HardwareConnection | null>(null);
   const [boardId, setBoardId] = useState('');
+  const [screenProfileId, setScreenProfileId] = useState('');
   const [credential, setCredential] = useState('');
   const [busy, setBusy] = useState(false);
   const [setupBusy, setSetupBusy] = useState(false);
@@ -44,7 +47,9 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
       if (!active) return;
       setBoards(profiles);
       setConnection(hardware);
-      setBoardId(hardware?.boardId ?? profiles[0]?.id ?? '');
+      const board = profiles.find(profile => profile.id === hardware?.boardId) ?? profiles[0];
+      setBoardId(board?.id ?? '');
+      setScreenProfileId(hardware?.screenProfileId ?? board?.screens[0]?.id ?? '');
       setLoaded(true);
     }).catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
@@ -81,7 +86,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   function createCredential() {
     return update(async () => {
       setCredential('');
-      const { credential } = await api.createDeviceCredential(deviceId, boardId);
+      const { credential } = await api.createDeviceCredential(deviceId, boardId, panel?.id);
       setCredential(credential);
       setConnection(await api.getHardware(deviceId));
     });
@@ -96,6 +101,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   }
 
   const board = boards.find(profile => profile.id === boardId);
+  const panel = board?.screens.find(screen => screen.id === screenProfileId) ?? board?.screens[0];
   const hardwareMatchesSelection = connection && connection.boardId === boardId;
   const status = pollError ? 'Status unavailable' : connectionStatus(connection?.lastSeenAt ?? null, now);
   const provisionCommand = JSON.stringify({
@@ -162,12 +168,17 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                     <p className="font-medium">{downloadLabels[assignment.status]}</p>
                     <p className="text-xs text-muted-foreground">Last report: <time dateTime={assignment.reportedAt} title={new Date(assignment.reportedAt).toLocaleString()}>{timeAgo(assignment.reportedAt, now)}</time></p>
                     {assignment.status === 'unavailable' && <p>Generate this screen’s image in Inkstack. The board will retry automatically.</p>}
+                    {assignment.status === 'display_failed' && (
+                      <p>Check the panel connection and use a {panel?.width} × {panel?.height} Inkstack screen.</p>
+                    )}
                     {assignment.status === 'failed' && <p>The board could not complete the download. Check network access and the generated image; it will retry automatically.</p>}
                   </> : <p>Waiting for download report. Allow up to two check-ins after assigning a generated image.</p>}
                 </div>
               </div>;
             })}
-            <p className="text-xs text-muted-foreground">PNG received confirms image delivery. Panel rendering is not implemented in the current bench firmware.</p>
+            <p className="text-xs text-muted-foreground">
+              Older firmware reports PNG received. Display firmware reports Image displayed after a refresh.
+            </p>
           </section>}
 
           <section aria-label="Board setup" className="space-y-4 border-t pt-5">
@@ -177,13 +188,28 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               <Label htmlFor="hardware-board">Board</Label>
               <select id="hardware-board" value={boardId} disabled={controlsBusy}
                 className="block w-full rounded-md border bg-background p-2"
-                onChange={event => { setBoardId(event.target.value); setCredential(''); }}>
+                onChange={event => {
+                  setBoardId(event.target.value);
+                  setScreenProfileId('');
+                  setCredential('');
+                }}>
                 {boards.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
             </div>
-            {board && <FlashDevice key={deviceId + board.id} deviceId={deviceId} board={board}
-              alreadyPaired={!!connection} onConnection={receiveConnection} onBusyChange={setSetupBusy} disabled={busy} />}
-            {board && <details className="space-y-3 rounded-md border p-3">
+            {board && panel && <>
+              <div className="space-y-2">
+                <Label htmlFor="hardware-screen">Screen</Label>
+                <select id="hardware-screen" value={panel.id} disabled={controlsBusy}
+                  className="block w-full rounded-md border bg-background p-2"
+                  onChange={event => { setScreenProfileId(event.target.value); setCredential(''); }}>
+                  {board.screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name}</option>)}
+                </select>
+              </div>
+              <FlashDevice key={deviceId + '/' + board.id + '/' + panel.id} deviceId={deviceId}
+                board={board} screen={panel} alreadyPaired={!!connection} onConnection={receiveConnection}
+                onBusyChange={setSetupBusy} disabled={busy} />
+            </>}
+            {board && panel && <details className="space-y-3 rounded-md border p-3">
               <summary className="cursor-pointer text-sm font-medium">Display connection guide</summary>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <div className="rounded border bg-muted px-3 py-2">
@@ -191,7 +217,10 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   <div className="text-muted-foreground">{board.chip}</div>
                 </div>
                 <span aria-hidden>→</span>
-                <div className="rounded border px-3 py-2">{board.connectors.join(' or ')}</div>
+                <div className="rounded border px-3 py-2">
+                  <div className="font-medium">{panel.name}</div>
+                  <div className="text-muted-foreground">{panel.width} × {panel.height} · {panel.connector}</div>
+                </div>
               </div>
               <p className="text-sm">{board.setup}</p>
               <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">Board photos and wiring guide</a>

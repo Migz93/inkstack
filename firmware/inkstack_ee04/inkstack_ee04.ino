@@ -2,16 +2,19 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
+#include <memory>
 
 #include "BoardProfile.h"
+#include "Panel.h"
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.2.0-setup";
+constexpr char FIRMWARE_VERSION[] = "0.3.0-spectra6";
 constexpr uint32_t CHECK_IN_INTERVAL_MS = 30000;
 constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 15000;
 constexpr size_t MAX_COMMAND = 1024;
-constexpr size_t MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+constexpr size_t MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 constexpr size_t OUTPUT_COUNT = sizeof(BOARD_OUTPUTS) / sizeof(BOARD_OUTPUTS[0]);
 
 struct Settings {
@@ -34,9 +37,12 @@ bool oversized = false;
 bool configured = false;
 uint32_t lastAttempt = 0;
 uint32_t lastReconnect = 0;
+String displayedPath;
+String displayedETag;
 
 class PngSink : public Stream {
  public:
+  PngSink(uint8_t *buffer, size_t capacity) : buffer(buffer), capacity(capacity) {}
   using Print::write;
   int available() override { return 0; }
   int read() override { return -1; }
@@ -45,23 +51,19 @@ class PngSink : public Stream {
   size_t write(uint8_t byte) override { return write(&byte, 1); }
 
   size_t write(const uint8_t *data, size_t length) override {
-    if (length > MAX_IMAGE_BYTES - received) return 0;
-    for (size_t i = 0; i < length && received + i < sizeof(header); ++i) {
-      header[received + i] = data[i];
-    }
+    if (length > capacity - received) return 0;
+    memcpy(buffer + received, data, length);
     received += length;
     return length;
   }
 
-  bool complete(int copied, int expected) const {
-    static constexpr uint8_t PNG_HEADER[] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-    return copied >= 0 && static_cast<size_t>(copied) == received &&
-           received > sizeof(header) && (expected < 0 || copied == expected) &&
-           memcmp(header, PNG_HEADER, sizeof(PNG_HEADER)) == 0;
+  bool complete(int copied) const {
+    return copied >= 0 && static_cast<size_t>(copied) == capacity && received == capacity;
   }
 
  private:
-  uint8_t header[8] = {};
+  uint8_t *buffer;
+  size_t capacity;
   size_t received = 0;
 };
 
@@ -111,6 +113,8 @@ void configureFromUsb(const String &json) {
   settings = candidate;
   configured = true;
   for (auto &report : reports) report = {};
+  displayedPath = "";
+  displayedETag = "";
   WiFi.disconnect();
   connectWifi();
   Serial.println("INKSTACK_SAVED");
@@ -145,19 +149,37 @@ const char *downloadImage(const String &path) {
   WiFiClient client;
   HTTPClient http;
   if (!beginRequest(http, client, path)) return "failed";
+  const char *headers[] = { "ETag" };
+  http.collectHeaders(headers, 1);
+  const bool cached = displayedPath == path && !displayedETag.isEmpty();
+  if (cached) http.addHeader("If-None-Match", displayedETag);
   const int status = http.GET();
   const int expected = http.getSize();
-  const char *result = "failed";
-
-  if (status == HTTP_CODE_NOT_FOUND) {
-    result = "unavailable";
-  } else if (status == HTTP_CODE_OK && expected <= static_cast<int>(MAX_IMAGE_BYTES)) {
-    PngSink sink;
-    const int copied = http.writeToStream(&sink);
-    if (sink.complete(copied, expected)) result = "received";
+  const String etag = http.header("ETag");
+  if (status != HTTP_CODE_OK || expected < 1 || expected > static_cast<int>(MAX_IMAGE_BYTES)) {
+    http.end();
+    if (status == HTTP_CODE_NOT_MODIFIED && cached) return "displayed";
+    return status == HTTP_CODE_NOT_FOUND ? "unavailable" : "failed";
   }
+
+  std::unique_ptr<uint8_t, decltype(&free)> png(
+      static_cast<uint8_t *>(heap_caps_malloc(expected, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), free);
+  if (!png) {
+    http.end();
+    Serial.println("Could not allocate display image buffer in PSRAM.");
+    return "display_failed";
+  }
+  PngSink sink(png.get(), expected);
+  const int copied = http.writeToStream(&sink);
   http.end();
-  return result;
+  if (!sink.complete(copied)) return "failed";
+  displayedPath = "";
+  displayedETag = "";
+  if (!refreshPanel(png.get(), copied)) return "display_failed";
+
+  displayedPath = path;
+  displayedETag = etag;
+  return "displayed";
 }
 
 bool fetchAssignments(JsonDocument &assignments) {
@@ -213,8 +235,9 @@ void checkIn() {
       const String imagePath = output["screen"]["imagePath"] | "";
       const String expectedPath = String("/api/firmware/v1/outputs/") + BOARD_OUTPUTS[i] + "/" + screenId + ".png";
       if (screenId.length() == 36 && imagePath == expectedPath) {
-        reports[i] = { screenId, downloadImage(imagePath) };
-        Serial.printf("%s PNG: %s\n", BOARD_OUTPUTS[i], reports[i].status);
+        const bool compatible = output["screen"]["width"] == PANEL_WIDTH && output["screen"]["height"] == PANEL_HEIGHT;
+        reports[i] = { screenId, compatible ? downloadImage(imagePath) : "display_failed" };
+        Serial.printf("%s image: %s\n", BOARD_OUTPUTS[i], reports[i].status);
       }
       break;
     }

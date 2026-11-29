@@ -1,6 +1,5 @@
-import type { BoardProfile } from './api';
+import type { HardwareScreenProfile } from './api';
 
-type FlashProfile = BoardProfile['flash'];
 type Port = ConstructorParameters<typeof import('esptool-js').Transport>[0];
 type Serial = { requestPort(): Promise<Port> };
 
@@ -45,13 +44,14 @@ export interface WifiSettings {
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 
 export async function flashFirmware(
-  port: Port, boardId: string, profile: FlashProfile, progress: (percent: number) => void,
+  port: Port, boardId: string, screen: HardwareScreenProfile, progress: (percent: number) => void,
   observe: UsbObserver = ignoreDiagnostic,
 ) {
+  const profile = screen.flash;
   observe({ message: 'Loading firmware files from Inkstack.' });
   const files = await Promise.all(profile.files.map(async file => {
-    const response = await fetch('/api/hardware/firmware/' + encodeURIComponent(boardId) + '/' + encodeURIComponent(file.name));
-    if (!response.ok) throw new Error('Inkstack could not load the firmware for this board.');
+    const response = await fetch('/api/hardware/firmware/' + encodeURIComponent(boardId) + '/' + encodeURIComponent(screen.id) + '/' + encodeURIComponent(file.name));
+    if (!response.ok) throw new Error('Inkstack could not load the firmware for this board and screen.');
     const data = new Uint8Array(await response.arrayBuffer());
     if (!data.length || data.length > 4 * 1024 * 1024) throw new Error('The firmware file has an invalid size.');
     return { address: file.address, data };

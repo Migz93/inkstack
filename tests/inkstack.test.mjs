@@ -64,7 +64,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       path.join(fonts, 'Fixture Mono.ttf')),
   ]);
   await mkdir(app);
-  const binaries = path.join(app, 'firmware', 'seeed-ee04');
+  const binaries = path.join(app, 'firmware', 'seeed-ee04', 'gdep073e01');
   await mkdir(binaries, { recursive: true });
   for (const name of ['bootloader.bin', 'partitions.bin', 'boot-app.bin', 'application.bin']) {
     await writeFile(path.join(binaries, name), Buffer.from([0xe9, 1, 2, 3]));
@@ -581,7 +581,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('tab', { name: 'Hardware' }).click();
     await page.getByLabel('Board', { exact: true }).selectOption(boardId);
     await page.getByText('Display connection guide', { exact: true }).click();
-    await page.getByText('24-pin FPC or 50-pin FPC').waitFor();
+    await page.getByText('800 × 480 · 50-pin FPC', { exact: true }).waitFor();
+    await page.getByLabel('Screen', { exact: true }).selectOption('gdep073e01');
+    assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/unknown/application.bin')).status(), 404);
+    assert.equal((await request.post(hardwarePath + '/credential', { data: { boardId, screenId: 'unknown' } })).status(), 400);
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'serial', {
@@ -667,6 +670,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 
     const previousConnection = await (await request.get(hardwarePath)).json();
+    assert.equal(previousConnection.screenProfileId, 'gdep073e01');
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.getByLabel('Wi-Fi password').fill('fixture password');
@@ -738,6 +742,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert(!JSON.stringify(status).includes(token));
     await page.getByText('-61 dBm', { exact: true }).waitFor();
     await page.getByText('PNG received', { exact: true }).waitFor();
+    const displayed = await post({
+      ...bench, firmwareVersion: '0.3.0-spectra6',
+      results: [{ outputId: 'display', screenId: screen.id, status: 'displayed' }],
+    });
+    assert.equal(displayed.status(), 200);
+    await page.getByText('Image displayed', { exact: true }).waitFor();
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
     await page.getByRole('region', { name: 'Device connection' }).getByText('Offline', { exact: true }).waitFor();

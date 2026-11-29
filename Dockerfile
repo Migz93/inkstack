@@ -12,12 +12,14 @@ RUN set -eu; \
     arduino-cli core install esp32:esp32@3.3.11; \
     arduino-cli lib install ArduinoJson@7.4.2
 COPY firmware/inkstack_ee04 /src/inkstack_ee04
-RUN arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3_Plus --output-dir /tmp/ee04 /src/inkstack_ee04 \
-    && install -d /out/seeed-ee04 \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bootloader.bin /out/seeed-ee04/bootloader.bin \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.partitions.bin /out/seeed-ee04/partitions.bin \
-    && install -m 644 /opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin /out/seeed-ee04/boot-app.bin \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bin /out/seeed-ee04/application.bin
+COPY firmware/build-ee04.sh /src/build-ee04.sh
+RUN sh /src/build-ee04.sh /tmp/ee04 \
+    && install -d /out/seeed-ee04/gdep073e01 \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bootloader.bin /out/seeed-ee04/gdep073e01/bootloader.bin \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.partitions.bin /out/seeed-ee04/gdep073e01/partitions.bin \
+    && install -m 644 /opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin /out/seeed-ee04/gdep073e01/boot-app.bin \
+    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bin /out/seeed-ee04/gdep073e01/application.bin \
+    && install -m 644 /tmp/ee04/*-LICENSE.txt /out/seeed-ee04/gdep073e01/
 
 FROM node:22.23.5-bookworm AS backend
 WORKDIR /app

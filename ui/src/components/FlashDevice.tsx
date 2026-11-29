@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, type BoardProfile, type HardwareConnection } from '../lib/api';
+import { api, type BoardProfile, type HardwareConnection, type HardwareScreenProfile } from '../lib/api';
 import { flashFirmware, getSerial, provisionFirmware, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -30,9 +30,10 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   return { ssid, password, server: address.origin };
 }
 
-export function FlashDevice({ deviceId, board, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
+export function FlashDevice({ deviceId, board, screen, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
   deviceId: string;
   board: BoardProfile;
+  screen: HardwareScreenProfile;
   alreadyPaired: boolean;
   onConnection: (connection: HardwareConnection | null) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -138,13 +139,13 @@ export function FlashDevice({ deviceId, board, alreadyPaired, onConnection, onBu
       log('USB port selected.');
       if (!completedFlash) {
         setStage('flashing');
-        await flashFirmware(port, board.id, board.flash, setPercentage, observe);
+        await flashFirmware(port, board.id, screen, setPercentage, observe);
         setCompletedFlash(true);
       }
       await provisionFirmware(port, board.id, wifi, async () => {
         baseline.current = (await api.getHardware(deviceId))?.lastSeenAt ?? null;
         if (!credential.current) {
-          credential.current = (await api.createDeviceCredential(deviceId, board.id)).credential;
+          credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id)).credential;
           onConnection(await api.getHardware(deviceId));
         }
         return credential.current;

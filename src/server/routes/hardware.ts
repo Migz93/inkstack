@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
 import { getScreenById } from '../../db/repos/screensRepo.js';
@@ -9,7 +9,7 @@ import {
 } from '../../hardware/devices.js';
 import { APP_DIR, getOutputPath } from '../../storage/paths.js';
 
-const boardInput = z.object({ boardId: z.string() });
+const boardInput = z.object({ boardId: z.string(), screenId: z.string().optional() });
 const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
 const checkInInput = z.object({
   boardId: z.string(),
@@ -20,7 +20,7 @@ const checkInInput = z.object({
   results: z.array(z.object({
     outputId: z.string().min(1).max(32),
     screenId: z.uuid(),
-    status: z.enum(['received', 'unavailable', 'failed']),
+    status: z.enum(['received', 'displayed', 'display_failed', 'unavailable', 'failed']),
   })).max(8).default([]),
 });
 
@@ -33,19 +33,27 @@ hardwareAdminRouter.use((_req, res, next) => {
 });
 
 hardwareAdminRouter.get('/boards', (_req, res) => res.json(boards));
-hardwareAdminRouter.get('/firmware/:boardId/:file', (req, res, next) => {
+const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: string }> = (req, res, next) => {
   const board = getBoard(req.params.boardId);
-  const file = board?.flash.files.find(entry => entry.name === req.params.file);
-  if (!board || !file) return res.sendStatus(404);
+  const screen = req.params.screenId
+    ? board?.screens.find(item => item.id === req.params.screenId)
+    : board?.screens[0];
+  const file = screen?.flash.files.find(entry => entry.name === req.params.file);
+  if (!board || !screen || !file) {
+    res.sendStatus(404);
+    return;
+  }
 
-  res.sendFile(path.resolve(APP_DIR, 'firmware', board.id, file.name), { cacheControl: false }, error => {
+  res.sendFile(path.resolve(APP_DIR, 'firmware', board.id, screen.id, file.name), { cacheControl: false }, error => {
     if (!error) return;
     if ('status' in error && error.status === 404 && !res.headersSent) {
       return res.status(404).json({ error: 'This Inkstack image does not contain the board firmware.' });
     }
     next(error);
   });
-});
+};
+hardwareAdminRouter.get('/firmware/:boardId/:screenId/:file', serveFirmware);
+hardwareAdminRouter.get('/firmware/:boardId/:file', serveFirmware);
 
 hardwareAdminRouter.get('/devices/:id', (req, res) => {
   if (!getDeviceById(req.params.id)) return res.status(404).json({ error: 'Device not found' });
@@ -56,8 +64,12 @@ hardwareAdminRouter.post('/devices/:id/credential', (req, res) => {
   const device = getDeviceById(req.params.id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
   const input = boardInput.safeParse(req.body);
-  if (!input.success || !getBoard(input.data.boardId)) return res.status(400).json({ error: 'Select a supported board' });
-  res.json({ credential: issueCredential(device.id, input.data.boardId) });
+  const board = input.success && getBoard(input.data.boardId);
+  if (!input.success || !board) return res.status(400).json({ error: 'Select a supported board' });
+  if (input.data.screenId !== undefined && !board.screens.some(screen => screen.id === input.data.screenId)) {
+    return res.status(400).json({ error: 'Select a supported screen for this board' });
+  }
+  res.json({ credential: issueCredential(device.id, board.id, input.data.screenId) });
 });
 
 hardwareAdminRouter.put('/devices/:id/assignment', (req, res) => {

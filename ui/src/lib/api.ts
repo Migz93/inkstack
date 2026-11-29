@@ -35,9 +35,9 @@ export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
   getHardware: (id: string, signal?: AbortSignal) =>
     fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal }),
-  createDeviceCredential: (id: string, boardId: string) =>
+  createDeviceCredential: (id: string, boardId: string, screenId?: string) =>
     fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
-      method: 'POST', body: JSON.stringify({ boardId }),
+      method: 'POST', body: JSON.stringify({ boardId, screenId }),
     }),
   setHardwareAssignment: (id: string, outputId: string, screenId: string | null) =>
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/assignment', {
@@ -270,15 +270,24 @@ export interface BoardProfile {
   id: string;
   name: string;
   chip: string;
-  flash: { chip: string; files: { name: string; address: number }[] };
+  screens: HardwareScreenProfile[];
   guideUrl: string;
-  connectors: string[];
   setup: string;
   outputs: { id: string; label: string }[];
 }
 
+export interface HardwareScreenProfile {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  connector: string;
+  flash: { chip: string; files: { name: string; address: number }[] };
+}
+
 export interface HardwareConnection {
   boardId: string;
+  screenProfileId: string | null;
   lastSeenAt: string | null;
   firmwareVersion: string | null;
   wifiRssi: number | null;
@@ -287,7 +296,7 @@ export interface HardwareConnection {
   assignments: {
     outputId: string;
     screenId: string | null;
-    status: 'received' | 'unavailable' | 'failed' | null;
+    status: 'received' | 'displayed' | 'display_failed' | 'unavailable' | 'failed' | null;
     reportedAt: string | null;
   }[];
 }

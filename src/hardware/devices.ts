@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from '../db/db.js';
 
-export type DownloadStatus = 'received' | 'unavailable' | 'failed';
+export type DownloadStatus = 'received' | 'displayed' | 'display_failed' | 'unavailable' | 'failed';
 
 interface Hardware {
   deviceId: string;
   boardId: string;
+  screenProfileId: string | null;
   lastSeenAt: string | null;
   firmwareVersion: string | null;
   wifiRssi: number | null;
@@ -21,7 +22,7 @@ interface Assignment {
 }
 
 const hardwareProjection = `SELECT device_id AS deviceId, board_id AS boardId,
-  last_seen_at AS lastSeenAt, firmware_version AS firmwareVersion, wifi_rssi AS wifiRssi,
+  screen_profile_id AS screenProfileId, last_seen_at AS lastSeenAt, firmware_version AS firmwareVersion, wifi_rssi AS wifiRssi,
   uptime_seconds AS uptimeSeconds, battery_mv AS batteryMv FROM hardware_devices`;
 
 export function getHardware(deviceId: string) {
@@ -40,7 +41,7 @@ function hash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export function issueCredential(deviceId: string, boardId: string) {
+export function issueCredential(deviceId: string, boardId: string, screenProfileId?: string) {
   const credential = randomBytes(32).toString('base64url');
   const db = getDb();
   db.transaction(() => {
@@ -48,10 +49,12 @@ export function issueCredential(deviceId: string, boardId: string) {
     if (saved && saved.boardId !== boardId) {
       db.prepare('DELETE FROM hardware_outputs WHERE device_id = ?').run(deviceId);
     }
-    db.prepare(`INSERT INTO hardware_devices (device_id, board_id, token_hash) VALUES (?, ?, ?)
+    const panel = screenProfileId ?? (saved?.boardId === boardId ? saved.screenProfileId : null);
+    db.prepare(`INSERT INTO hardware_devices (device_id, board_id, token_hash, screen_profile_id) VALUES (?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET board_id = excluded.board_id, token_hash = excluded.token_hash,
-        last_seen_at = NULL, firmware_version = NULL, wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL`)
-      .run(deviceId, boardId, hash(credential));
+        screen_profile_id = excluded.screen_profile_id, last_seen_at = NULL, firmware_version = NULL,
+        wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL`)
+      .run(deviceId, boardId, hash(credential), panel);
     db.prepare('UPDATE hardware_outputs SET download_status = NULL, reported_at = NULL WHERE device_id = ?')
       .run(deviceId);
   })();
