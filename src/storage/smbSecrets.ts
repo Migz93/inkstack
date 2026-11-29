@@ -56,10 +56,18 @@ export function requireSmbKey(): void {
   getKey();
 }
 
-export function sealSmbConfig(config: Record<string, unknown>, sourceId: string): Record<string, unknown> {
+export class SmbKeyError extends Error {}
+
+export function sealSmbConfig(config: Record<string, unknown>, sourceId: string, createKey: boolean): Record<string, unknown> {
   if (typeof config.password !== 'string') return config;
+  let key: Buffer;
+  try {
+    key = getKey(createKey);
+  } catch {
+    throw new SmbKeyError('Could not save the SMB password. Restore the private SMB credentials key and retry.');
+  }
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', getKey(true), iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(sourceId));
   const encrypted = Buffer.concat([cipher.update(config.password, 'utf8'), cipher.final()]);
   return { ...config, password: {

@@ -37,7 +37,8 @@ export function protectStoredSmbPasswords(): void {
   const legacy = configs.filter(({ config }) => typeof config.password === 'string');
   const cleanupKey = 'storage.smbPasswordCleanup';
   if (legacy.length) {
-    if (configs.some(({ config }) => typeof config.password === 'object')) {
+    const createKey = !configs.some(({ config }) => typeof config.password === 'object');
+    if (!createKey) {
       try {
         requireSmbKey();
       } catch {
@@ -48,7 +49,7 @@ export function protectStoredSmbPasswords(): void {
     db.pragma('secure_delete = ON');
     const update = db.prepare('UPDATE sources SET config_json = ? WHERE id = ?');
     db.transaction(() => {
-      for (const { id, config } of legacy) update.run(JSON.stringify(sealSmbConfig(config, id)), id);
+      for (const { id, config } of legacy) update.run(JSON.stringify(sealSmbConfig(config, id, createKey)), id);
       db.prepare('INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)').run(cleanupKey, 'true');
     }).immediate();
   }
@@ -61,8 +62,13 @@ export function protectStoredSmbPasswords(): void {
 }
 
 function serializeConfig(source: Source): string {
-  const config = source.providerId === 'smb_folder' ? sealSmbConfig(source.config, source.id) : source.config;
-  return JSON.stringify(config);
+  if (source.providerId !== 'smb_folder' || typeof source.config.password !== 'string') {
+    return JSON.stringify(source.config);
+  }
+  const encrypted = getDb().prepare(
+    `SELECT 1 FROM sources WHERE provider_id = 'smb_folder' AND json_type(config_json, '$.password') = 'object' LIMIT 1`
+  ).get();
+  return JSON.stringify(sealSmbConfig(source.config, source.id, !encrypted));
 }
 
 export function getAllSources(): Source[] {

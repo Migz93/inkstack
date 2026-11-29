@@ -37,7 +37,7 @@ import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Source } from '../../types.js';
-import { openSmbConfig } from '../../storage/smbSecrets.js';
+import { openSmbConfig, SmbKeyError } from '../../storage/smbSecrets.js';
 import {
   generateAllDevices,
   reloadSchedules,
@@ -447,7 +447,12 @@ apiRouter.post('/sources', (req, res) => {
   }
   const resolved = resolveProviderConfig(manifest, input.data.config ?? {});
   if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-  res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
+  try {
+    res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
+  } catch (error) {
+    if (!(error instanceof SmbKeyError)) throw error;
+    res.status(400).json({ error: error.message });
+  }
 });
 
 apiRouter.put('/sources/:id', (req, res) => {
@@ -470,9 +475,14 @@ apiRouter.put('/sources/:id', (req, res) => {
       return res.status(400).json({ error: error instanceof Error ? error.message : 'Could not read source settings' });
     }
   }
-  const updated = updateSource(existing.id, update);
-  if (!updated) return res.status(404).json({ error: 'Source not found' });
-  res.json(publicSource(updated));
+  try {
+    const updated = updateSource(existing.id, update);
+    if (!updated) return res.status(404).json({ error: 'Source not found' });
+    res.json(publicSource(updated));
+  } catch (error) {
+    if (!(error instanceof SmbKeyError)) throw error;
+    res.status(400).json({ error: error.message });
+  }
 });
 
 apiRouter.delete('/sources/:id', (req, res) => {

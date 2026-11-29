@@ -1250,6 +1250,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     assert.equal(missingKey.status(), 400);
     assert.match((await missingKey.json()).error, /Could not open the saved SMB password/);
+    const saveWithoutKey = await request.post('/api/sources', {
+      data: { name: 'Missing-key test', providerId: 'smb_folder', config },
+    });
+    assert.equal(saveWithoutKey.status(), 400);
+    assert.match((await saveWithoutKey.json()).error, /Restore the private SMB credentials key/);
+    const editWithoutKey = await request.put('/api/sources/' + source.id, { data: { config } });
+    assert.equal(editWithoutKey.status(), 400);
+    assert.match((await editWithoutKey.json()).error, /Restore the private SMB credentials key/);
+    await assert.rejects(stat(keyPath), { code: 'ENOENT' });
     await rename(keyPath + '.held', keyPath);
 
     const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
