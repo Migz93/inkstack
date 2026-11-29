@@ -5,7 +5,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), [TESTING.md](TESTING.md), and ignored
 `node` for source edits, installs, and checks. Use the host for Git and Docker
 image and container management.
 
-The initial rebuild uses the `rebuild` branch. Follow the maintainer's
+The default branch is `develop`. Follow the maintainer's
 instructions when introducing protected branches, review gates, or publication
 workflows.
 

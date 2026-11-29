@@ -20,5 +20,5 @@ headless shell. Its config directory and dependency volumes are disposable.
 Run `python3 .devcontainer/manage.py down` after stopping your previews and
 checking that nobody else is using the container.
 
-Use the working branch `rebuild` during the initial build. Keep commits scoped
-to one purpose. Run the checks in [TESTING.md](TESTING.md) before sharing changes.
+Use `develop` as the base for working branches. Keep commits scoped to one
+purpose. Run the checks in [TESTING.md](TESTING.md) before sharing changes.

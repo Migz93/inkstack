@@ -2,7 +2,7 @@ name: EE04 firmware
 
 on:
   push:
-    branches: [rebuild]
+    branches: [develop]
     paths:
       - 'firmware/**'
       - '.github/workflows/firmware.yml'
