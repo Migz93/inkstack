@@ -3,8 +3,9 @@
 Inkstack supports the Seeed XIAO ePaper Display Board EE04 with a XIAO ESP32-S3 Plus
 and a GooDisplay GDEP073E01 7.3-inch Spectra 6 panel. With USB and any battery
 disconnected, set the EE04 jumper to **50-pin** and seat the ribbon in the
-**50-pin FPC** connector. USB-C supplies power during setup. The firmware
-checks in every 30 seconds while it is online.
+**50-pin FPC** connector. USB-C supplies power during setup. On wake, the
+firmware checks in, updates the panel when an image is available, and goes
+back to deep sleep. The panel keeps the last picture across power loss.
 
 ## Flash & Pair in Inkstack
 
@@ -16,8 +17,16 @@ checks in every 30 seconds while it is online.
    installs the board firmware, provisions Wi-Fi over USB, and waits for the
    first check-in. The progress steps separate firmware installation, Wi-Fi setup and the network check-in. If the USB port changes after flashing, press Reset once and use **Connect USB and save Wi-Fi settings** with the current port; firmware does not need to be written again.
 4. Create or select an **800 × 480** landscape Inkstack screen, assign it under
-   **Display assignment**, and generate its image. Allow time for the panel's
-   full refresh and the next check-in. The Hardware tab will report **Image displayed**.
+   **Display assignment**, and generate its image. Press Reset to wake the board
+   for the first update. After a full refresh, Hardware reports **Image displayed**.
+
+Set **Wake every** to a number of minutes, hours, or days. Setup sends it over
+USB. You can also save the interval on an already paired board. It reads that
+change on its next successful check-in. Press Reset to apply a server change
+sooner. Each interval starts when the board goes to sleep. The default is one
+hour, and the supported range is one minute to 30 days. When Wi-Fi is unavailable
+or the server has no image, the board keeps showing the last picture and sleeps
+using its saved interval.
 
 For a board already flashed with Inkstack, choose **Set up Wi-Fi** in the
 Hardware tab. This also lets you retry setup after reopening the page. Press
@@ -31,8 +40,10 @@ local HTTP address that the board can reach from Wi-Fi. For separate networks or
 
 The Hardware tab shows connection status separately from image delivery:
 
-- **Online** means a check-in arrived within the last 90 seconds. The current
-  firmware checks in every 30 seconds; **Offline** means that window elapsed.
+- **Sleeping** means the board reported a planned wake time. **Waking** is
+  shown around that time. A board that misses it by more than 90 seconds
+  appears **Offline**. Older continuously polling builds use a 90-second
+  window from their last check-in.
 - **Waiting for first check-in** means the paired board has not contacted
   Inkstack yet. Firmware version, Wi-Fi signal and uptime appear when reported.
 - **Status unavailable** means the browser could not refresh Inkstack status.
@@ -106,4 +117,5 @@ Use **Replace setup credential** to revoke the previous credential and pair
 the board again. **Unpair board** removes the hardware registration and its
 assignment.
 
-[Seeed EE04 wiring guide](https://wiki.seeedstudio.com/epaper_ee04/#supported-epaper)
+[Seeed EE04 wiring guide](https://wiki.seeedstudio.com/epaper_ee04/#supported-epaper) ·
+[Custom hardware profiles](custom-hardware.md)

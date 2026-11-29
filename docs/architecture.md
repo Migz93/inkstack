@@ -45,10 +45,11 @@ checks in, receives the current assignments, retrieves their PNGs, and reports
 the transfer results. Administrative registration and assignment changes use
 the regular signed-in UI.
 
-The first firmware build supports the XIAO EE04 with browser USB flashing and provisioning. See
-the [bench setup guide](ee04-setup.md). Further board builds can reuse the
-same API with their own GPIO profiles and panel drivers. Panel decoding and
-battery measurements remain separate work.
+The built-in firmware supports the XIAO EE04 and GooDisplay Spectra 6 with
+browser USB flashing and provisioning. The board fetches the current PNG,
+updates the panel, reports the result, and sleeps until its next configured
+wake. See the [setup guide](ee04-setup.md). The optional [hardware
+builder](custom-hardware.md) compiles additional profiles against the same firmware.
 
 ## Future features
 

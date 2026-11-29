@@ -432,6 +432,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(response.status(), 200);
   assert.match(response.headers()['content-type'], /image\/png/);
   const png = await response.body();
+  let publishedPng = png;
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(png.readUInt32BE(16), 800);
   assert.equal(png.readUInt32BE(20), 480);
@@ -571,6 +572,39 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await fetch('http://127.0.0.1:' + port + previewPath)).status, 401);
   assert.deepEqual(await (await request.get(previewPath)).body(), png);
 
+  await t.test('custom hardware only serves the selected version of a built, enabled profile', async () => {
+    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
+    const root = path.join(config, 'hardware');
+    const profilePath = path.join(root, 'fixture');
+    await mkdir(profilePath, { recursive: true });
+    const manifest = {
+      version: 1, board: { id: 'fixture-s3', name: 'Fixture ESP32-S3', target: 'esp32-s3', psram: 'opi' },
+      screen: { id: 'fixture-panel', name: 'Fixture panel', width: 800, height: 480, connector: 'SPI' },
+      driver: 'source', pins: { RESET: 8 },
+    };
+    await writeFile(path.join(profilePath, 'profile.json'), JSON.stringify(manifest));
+    const driverPath = path.join(profilePath, 'driver.cpp');
+    await writeFile(driverPath, '// fixture driver version one');
+    const [profile] = loadCustomProfiles(root);
+    const boardPath = '/api/hardware/boards';
+    const filePath = '/api/hardware/firmware/fixture-s3/fixture-panel/application.bin';
+    const boards = async () => (await request.get(boardPath)).json();
+    assert(!(await boards()).some(board => board.id === 'fixture-s3'));
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    assert(!(await boards()).some(board => board.id === 'fixture-s3'));
+    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    await mkdir(cache, { recursive: true });
+    const binary = Buffer.from([0xe9, 5, 2]);
+    for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), binary);
+    const exposed = (await boards()).find(board => board.id === 'fixture-s3').screens[0];
+    assert.equal(exposed.flash.version, profile.version);
+    assert.equal((await request.get(filePath)).status(), 404);
+    assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), binary);
+    await writeFile(driverPath, '// fixture driver version two');
+    assert.equal((await request.get(filePath + '?version=' + profile.version)).status(), 404);
+    await save('PUT', '/api/settings', { allowCustomHardware: false });
+  });
+
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {
     const boardId = 'seeed-ee04';
     const bench = { boardId, firmwareVersion: '0.1.0-setup', wifiRssi: -61, uptimeSeconds: 5 };
@@ -583,6 +617,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByText('Display connection guide', { exact: true }).click();
     await page.getByText('800 × 480 · 50-pin FPC', { exact: true }).waitFor();
     await page.getByLabel('Screen', { exact: true }).selectOption('gdep073e01');
+    await page.getByLabel('Wake interval unit').selectOption('days');
+    await page.getByLabel('Wake every').fill('1');
     assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/unknown/application.bin')).status(), 404);
     assert.equal((await request.post(hardwarePath + '/credential', { data: { boardId, screenId: 'unknown' } })).status(), 400);
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
@@ -634,7 +670,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
               return;
             }
             const config = JSON.parse(line);
-            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password') {
+            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.wakeIntervalSeconds !== 86400) {
               inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
               return;
             }
@@ -671,6 +707,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
     const previousConnection = await (await request.get(hardwarePath)).json();
     assert.equal(previousConnection.screenProfileId, 'gdep073e01');
+    assert.equal(previousConnection.wakeIntervalSeconds, 86400);
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.getByLabel('Wi-Fi password').fill('fixture password');
@@ -721,6 +758,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(image.status(), 200);
     assert.deepEqual(await image.body(), png);
 
+    await save('PUT', '/api/screens/' + screen.id, { flipOutput: true });
+    const rotatedImage = await request.get(outputUrl, { headers: { ...headers, 'If-None-Match': image.headers().etag } });
+    assert.equal(rotatedImage.status(), 200);
+    const originalPixels = PNG.sync.read(png).data;
+    const rotatedPixels = PNG.sync.read(await rotatedImage.body()).data;
+    for (let offset = 0; offset < originalPixels.length; offset += 4) {
+      assert.equal(rotatedPixels.readUInt32LE(originalPixels.length - offset - 4), originalPixels.readUInt32LE(offset));
+    }
+    await save('PUT', '/api/screens/' + screen.id, { flipOutput: false });
+    publishedPng = await (await request.get(outputUrl, { headers })).body();
+    assert.deepEqual(PNG.sync.read(publishedPng).data, originalPixels);
+
     const other = await save('POST', '/api/devices', { name: 'Other board' });
     const otherScreen = await save('POST', '/api/devices/' + other.id + '/screens', {
       name: 'Other screen', width: 400, height: 240, templateId: 'hub',
@@ -748,6 +797,19 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     assert.equal(displayed.status(), 200);
     await page.getByText('Image displayed', { exact: true }).waitFor();
+    await page.getByLabel('Wake every').fill('2');
+    const [wakeSave] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
+      page.getByRole('button', { name: 'Save wake interval' }).click(),
+    ]);
+    assert(wakeSave.ok());
+    const wake = await post();
+    assert.equal((await wake.json()).wakeIntervalSeconds, 172800);
+    assert.equal((await post({ ...bench, sleepSeconds: 172800 })).status(), 200);
+    await page.getByRole('region', { name: 'Device connection' }).getByText('Sleeping', { exact: true }).waitFor();
+    const planned = (await (await request.get(hardwarePath)).json()).nextWakeAt;
+    assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
+    assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
     await page.getByRole('region', { name: 'Device connection' }).getByText('Offline', { exact: true }).waitFor();
@@ -859,7 +921,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await generateScreen();
   await page.getByRole('alert').getByText('Unable to load source', { exact: false }).waitFor();
   assert.equal(await page.getByText('Generated “Agenda”.', { exact: true }).count(), 0);
-  assert.deepEqual(await (await request.get(imageUrl)).body(), png);
+  assert.deepEqual(await (await request.get(imageUrl)).body(), publishedPng);
 
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Devices', exact: true }).click();
   await page.getByRole('heading', { name: 'Needs attention' }).waitFor();
@@ -908,7 +970,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   }, imageUrl);
   const replacement = await imageLink.getAttribute('href');
   assert.equal((await request.get(imageUrl)).status(), 404);
-  assert.deepEqual(await (await request.get(replacement)).body(), png);
+  assert.deepEqual(await (await request.get(replacement)).body(), publishedPng);
   // Simulate a LAN HTTP page where the Clipboard API is unavailable.
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
   await screenDialog.getByRole('button', { name: 'Copy', exact: true }).click();

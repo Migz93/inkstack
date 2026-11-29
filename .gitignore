@@ -26,3 +26,5 @@ test-results/
 
 # Arduino build exports
 /firmware/**/build/
+/hardware-profiles/
+/hardware-builds/

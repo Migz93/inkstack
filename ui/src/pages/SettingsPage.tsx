@@ -313,6 +313,8 @@ export function SettingsPage({ version }: { version: string }) {
                     onChange={(checked) => changeSetting('allowCustomProviders', checked)} disabled={saving} />
                   <SettingsToggle label="Allow custom templates" checked={settings.allowCustomTemplates}
                     onChange={(checked) => changeSetting('allowCustomTemplates', checked)} disabled={saving} />
+                  <SettingsToggle label="Allow custom hardware profiles" checked={settings.allowCustomHardware}
+                    onChange={(checked) => changeSetting('allowCustomHardware', checked)} disabled={saving} />
                   <p className="mx-3 mt-1 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
                     Custom plugins execute code. Only enable plugins you trust.
                   </p>

@@ -21,7 +21,7 @@ export interface GenerateScreenResult {
 /**
  * Rotate a PNG image buffer 180 degrees
  */
-function rotateImage180(buffer: Buffer): Buffer {
+export function rotateImage180(buffer: Buffer): Buffer {
   const png = PNG.sync.read(buffer);
   const { width, height, data } = png;
 

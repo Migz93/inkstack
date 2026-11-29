@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   timezone: 'auto',
   allowCustomProviders: false,
   allowCustomTemplates: false,
+  allowCustomHardware: false,
 };
 
 export function getSettings(): GlobalSettings {

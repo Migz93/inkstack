@@ -35,9 +35,13 @@ export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
   getHardware: (id: string, signal?: AbortSignal) =>
     fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal }),
-  createDeviceCredential: (id: string, boardId: string, screenId?: string) =>
+  createDeviceCredential: (id: string, boardId: string, screenId?: string, wakeIntervalSeconds?: number) =>
     fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
-      method: 'POST', body: JSON.stringify({ boardId, screenId }),
+      method: 'POST', body: JSON.stringify({ boardId, screenId, wakeIntervalSeconds }),
+    }),
+  setHardwareWakeInterval: (id: string, wakeIntervalSeconds: number) =>
+    fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/wake-interval', {
+      method: 'PUT', body: JSON.stringify({ wakeIntervalSeconds }),
     }),
   setHardwareAssignment: (id: string, outputId: string, screenId: string | null) =>
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/assignment', {
@@ -240,6 +244,7 @@ export interface Settings {
   timezone: string;
   allowCustomProviders: boolean;
   allowCustomTemplates: boolean;
+  allowCustomHardware: boolean;
 }
 
 export interface ProviderPlugin {
@@ -271,7 +276,7 @@ export interface BoardProfile {
   name: string;
   chip: string;
   screens: HardwareScreenProfile[];
-  guideUrl: string;
+  guideUrl?: string;
   setup: string;
   outputs: { id: string; label: string }[];
 }
@@ -282,12 +287,14 @@ export interface HardwareScreenProfile {
   width: number;
   height: number;
   connector: string;
-  flash: { chip: string; files: { name: string; address: number }[] };
+  flash: { chip: string; files: { name: string; address: number }[]; version?: string };
 }
 
 export interface HardwareConnection {
   boardId: string;
   screenProfileId: string | null;
+  wakeIntervalSeconds: number;
+  nextWakeAt: string | null;
   lastSeenAt: string | null;
   firmwareVersion: string | null;
   wifiRssi: number | null;

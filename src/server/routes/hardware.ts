@@ -1,15 +1,17 @@
-import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
 import { getScreenById } from '../../db/repos/screensRepo.js';
-import { boards, getBoard } from '../../hardware/boards.js';
+import { getBoard, getBoards, resolveFirmware } from '../../hardware/boards.js';
 import {
-  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment,
+  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setWakeInterval,
 } from '../../hardware/devices.js';
-import { APP_DIR, getOutputPath } from '../../storage/paths.js';
+import { getOutputPath } from '../../storage/paths.js';
 
-const boardInput = z.object({ boardId: z.string(), screenId: z.string().optional() });
+const wakeInterval = z.number().int().min(60).max(30 * 24 * 60 * 60).multipleOf(60);
+const boardInput = z.object({ boardId: z.string(), screenId: z.string().optional(), wakeIntervalSeconds: wakeInterval.optional() });
 const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
 const checkInInput = z.object({
   boardId: z.string(),
@@ -17,6 +19,7 @@ const checkInInput = z.object({
   wifiRssi: z.number().int().min(-127).max(0).optional(),
   uptimeSeconds: z.number().int().nonnegative().max(4_294_967_295).optional(),
   batteryMv: z.number().int().min(1).max(6000).optional(),
+  sleepSeconds: wakeInterval.optional(),
   results: z.array(z.object({
     outputId: z.string().min(1).max(32),
     screenId: z.uuid(),
@@ -33,19 +36,20 @@ hardwareAdminRouter.use((_req, res, next) => {
   next();
 });
 
-hardwareAdminRouter.get('/boards', (_req, res) => res.json(boards));
+hardwareAdminRouter.get('/boards', (_req, res) => res.json(getBoards()));
 const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: string }> = (req, res, next) => {
-  const board = getBoard(req.params.boardId);
-  const screen = req.params.screenId
-    ? board?.screens.find(item => item.id === req.params.screenId)
-    : board?.screens[0];
-  const file = screen?.flash.files.find(entry => entry.name === req.params.file);
-  if (!board || !screen || !file) {
+  const firmware = resolveFirmware(req.params.boardId, req.params.screenId, req.params.file, req.query.version);
+  if (!firmware) {
     res.sendStatus(404);
     return;
   }
+  if (firmware.bytes) {
+    try { res.type('application/octet-stream').send(firmware.bytes()); }
+    catch { res.sendStatus(404); }
+    return;
+  }
 
-  res.sendFile(path.resolve(APP_DIR, 'firmware', board.id, screen.id, file.name), { cacheControl: false }, error => {
+  res.sendFile(firmware.path, { cacheControl: false }, error => {
     if (!error) return;
     if ('status' in error && error.status === 404 && !res.headersSent) {
       return res.status(404).json({ error: 'This Inkstack image does not contain the board firmware.' });
@@ -70,7 +74,15 @@ hardwareAdminRouter.post('/devices/:id/credential', (req, res) => {
   if (input.data.screenId !== undefined && !board.screens.some(screen => screen.id === input.data.screenId)) {
     return res.status(400).json({ error: 'Select a supported screen for this board' });
   }
-  res.json({ credential: issueCredential(device.id, board.id, input.data.screenId) });
+  res.json({ credential: issueCredential(device.id, board.id, input.data.screenId, input.data.wakeIntervalSeconds) });
+});
+
+hardwareAdminRouter.put('/devices/:id/wake-interval', (req, res) => {
+  if (!getHardware(req.params.id)) return res.status(404).json({ error: 'Set up a board first' });
+  const input = wakeInterval.safeParse(req.body?.wakeIntervalSeconds);
+  if (!input.success) return res.status(400).json({ error: 'Choose a wake interval between 1 minute and 30 days' });
+  setWakeInterval(req.params.id, input.data);
+  res.json(getHardware(req.params.id));
 });
 
 hardwareAdminRouter.put('/devices/:id/assignment', (req, res) => {
@@ -116,6 +128,7 @@ firmwareRouter.post('/check-in', (req, res) => {
   const hardware = getHardware(device.deviceId)!;
   res.json({
     deviceId: device.deviceId,
+    wakeIntervalSeconds: hardware.wakeIntervalSeconds,
     outputs: board.outputs.map(output => {
       const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;
       const screen = screenId ? getScreenById(screenId) : null;
@@ -130,16 +143,19 @@ firmwareRouter.post('/check-in', (req, res) => {
   });
 });
 
-firmwareRouter.get('/outputs/:outputId/:screenId.png', (req, res, next) => {
+firmwareRouter.get('/outputs/:outputId/:screenId.png', async (req, res, next) => {
   const device = authenticateDevice(req.get('Authorization'));
   if (!device) return res.status(401).json({ error: 'Invalid device credential' });
   const assignment = getHardware(device.deviceId)?.assignments.find(item => item.outputId === req.params.outputId);
   const screen = assignment?.screenId === req.params.screenId ? getScreenById(req.params.screenId) : null;
   if (screen?.deviceId !== device.deviceId) return res.sendStatus(404);
 
-  res.sendFile(getOutputPath(device.deviceId, screen.id), { cacheControl: false }, error => {
-    if (!error) return;
-    if ('status' in error && error.status === 404 && !res.headersSent) return res.sendStatus(404);
+  try {
+    const image = await readFile(getOutputPath(device.deviceId, screen.id));
+    res.set('ETag', '"' + createHash('sha256').update(image).digest('hex') + '"');
+    res.type('png').send(image);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return res.sendStatus(404);
     next(error);
-  });
+  }
 });

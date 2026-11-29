@@ -2,6 +2,8 @@
 .github
 .devcontainer
 **/node_modules
+hardware-profiles
+hardware-builds
 **/dist
 **/__pycache__
 .env

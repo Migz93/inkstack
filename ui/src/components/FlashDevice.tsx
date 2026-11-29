@@ -30,10 +30,11 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   return { ssid, password, server: address.origin };
 }
 
-export function FlashDevice({ deviceId, board, screen, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
+export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
   deviceId: string;
   board: BoardProfile;
   screen: HardwareScreenProfile;
+  wakeIntervalSeconds: number;
   alreadyPaired: boolean;
   onConnection: (connection: HardwareConnection | null) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -131,7 +132,7 @@ export function FlashDevice({ deviceId, board, screen, alreadyPaired, onConnecti
       if (phase === 'sending') settingsSent = true;
     };
     try {
-      const wifi = wifiSettings(ssid, password, server);
+      const wifi = { ...wifiSettings(ssid, password, server), wakeIntervalSeconds };
       setStage('selecting');
       log('Choose the USB port for the connected board.');
       // Keep the port chooser directly inside the user's click gesture.
@@ -145,7 +146,7 @@ export function FlashDevice({ deviceId, board, screen, alreadyPaired, onConnecti
       await provisionFirmware(port, board.id, wifi, async () => {
         baseline.current = (await api.getHardware(deviceId))?.lastSeenAt ?? null;
         if (!credential.current) {
-          credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id)).credential;
+          credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id, wakeIntervalSeconds)).credential;
           onConnection(await api.getHardware(deviceId));
         }
         return credential.current;

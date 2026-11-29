@@ -1,8 +1,13 @@
-// The bench firmware checks in every 30 seconds. Allow three missed intervals.
+// Legacy firmware checks in every 30 seconds. Also allow time for a sleeping board to reconnect.
 export const OFFLINE_AFTER_MS = 90_000;
 
-export function connectionStatus(lastSeenAt: string | null, now = Date.now()) {
+export function connectionStatus(lastSeenAt: string | null, now = Date.now(), nextWakeAt?: string | null) {
   if (!lastSeenAt || !Number.isFinite(Date.parse(lastSeenAt))) return 'Waiting for first check-in';
+  const expected = nextWakeAt ? Date.parse(nextWakeAt) : NaN;
+  if (Number.isFinite(expected)) {
+    if (now < expected) return 'Sleeping';
+    return now - expected > OFFLINE_AFTER_MS ? 'Offline' : 'Waking';
+  }
   return now - Date.parse(lastSeenAt) > OFFLINE_AFTER_MS ? 'Offline' : 'Online';
 }
 

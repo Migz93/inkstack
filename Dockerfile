@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:22.23.5-bookworm AS firmware
+FROM --platform=$BUILDPLATFORM node:22.23.5-bookworm AS firmware-toolchain
 ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino/data \
     ARDUINO_DIRECTORIES_DOWNLOADS=/opt/arduino/downloads \
     ARDUINO_DIRECTORIES_USER=/opt/arduino/user \
@@ -11,7 +11,12 @@ RUN set -eu; \
     arduino-cli core update-index; \
     arduino-cli core install esp32:esp32@3.3.11; \
     arduino-cli lib install ArduinoJson@7.4.2
+COPY firmware/install-panel-libraries.sh /src/install-panel-libraries.sh
+RUN sh /src/install-panel-libraries.sh /opt/inkstack-libraries
+ENV INKSTACK_ARDUINO_LIBRARIES=/opt/inkstack-libraries
 COPY firmware/inkstack_ee04 /src/inkstack_ee04
+
+FROM firmware-toolchain AS firmware
 COPY firmware/build-ee04.sh /src/build-ee04.sh
 RUN sh /src/build-ee04.sh /tmp/ee04 \
     && install -d /out/seeed-ee04/gdep073e01 \
@@ -28,6 +33,15 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
+
+FROM firmware-toolchain AS firmware-builder
+WORKDIR /app
+COPY --from=backend /app/node_modules/zod ./node_modules/zod
+COPY --from=backend /app/dist/hardware/customProfiles.js /app/dist/hardware/firmwareBuilder.js ./dist/hardware/
+COPY package.json ./
+ENV HOME=/tmp
+USER node
+CMD ["node", "dist/hardware/firmwareBuilder.js"]
 
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui

@@ -6,6 +6,7 @@ import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Label } from './ui/label';
+import { Input } from './ui/input';
 
 const downloadLabels = {
   received: 'PNG received',
@@ -15,10 +16,19 @@ const downloadLabels = {
   failed: 'Download failed',
 };
 
+const wakeUnits = { minutes: 60, hours: 3600, days: 86400 };
+type WakeUnit = keyof typeof wakeUnits;
+
+function wakeIntervalForm(seconds: number): { amount: string; unit: WakeUnit } {
+  const unit = seconds % wakeUnits.days === 0 ? 'days' : seconds % wakeUnits.hours === 0 ? 'hours' : 'minutes';
+  return { amount: String(seconds / wakeUnits[unit]), unit };
+}
+
 export function DeviceHardware({ deviceId, screens }: { deviceId: string; screens: Screen[] }) {
   const [boards, setBoards] = useState<BoardProfile[]>([]);
   const [connection, setConnection] = useState<HardwareConnection | null>(null);
   const [boardId, setBoardId] = useState('');
+  const [wake, setWake] = useState(() => wakeIntervalForm(3600));
   const [screenProfileId, setScreenProfileId] = useState('');
   const [credential, setCredential] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,6 +57,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
       if (!active) return;
       setBoards(profiles);
       setConnection(hardware);
+      setWake(wakeIntervalForm(hardware?.wakeIntervalSeconds ?? 3600));
       const board = profiles.find(profile => profile.id === hardware?.boardId) ?? profiles[0];
       setBoardId(board?.id ?? '');
       setScreenProfileId(hardware?.screenProfileId ?? board?.screens[0]?.id ?? '');
@@ -86,7 +97,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   function createCredential() {
     return update(async () => {
       setCredential('');
-      const { credential } = await api.createDeviceCredential(deviceId, boardId, panel?.id);
+      const { credential } = await api.createDeviceCredential(deviceId, boardId, panel?.id, wakeSeconds);
       setCredential(credential);
       setConnection(await api.getHardware(deviceId));
     });
@@ -103,10 +114,12 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const board = boards.find(profile => profile.id === boardId);
   const panel = board?.screens.find(screen => screen.id === screenProfileId) ?? board?.screens[0];
   const hardwareMatchesSelection = connection && connection.boardId === boardId;
-  const status = pollError ? 'Status unavailable' : connectionStatus(connection?.lastSeenAt ?? null, now);
+  const wakeSeconds = Number(wake.amount) * wakeUnits[wake.unit];
+  const validWake = Number.isInteger(Number(wake.amount)) && wakeSeconds >= 60 && wakeSeconds <= 30 * wakeUnits.days;
+  const status = pollError ? 'Status unavailable' : connectionStatus(connection?.lastSeenAt ?? null, now, connection?.nextWakeAt);
   const provisionCommand = JSON.stringify({
     server: window.location.protocol === 'http:' ? window.location.origin : 'http://INKSTACK-HOST:9305',
-    ssid: '', password: '', token: credential,
+    ssid: '', password: '', token: credential, wakeIntervalSeconds: wakeSeconds,
   });
 
   return (
@@ -129,7 +142,9 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               </span>
             </div>
             {pollError ? <p role="alert" className="text-sm">Could not refresh device status. Showing the last known details; retrying automatically.</p>
-              : <p className="text-xs text-muted-foreground">Boards check in every 30 seconds. Offline means no check-in for over 90 seconds.</p>}
+              : connection.nextWakeAt && <p className="text-sm text-muted-foreground">
+                Expected wake-up <time dateTime={connection.nextWakeAt}>{new Date(connection.nextWakeAt).toLocaleString()}</time>
+              </p>}
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-muted-foreground">Last check-in</dt><dd>{connection.lastSeenAt
                 ? <time dateTime={connection.lastSeenAt} title={new Date(connection.lastSeenAt).toLocaleString()}>{timeAgo(connection.lastSeenAt, now)}</time>
@@ -146,7 +161,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
           {hardwareMatchesSelection && board && <section aria-label="Image delivery" className="space-y-4">
             <div>
               <h3 className="font-medium">Image delivery</h3>
-              <p className="text-sm text-muted-foreground">Assign a screen and generate its image. The board fetches it at its next check-in.</p>
+              <p className="text-sm text-muted-foreground">Assign a screen and generate its image. The board fetches it on wake-up. Press Reset to update it now.</p>
             </div>
             {!screens.length && <p className="text-sm">Create a screen for this device before assigning an image.</p>}
             {board.outputs.map(output => {
@@ -172,7 +187,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                       <p>Check the panel connection and use a {panel?.width} × {panel?.height} Inkstack screen.</p>
                     )}
                     {assignment.status === 'failed' && <p>The board could not complete the download. Check network access and the generated image; it will retry automatically.</p>}
-                  </> : <p>Waiting for download report. Allow up to two check-ins after assigning a generated image.</p>}
+                  </> : <p>Waiting for the board to report a display update.</p>}
                 </div>
               </div>;
             })}
@@ -205,9 +220,32 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   {board.screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name}</option>)}
                 </select>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="hardware-wake-amount">Wake every</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input id="hardware-wake-amount" type="number" min={1} max={30 * wakeUnits.days / wakeUnits[wake.unit]}
+                    disabled={controlsBusy} value={wake.amount} className="w-28"
+                    onChange={event => setWake({ ...wake, amount: event.target.value })} />
+                  <select aria-label="Wake interval unit" value={wake.unit} disabled={controlsBusy}
+                    className="rounded-md border bg-background p-2"
+                    onChange={event => setWake({ ...wake, unit: event.target.value as WakeUnit })}>
+                    <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
+                  </select>
+                  {connection && <Button type="button" variant="outline"
+                    disabled={controlsBusy || !validWake || wakeSeconds === connection.wakeIntervalSeconds}
+                    onClick={() => void update(async () => receiveConnection(await api.setHardwareWakeInterval(deviceId, wakeSeconds)))}>
+                    Save wake interval
+                  </Button>}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {validWake ? 'The board sleeps between updates. Saved changes reach it at its next wake-up. Press Reset to wake it now.'
+                    : 'Enter an interval between 1 minute and 30 days.'}
+                </p>
+              </div>
               <FlashDevice key={deviceId + '/' + board.id + '/' + panel.id} deviceId={deviceId}
-                board={board} screen={panel} alreadyPaired={!!connection} onConnection={receiveConnection}
-                onBusyChange={setSetupBusy} disabled={busy} />
+                board={board} screen={panel} wakeIntervalSeconds={wakeSeconds}
+                alreadyPaired={!!connection} onConnection={receiveConnection}
+                onBusyChange={setSetupBusy} disabled={busy || !validWake} />
             </>}
             {board && panel && <details className="space-y-3 rounded-md border p-3">
               <summary className="cursor-pointer text-sm font-medium">Display connection guide</summary>
@@ -223,13 +261,15 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                 </div>
               </div>
               <p className="text-sm">{board.setup}</p>
-              <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">Board photos and wiring guide</a>
+              {board.guideUrl && <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">
+                Board photos and wiring guide
+              </a>}
             </details>}
             <details className="space-y-3">
               <summary className="cursor-pointer text-sm">Manual USB setup</summary>
               <p className="text-sm text-muted-foreground">Advanced fallback for an already flashed board. Use Flash &amp; Pair or Set up Wi-Fi for guided browser setup.</p>
               <div className="flex flex-wrap gap-2">
-                <Button ref={credentialButton} disabled={controlsBusy || !board}
+                <Button ref={credentialButton} disabled={controlsBusy || !board || !validWake}
                   aria-haspopup={connection ? 'dialog' : undefined} onClick={() => {
                     if (!connection) {
                       void createCredential();

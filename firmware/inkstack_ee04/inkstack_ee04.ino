@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <esp_sleep.h>
 #include <memory>
 
 #include "BoardProfile.h"
@@ -10,9 +11,11 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.3.0-spectra6";
-constexpr uint32_t CHECK_IN_INTERVAL_MS = 30000;
-constexpr uint32_t WIFI_RETRY_INTERVAL_MS = 15000;
+constexpr char FIRMWARE_VERSION[] = "0.4.0-sleep";
+constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
+constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
+constexpr uint32_t USB_SETUP_WINDOW_MS = 90000;
+constexpr uint32_t RESET_USB_GRACE_MS = 8000;
 constexpr size_t MAX_COMMAND = 1024;
 constexpr size_t MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 constexpr size_t OUTPUT_COUNT = sizeof(BOARD_OUTPUTS) / sizeof(BOARD_OUTPUTS[0]);
@@ -35,8 +38,11 @@ Preferences storage;
 String command;
 bool oversized = false;
 bool configured = false;
-uint32_t lastAttempt = 0;
-uint32_t lastReconnect = 0;
+uint32_t wakeIntervalSeconds = DEFAULT_WAKE_SECONDS;
+uint32_t wifiAttemptStarted = 0;
+uint32_t usbWindowStarted = 0;
+uint32_t usbWindowLength = 0;
+bool attemptedUpdate = false;
 String displayedPath;
 String displayedETag;
 
@@ -91,11 +97,21 @@ bool readSettings(const String &json, Settings &candidate) {
          candidate.password.length() <= 64 && isToken(candidate.token);
 }
 
+bool validWakeInterval(uint32_t seconds) {
+  return seconds >= 60 && seconds <= 30UL * 24 * 60 * 60 && seconds % 60 == 0;
+}
+
+void updateWakeInterval(uint32_t seconds) {
+  if (validWakeInterval(seconds) && seconds != wakeIntervalSeconds) {
+    if (storage.putUInt("wake-seconds", seconds) == sizeof(uint32_t)) wakeIntervalSeconds = seconds;
+  }
+}
+
 void connectWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
-  lastReconnect = millis();
-  lastAttempt = millis() - CHECK_IN_INTERVAL_MS;
+  wifiAttemptStarted = millis();
+  attemptedUpdate = false;
 }
 
 void configureFromUsb(const String &json) {
@@ -110,6 +126,9 @@ void configureFromUsb(const String &json) {
     Serial.println("Could not save configuration.");
     return;
   }
+  JsonDocument supplied;
+  if (!deserializeJson(supplied, json)) updateWakeInterval(supplied["wakeIntervalSeconds"] | uint32_t{0});
+  usbWindowLength = 0;
   settings = candidate;
   configured = true;
   for (auto &report : reports) report = {};
@@ -126,7 +145,11 @@ void readUsb() {
     const int byte = Serial.read();
     if (byte == '\n') {
       if (oversized) Serial.println("Setup line too long.");
-      else if (command == "INKSTACK_HELLO") Serial.printf("INKSTACK_READY %s\n", BOARD_ID);
+      else if (command == "INKSTACK_HELLO") {
+        usbWindowStarted = millis();
+        usbWindowLength = USB_SETUP_WINDOW_MS;
+        Serial.printf("INKSTACK_READY %s\n", BOARD_ID);
+      }
       else if (!command.isEmpty()) configureFromUsb(command);
       command = "";
       oversized = false;
@@ -164,9 +187,10 @@ const char *downloadImage(const String &path) {
 
   std::unique_ptr<uint8_t, decltype(&free)> png(
       static_cast<uint8_t *>(heap_caps_malloc(expected, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), free);
+  if (!png && !psramFound()) png.reset(static_cast<uint8_t *>(malloc(expected)));
   if (!png) {
     http.end();
-    Serial.println("Could not allocate display image buffer in PSRAM.");
+    Serial.println("Could not allocate display image buffer.");
     return "display_failed";
   }
   PngSink sink(png.get(), expected);
@@ -182,7 +206,7 @@ const char *downloadImage(const String &path) {
   return "displayed";
 }
 
-bool fetchAssignments(JsonDocument &assignments) {
+bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
   WiFiClient client;
   HTTPClient http;
   if (!beginRequest(http, client, "/api/firmware/v1/check-in")) return false;
@@ -193,6 +217,7 @@ bool fetchAssignments(JsonDocument &assignments) {
   checkIn["firmwareVersion"] = FIRMWARE_VERSION;
   checkIn["wifiRssi"] = WiFi.RSSI();
   checkIn["uptimeSeconds"] = millis() / 1000;
+  if (sleepSeconds) checkIn["sleepSeconds"] = sleepSeconds;
   JsonArray results = checkIn["results"].to<JsonArray>();
   for (size_t i = 0; i < OUTPUT_COUNT; ++i) {
     if (!reports[i].status) continue;
@@ -227,7 +252,8 @@ bool fetchAssignments(JsonDocument &assignments) {
 
 void checkIn() {
   JsonDocument assignments;
-  if (!fetchAssignments(assignments)) return;
+  if (!fetchAssignments(assignments, 0)) return;
+  updateWakeInterval(assignments["wakeIntervalSeconds"] | uint32_t{0});
 
   Serial.println("Inkstack check-in accepted.");
   for (size_t i = 0; i < OUTPUT_COUNT; ++i) {
@@ -257,19 +283,38 @@ void setup() {
     return;
   }
   configured = readSettings(storage.getString("config"), settings);
-  if (configured) connectWifi();
+  const uint32_t savedWakeInterval = storage.getUInt("wake-seconds", DEFAULT_WAKE_SECONDS);
+  if (validWakeInterval(savedWakeInterval)) wakeIntervalSeconds = savedWakeInterval;
+  if (configured) {
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) {
+      usbWindowStarted = millis();
+      usbWindowLength = RESET_USB_GRACE_MS;
+    }
+    connectWifi();
+  }
 }
 
 void loop() {
   readUsb();
-  if (configured && WiFi.status() == WL_CONNECTED) {
-    if (millis() - lastAttempt >= CHECK_IN_INTERVAL_MS) {
-      lastAttempt = millis();
+  if (configured && millis() - usbWindowStarted >= usbWindowLength) {
+    if (!attemptedUpdate && WiFi.status() == WL_CONNECTED) {
       checkIn();
+      attemptedUpdate = true;
     }
-  } else if (configured && millis() - lastReconnect >= WIFI_RETRY_INTERVAL_MS) {
-    lastReconnect = millis();
-    WiFi.reconnect();
+    if (attemptedUpdate || millis() - wifiAttemptStarted >= WIFI_CONNECT_TIMEOUT_MS) {
+      const uint64_t sleepMicros = static_cast<uint64_t>(wakeIntervalSeconds) * 1000000;
+      if (esp_sleep_enable_timer_wakeup(sleepMicros) == ESP_OK) {
+        if (attemptedUpdate && WiFi.status() == WL_CONNECTED) {
+          JsonDocument response;
+          fetchAssignments(response, wakeIntervalSeconds);
+        }
+        Serial.flush();
+        WiFi.mode(WIFI_OFF);
+        esp_deep_sleep_start();
+      }
+      Serial.println("Could not set a wake timer.");
+      delay(1000);
+    }
   }
   delay(10);
 }

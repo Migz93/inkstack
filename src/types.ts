@@ -154,6 +154,7 @@ export interface GlobalSettings {
   timezone: string;
   allowCustomProviders: boolean;
   allowCustomTemplates: boolean;
+  allowCustomHardware: boolean;
 }
 
 // Session data

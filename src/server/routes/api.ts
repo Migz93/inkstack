@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { resolveProviderConfig, smbLogin } from '../../plugins/providerConfig.js';
 import { getDb } from '../../db/db.js';
 import { resolveAppTimezone, resolveAppLocale } from '../../time/timezone.js';
-import { rm, stat } from 'node:fs/promises';
+import { readFile, rm, stat } from 'node:fs/promises';
+import { atomicWriteFile } from '../../storage/atomicWrite.js';
+import { rotateImage180 } from '../../generation/generateScreen.js';
 import { getHistoryImagePath, getOutputPath, getDeviceOutputDir } from '../../storage/paths.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
@@ -103,6 +105,7 @@ const settingsInput = z.object({
   timezone: label.refine(value => value === 'auto' || !!resolveAppTimezone({ timezone: value }), 'Enter a valid timezone'),
   allowCustomProviders: z.boolean(),
   allowCustomTemplates: z.boolean(),
+  allowCustomHardware: z.boolean(),
 }).partial();
 
 const linksInput = z.object({
@@ -258,30 +261,49 @@ apiRouter.post('/devices/:deviceId/screens', (req, res) => {
   res.status(201).json(createScreen({ ...input.data, deviceId: device.id }));
 });
 
-apiRouter.put('/screens/:id', (req, res) => {
+apiRouter.put('/screens/:id', async (req, res) => {
   const screen = getScreenById(req.params.id);
   if (!screen) return res.status(404).json({ error: 'Screen not found' });
 
   const input = screenInput.partial().extend({ links: linksInput.shape.links.optional() }).safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: 'Enter valid screen settings' });
   const { links, ...settings } = input.data;
-  const templateId = settings.templateId ?? screen.templateId;
-  const switching = templateId !== screen.templateId;
-  if (switching && !getTemplatePlugin(templateId)?.enabled) {
-    return res.status(400).json({ error: 'Choose an enabled template' });
-  }
+  const updated = await withDeviceQueue(screen.deviceId, async () => {
+    const current = getScreenById(screen.id);
+    if (!current) return { status: 404, error: 'Screen not found' } as const;
+    const templateId = settings.templateId ?? current.templateId;
+    const switching = templateId !== current.templateId;
+    if (switching && !getTemplatePlugin(templateId)?.enabled) {
+      return { status: 400, error: 'Choose an enabled template' } as const;
+    }
+    if (links) {
+      const error = validateScreenLinks(templateId, links);
+      if (error) return { status: 400, error } as const;
+    }
 
-  if (links) {
-    const error = validateScreenLinks(templateId, links);
-    if (error) return res.status(400).json({ error });
-  }
-  const updated = getDb().transaction(() => {
-    if (links || switching) setScreenSourceLinks(screen.id, links ?? []);
-    return updateScreen(screen.id, switching
-      ? { ...settings, templateSettings: settings.templateSettings ?? {} }
-      : settings);
-  })();
-  res.json(updated);
+    const output = getOutputPath(current.deviceId, current.id);
+    const original = settings.flipOutput !== undefined && settings.flipOutput !== current.flipOutput
+      ? await readFile(output).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      })
+      : undefined;
+    if (original) await atomicWriteFile(output, rotateImage180(original));
+    try {
+      const screen = getDb().transaction(() => {
+        if (links || switching) setScreenSourceLinks(current.id, links ?? []);
+        return updateScreen(current.id, switching
+          ? { ...settings, templateSettings: settings.templateSettings ?? {} }
+          : settings);
+      })();
+      return { screen };
+    } catch (error) {
+      if (original) await atomicWriteFile(output, original);
+      throw error;
+    }
+  });
+  if ('error' in updated) return res.status(updated.status ?? 400).json({ error: updated.error });
+  res.json(updated.screen);
 });
 
 apiRouter.delete('/screens/:id', async (req, res, next) => {

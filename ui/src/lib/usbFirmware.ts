@@ -39,6 +39,7 @@ export interface WifiSettings {
   ssid: string;
   password: string;
   server: string;
+  wakeIntervalSeconds?: number;
 }
 
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
@@ -50,7 +51,9 @@ export async function flashFirmware(
   const profile = screen.flash;
   observe({ message: 'Loading firmware files from Inkstack.' });
   const files = await Promise.all(profile.files.map(async file => {
-    const response = await fetch('/api/hardware/firmware/' + encodeURIComponent(boardId) + '/' + encodeURIComponent(screen.id) + '/' + encodeURIComponent(file.name));
+    const suffix = profile.version ? '?version=' + encodeURIComponent(profile.version) : '';
+    const response = await fetch('/api/hardware/firmware/' + encodeURIComponent(boardId) + '/' +
+      encodeURIComponent(screen.id) + '/' + encodeURIComponent(file.name) + suffix);
     if (!response.ok) throw new Error('Inkstack could not load the firmware for this board and screen.');
     const data = new Uint8Array(await response.arrayBuffer());
     if (!data.length || data.length > 4 * 1024 * 1024) throw new Error('The firmware file has an invalid size.');
