@@ -20,6 +20,17 @@ const categories = new Map<string, { label: string; icon: LucideIcon }>([
   ['custom', { label: 'Custom', icon: Database }],
 ]);
 const categoryOrder = Array.from(categories.keys());
+const smbConnectionFields = new Set(['server', 'share', 'username', 'password']);
+
+function editorConfig(source?: Source) {
+  if (!source) return {};
+  if (source.providerId !== 'smb_folder') return source.config;
+  const { domain, username, ...config } = source.config;
+  if (typeof username === 'string' && typeof domain === 'string' && domain.trim()) {
+    return { ...config, username: domain.trim() + '\\' + username.trim() };
+  }
+  return source.config;
+}
 
 function colourName(colour: CalendarFeedColour) {
   return colour[0].toUpperCase() + colour.slice(1).replace('-', ' ');
@@ -63,9 +74,11 @@ function SourceFields({ plugin, prefix, config, onChange, isEditing }: {
   onChange: (config: Record<string, unknown>) => void;
   isEditing: boolean;
 }) {
+  const isSmb = plugin.id === 'smb_folder';
+  const fields = isSmb ? plugin.fields.filter(field => smbConnectionFields.has(field.id)) : plugin.fields;
   return (
     <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
-      {plugin.fields.map(field => {
+      {fields.map(field => {
         const id = prefix + field.id;
         const value = config[field.id] ?? field.default;
         const setValue = (next: unknown) => onChange({ ...config, [field.id]: next });
@@ -84,7 +97,8 @@ function SourceFields({ plugin, prefix, config, onChange, isEditing }: {
                 onChange={event => setValue(event.target.checked)} />
             ) : (
               <Input id={id} required={field.required && !(isEditing && field.type === 'secret')}
-                placeholder={isEditing && field.type === 'secret' ? 'Leave blank to keep saved value' : undefined}
+                placeholder={isEditing && field.type === 'secret' ? 'Leave blank to keep saved value'
+                  : isSmb && field.id === 'username' ? 'username or DOMAIN\\username' : undefined}
                 type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
                 step={field.type === 'number' ? 'any' : undefined}
                 value={typeof value === 'string' || typeof value === 'number' ? value : ''}
@@ -109,9 +123,10 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(source?.name ?? '');
   const [providerId, setProviderId] = useState(source?.providerId ?? '');
-  const [config, setConfig] = useState(source?.config ?? {});
+  const [config, setConfig] = useState(() => editorConfig(source));
   const [calendarColour, setCalendarColour] = useState(source?.calendarColour ?? null);
   const plugin = plugins.find(item => item.id === providerId);
+  const isSmb = plugin?.id === 'smb_folder';
   const isCalendar = (source?.category ?? plugin?.category) === 'calendar';
   const prefix = source ? 'edit-' : 'new-';
   const nameId = source ? 'editSourceName' : 'sourceName';
@@ -166,7 +181,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   function chooseFolder(path: string) {
     setConfig({ ...config, folder: path });
     setFolderPicker(undefined);
-    setConnectionResult('Connected.');
+    setConnectionResult('');
     setError('');
   }
 
@@ -245,13 +260,18 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                     <Button type="button" variant="outline" onClick={() => void testConnection()}>
                       {testing ? 'Testing…' : 'Test connection'}
                     </Button>
-                    {plugin.id === 'smb_folder' && connectionResult && !folderPicker && (
+                    {isSmb && !folderPicker && (
                       <Button type="button" variant="outline" onClick={() => void browseFolder('')}>
                         {browsing ? 'Opening…' : 'Browse folders'}
                       </Button>
                     )}
                     {connectionResult && <p role="status" className="text-sm text-muted-foreground">{connectionResult}</p>}
                   </div>
+                )}
+                {isSmb && (
+                  <p className="break-all text-sm text-muted-foreground">
+                    Folder <span className="ml-1 font-medium text-foreground">{typeof config.folder === 'string' && config.folder || 'Share root'}</span>
+                  </p>
                 )}
                 {folderPicker && (
                   <div className="space-y-3 rounded-lg border p-3" aria-label="SMB folder picker" aria-busy={browsing}>

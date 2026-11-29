@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { hardwareAdminRouter } from './hardware.js';
 import { z } from 'zod';
-import { resolveProviderConfig } from '../../plugins/providerConfig.js';
+import { resolveProviderConfig, smbLogin } from '../../plugins/providerConfig.js';
 import { getDb } from '../../db/db.js';
 import { resolveAppTimezone, resolveAppLocale } from '../../time/timezone.js';
 import { rm, stat } from 'node:fs/promises';
@@ -354,9 +354,11 @@ function sourceConfig(config: Record<string, unknown>, existing: Source | null) 
   if (!existing) return config;
   if (existing.providerId === 'smb_folder') {
     const normalized = (value: unknown) => typeof value === 'string' ? value.trim() : '';
-    const sameCredentials = normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
-      normalized(config.username) === normalized(existing.config.username) &&
-      normalized(config.domain) === normalized(existing.config.domain);
+    const login = smbLogin(config);
+    const savedLogin = smbLogin(existing.config);
+    const sameCredentials = login && savedLogin &&
+      normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
+      login.username === savedLogin.username && login.domain === savedLogin.domain;
     if (!sameCredentials) return config;
   }
   const resolved = { ...config };

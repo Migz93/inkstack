@@ -25,9 +25,10 @@ Single photos and pairs use a centred crop to fill their space, including
 URL images. In Smart mode, an unmatched photo with no partner fits in full.
 
 Add **Network Folder (SMB)** in Sources to use a share directly from Inkstack.
-Enter a server hostname or IPv4 address, the share name, an optional subfolder,
-and a read-only account. **Test connection** checks access and counts supported photos
-when it can scan the whole tree. Then use **Browse folders** to select a subfolder. Inkstack encrypts
+Enter the server hostname or IPv4 address, share name, username, and password
+for a read-only account. Use `DOMAIN\username` for a domain account.
+Use **Browse folders** to select a subfolder or use the share root.
+**Test connection** checks access and counts supported photos when it can scan the whole tree. Inkstack encrypts
 saved SMB passwords, provider API keys, and calendar and image source URLs.
 The encryption key is part of the SQLite database backup.
 A network folder can use the same rotation and Hub layout options

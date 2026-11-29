@@ -1262,26 +1262,46 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       ['Server', 'server'], ['Share', 'share'],
       ['Username', 'username'], ['Password', 'password'],
     ]) await editor.getByLabel(label, { exact: true }).fill(config[key]);
-    await editor.getByLabel('Rotation Mode').selectOption('alpha');
-    await editor.getByRole('button', { name: 'Test connection' }).click();
-    await editor.getByText('Connected. 3 supported photos found.', { exact: true }).waitFor();
+    await editor.getByLabel('Username', { exact: true }).fill('WORKGROUP\\fixture');
+    for (const label of ['Subfolder (optional)', 'Domain (optional)', 'Rotation Mode']) {
+      assert.equal(await editor.getByLabel(label, { exact: true }).count(), 0);
+    }
     await editor.getByRole('button', { name: 'Browse folders', exact: true }).click();
     await editor.getByRole('button', { name: 'Album #1', exact: true }).click();
     await editor.getByText('No subfolders', { exact: true }).waitFor();
     await editor.getByRole('button', { name: 'Up one folder', exact: true }).click();
     await editor.getByRole('button', { name: 'Album #1', exact: true }).click();
     await editor.getByRole('button', { name: 'Use this folder', exact: true }).click();
-    assert.equal(await editor.getByLabel('Subfolder (optional)', { exact: true }).inputValue(), 'Album #1');
+    await editor.getByText('Album #1', { exact: true }).waitFor();
+    await editor.getByRole('button', { name: 'Test connection' }).click();
+    await editor.getByText('Connected. 3 supported photos found.', { exact: true }).waitFor();
     await editor.getByRole('button', { name: 'Create Source' }).click();
     await editor.waitFor({ state: 'hidden' });
 
-    const source = (await (await request.get('/api/sources')).json()).find(item => item.name === 'Network test photos');
-    assert(source);
-    assert.equal(source.config.password, undefined);
+    const created = (await (await request.get('/api/sources')).json()).find(item => item.name === 'Network test photos');
+    assert(created);
+    assert.equal(created.config.folder, config.folder);
+    assert.equal(created.config.username, config.username);
+    assert.equal(created.config.domain, 'WORKGROUP');
+    assert.equal(created.config.rotationMode, 'random');
+    assert.equal(created.config.password, undefined);
+    const source = await save('PUT', '/api/sources/' + created.id, {
+      config: { ...created.config, rotationMode: config.rotationMode },
+    });
+    const qualifiedConfig = { ...source.config, username: 'WORKGROUP\\fixture', domain: undefined };
+    const qualifiedTest = await save('POST', '/api/sources/test', {
+      providerId: 'smb_folder', sourceId: source.id, config: qualifiedConfig,
+    });
+    assert.equal(qualifiedTest.photoCount, 3);
+    const changedDomain = await request.post('/api/sources/test', {
+      data: { providerId: 'smb_folder', sourceId: source.id, config: { ...qualifiedConfig, username: 'OTHER\\fixture' } },
+    });
+    assert.equal(changedDomain.status(), 400);
+    assert.match((await changedDomain.json()).error, /Password is required/);
     assert.equal(storedConfig(source.id).password.version, 1);
     assert.equal((await stat(databasePath)).mode & 0o777, 0o600);
     const browseSaved = await save('POST', '/api/sources/smb/folders', {
-      sourceId: source.id, config: { ...source.config, folder: '' },
+      sourceId: source.id, config: { ...qualifiedConfig, folder: '' },
     });
     assert.deepEqual(browseSaved.folders, ['Album #1']);
 
@@ -1315,8 +1335,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await stopServer();
     assert.equal(await startServer(port), port);
 
-    const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
+    const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...qualifiedConfig, password: '' } });
     assert.equal(edited.config.password, undefined);
+    assert.equal(edited.config.domain, 'WORKGROUP');
+    assert.equal(edited.config.rotationMode, 'alpha');
     const detail = await (await request.get('/api/sources/' + source.id)).json();
     assert.equal(detail.config.password, undefined);
     const tested = await save('POST', '/api/sources/test', {
