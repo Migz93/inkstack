@@ -52,10 +52,6 @@ function getKey(create = false): Buffer {
   return cachedKey = readKey();
 }
 
-export function requireSmbKey(): void {
-  getKey();
-}
-
 export class SmbKeyError extends Error {}
 
 export function sealSmbConfig(config: Record<string, unknown>, sourceId: string, createKey: boolean): Record<string, unknown> {
@@ -77,7 +73,10 @@ export function sealSmbConfig(config: Record<string, unknown>, sourceId: string,
 
 export function openSmbConfig(config: Record<string, unknown>, sourceId: string): Record<string, unknown> {
   const value = config.password;
-  if (value === undefined || typeof value === 'string') return config;
+  if (value === undefined) return config;
+  if (typeof value === 'string') {
+    throw new Error('The saved SMB password uses an old format. See the Inkstack deployment guide to restore this backup.');
+  }
   try {
     const secret = value as { version: number; iv: string; tag: string; data: string };
     if (secret.version !== 1) throw new Error('Unknown SMB credential format');

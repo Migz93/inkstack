@@ -11,6 +11,14 @@ import { chromium } from 'playwright';
 import Database from 'better-sqlite3';
 import { PNG } from 'pngjs';
 
+test('restoring a plaintext SMB password requires the migration-capable release', async () => {
+  const { openSmbConfig } = await import('../dist/storage/smbSecrets.js');
+  assert.throws(
+    () => openSmbConfig({ password: 'synthetic-old-password' }, 'restored-source'),
+    /saved SMB password uses an old format/,
+  );
+});
+
 test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 90_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
@@ -1232,17 +1240,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     assert.deepEqual(browseSaved.folders, ['Album #1']);
 
-    // Simulate an upgrade with a plaintext credential and verify startup rewrites it.
     await stopServer();
-    const legacyDb = new Database(databasePath);
-    legacyDb.prepare('UPDATE sources SET config_json = ? WHERE id = ?').run(JSON.stringify(config), source.id);
-    legacyDb.close();
-    assert.notEqual((await readFile(databasePath)).indexOf(config.password), -1);
-    assert.equal(await startServer(port), port);
-    assert.equal(storedConfig().password.version, 1);
-    assert.equal((await readFile(databasePath)).indexOf(config.password), -1);
-
-    await stopServer();
+    assert(!(await readFile(databasePath)).includes(config.password));
     await rename(keyPath, keyPath + '.held');
     assert.equal(await startServer(port), port);
     const missingKey = await request.post('/api/sources/test', {
