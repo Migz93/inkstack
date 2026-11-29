@@ -127,7 +127,15 @@ export async function listFolders(config) {
 }
 
 export async function testConnection(config) {
-  return withShare(config, request => request('probe'));
+  return withShare(config, async request => {
+    await request('folders');
+    try {
+      return (await request('list')).length;
+    } catch {
+      // The current folder is accessible even if the full tree could not be scanned.
+      return null;
+    }
+  });
 }
 
 export async function fetchData(config, instanceName, instanceId) {

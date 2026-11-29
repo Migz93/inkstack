@@ -139,7 +139,9 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
     setConnectionResult('');
     try {
       const { photoCount } = await api.testSource(providerId, config, source?.id);
-      setConnectionResult(`Connected. ${photoCount} supported ${photoCount === 1 ? 'photo' : 'photos'} in this folder.`);
+      setConnectionResult(photoCount === null
+        ? 'Connected. Could not count all photos. Browse to choose a folder.'
+        : `Connected. ${photoCount} supported ${photoCount === 1 ? 'photo' : 'photos'} found.`);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not test the connection.');
     } finally {

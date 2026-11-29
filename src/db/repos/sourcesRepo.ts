@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../db.js';
-import { openSmbConfig, sealSmbConfig } from '../../storage/smbSecrets.js';
+import { requireSmbKey, sealSmbConfig } from '../../storage/smbSecrets.js';
 import type { CalendarFeedColour, Source, ProviderCategory } from '../../types.js';
 
 interface SourceRow {
@@ -34,12 +34,17 @@ export function protectStoredSmbPasswords(): void {
   const rows = db.prepare("SELECT id, config_json FROM sources WHERE provider_id = 'smb_folder'")
     .all() as Pick<SourceRow, 'id' | 'config_json'>[];
   const configs = rows.map(row => ({ id: row.id, config: JSON.parse(row.config_json) as Record<string, unknown> }));
-  for (const { id, config } of configs) {
-    if (typeof config.password === 'object') openSmbConfig(config, id);
-  }
   const legacy = configs.filter(({ config }) => typeof config.password === 'string');
   const cleanupKey = 'storage.smbPasswordCleanup';
   if (legacy.length) {
+    if (configs.some(({ config }) => typeof config.password === 'object')) {
+      try {
+        requireSmbKey();
+      } catch {
+        console.warn('Could not migrate legacy SMB passwords. Restore the SMB credentials key and restart Inkstack.');
+        return;
+      }
+    }
     db.pragma('secure_delete = ON');
     const update = db.prepare('UPDATE sources SET config_json = ? WHERE id = ?');
     db.transaction(() => {

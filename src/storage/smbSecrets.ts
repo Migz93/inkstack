@@ -52,6 +52,10 @@ function getKey(create = false): Buffer {
   return cachedKey = readKey();
 }
 
+export function requireSmbKey(): void {
+  getKey();
+}
+
 export function sealSmbConfig(config: Record<string, unknown>, sourceId: string): Record<string, unknown> {
   if (typeof config.password !== 'string') return config;
   const iv = randomBytes(12);

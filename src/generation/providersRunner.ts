@@ -12,7 +12,7 @@ interface ProviderModule {
   selectPhotos?: (config: Record<string, unknown>, instanceName: string, instanceId: string,
     selection: PhotoSelectionRequest) => Promise<ImageSelectionData>;
   listFolders?: (config: Record<string, unknown>) => Promise<string[]>;
-  testConnection?: (config: Record<string, unknown>) => Promise<number>;
+  testConnection?: (config: Record<string, unknown>) => Promise<number | null>;
   fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
 }
 
@@ -72,7 +72,7 @@ export async function fetchProviderData(
   return module.fetchData(resolved.config, source.name, source.id);
 }
 
-export async function testProviderConnection(providerId: string, config: Record<string, unknown>): Promise<number> {
+export async function testProviderConnection(providerId: string, config: Record<string, unknown>): Promise<number | null> {
   const manifest = getProviderManifest(providerId);
   if (!manifest?.connectionTest) throw new Error('This provider has no connection test');
   const module = await loadProviderModule(providerId);

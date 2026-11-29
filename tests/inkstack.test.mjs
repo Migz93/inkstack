@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1200,7 +1200,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     ]) await editor.getByLabel(label, { exact: true }).fill(config[key]);
     await editor.getByLabel('Rotation Mode').selectOption('alpha');
     await editor.getByRole('button', { name: 'Test connection' }).click();
-    await editor.getByText('Connected. 0 supported photos in this folder.', { exact: true }).waitFor();
+    await editor.getByText('Connected. 3 supported photos found.', { exact: true }).waitFor();
     await editor.getByRole('button', { name: 'Browse folders', exact: true }).click();
     await editor.getByRole('button', { name: 'Album #1', exact: true }).click();
     await editor.getByText('No subfolders', { exact: true }).waitFor();
@@ -1241,6 +1241,16 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await startServer(port), port);
     assert.equal(storedConfig().password.version, 1);
     assert.equal((await readFile(databasePath)).indexOf(config.password), -1);
+
+    await stopServer();
+    await rename(keyPath, keyPath + '.held');
+    assert.equal(await startServer(port), port);
+    const missingKey = await request.post('/api/sources/test', {
+      data: { providerId: 'smb_folder', sourceId: source.id, config: source.config },
+    });
+    assert.equal(missingKey.status(), 400);
+    assert.match((await missingKey.json()).error, /Could not open the saved SMB password/);
+    await rename(keyPath + '.held', keyPath);
 
     const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
     assert.equal(edited.config.password, undefined);

@@ -26,9 +26,10 @@ URL images. In Smart mode, an unmatched photo with no partner fits in full.
 
 Add **Network Folder (SMB)** in Sources to use a share directly from Inkstack.
 Enter a server hostname or IPv4 address, the share name, an optional subfolder,
-and a read-only account. **Test connection** reports how many supported photos
-are visible. Then use **Browse folders** to select a subfolder. The saved SMB
-password is encrypted using a private key in the Inkstack config directory.
+and a read-only account. **Test connection** checks access and counts supported photos
+when it can scan the whole tree. Then use **Browse folders** to select a subfolder. The saved SMB
+password is encrypted using the private `.smb-credentials-key` file in the
+Inkstack config directory.
 Back up the key with the database to retain saved credentials. A network folder can use the same rotation and Hub layout options
 as a local folder. Photos over 32 MiB are skipped.
 

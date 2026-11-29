@@ -111,7 +111,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({ config, sourceId }),
     }),
   testSource: (providerId: string, config: Record<string, unknown>, sourceId?: string) =>
-    fetchApi<{ photoCount: number }>('/api/sources/test', {
+    fetchApi<{ photoCount: number | null }>('/api/sources/test', {
       method: 'POST', body: JSON.stringify({ providerId, config, sourceId }),
     }),
   getSources: () => fetchApi<Source[]>('/api/sources'),
