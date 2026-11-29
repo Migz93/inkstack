@@ -9,7 +9,13 @@ replacing the latest PNG.
 Generation is serial for each device. The application publishes a screen image
 after rendering and optional image processing both succeed. Files are replaced
 atomically, so the screen URL keeps serving the previous image if a run fails.
-The run history tracks generation results and links to retained PNG snapshots.
+
+## Generation history
+
+The run history tracks generation results and retains the generated PNGs.
+Each new archive records the output rotation for its images. History uses
+that setting to orient the preview, and **Open original PNG** opens the retained
+output file. Older archives without a recorded orientation display as stored.
 
 ## Template editor layout
 
@@ -55,4 +61,4 @@ builder](custom-hardware.md) compiles additional profiles against the same firmw
 
 - Display presets for resolution, palette, and orientation.
 - Screen duplication with source assignments and template settings.
-- Skip unchanged image downloads and panel refreshes.
+- Track the last displayed image across deep sleep to avoid unchanged refreshes.

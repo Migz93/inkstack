@@ -18,13 +18,22 @@ when entering a different password.
 1. Open Inkstack in desktop Chrome or Edge over HTTPS or through localhost.
    Connect the EE04 to the computer running the browser with a USB data cable.
 2. Open the Inkstack device and select **Hardware**. Choose **Seeed XIAO
-   ePaper Display Board EE04** and **GooDisplay GDEP073E01**, then click **Flash & Pair**. Enter the Wi-Fi network name, password, and the local HTTP address the board will use to reach Inkstack. Attach the Wi-Fi antenna and use a 2.4 GHz network.
+   ePaper Display Board EE04** and **GooDisplay GDEP073E01**, then click
+   **Flash & Pair**. Use your saved defaults or enter the details for this
+   setup. Attach the Wi-Fi antenna and use a 2.4 GHz network.
 3. Click **Select USB board and flash** and choose its serial port. Inkstack
-   installs the board firmware, provisions Wi-Fi over USB, and waits for the
-   first check-in. The progress steps separate firmware installation, Wi-Fi setup and the network check-in. If the USB port changes after flashing, press Reset once and use **Connect USB and save Wi-Fi settings** with the current port; firmware does not need to be written again.
+   installs the firmware, provisions Wi-Fi over USB, and waits for a check-in.
+   If the browser loses USB on an already paired board, let Inkstack finish
+   checking for a fresh Wi-Fi connection. If it asks you to retry USB setup,
+   press Reset once and choose the current port with **Set up Wi-Fi**.
 4. Create or select an **800 × 480** landscape Inkstack screen, assign it under
    **Display assignment**, and generate its image. Press Reset to wake the board
    for the first update. After a full refresh, Hardware reports **Image displayed**.
+
+For a panel mounted upside down, use **Display → Rotation & output → Rotate
+display 180°** in the screen editor. Inkstack rotates the delivered image and
+keeps the current preview upright. For more about the archived PNG, see
+[generation history](architecture.md#generation-history).
 
 Set **Wake every** to a number of minutes, hours, or days. Setup sends it over
 USB. You can also save the interval on an already paired board. It reads that
@@ -34,9 +43,8 @@ hour, and the supported range is one minute to 30 days. When Wi-Fi is unavailabl
 or the server has no image, the board keeps showing the last picture and sleeps
 using its saved interval.
 
-For a board already flashed with Inkstack, choose **Set up Wi-Fi** in the
-Hardware tab. This also lets you retry setup after reopening the page. Press
-Reset once and select the board's current port if it was just flashed.
+Use **Set up Wi-Fi** to update Wi-Fi on a board already running Inkstack
+firmware. This also lets you retry setup after reopening the page.
 
 The Wi-Fi password is sent directly over USB. If Inkstack is behind a proxy
 or opened through localhost, check **Board’s Inkstack address**. Use the
@@ -111,10 +119,10 @@ sh firmware/build-ee04.sh /tmp/inkstack-ee04
    open **Manual USB setup**, and create a setup credential.
 2. Copy the JSON line from Inkstack. On your computer, fill in the Wi-Fi
    network name and password. Set `server` to the reachable Inkstack HTTP
-   address on your local network. Use the trusted LAN for this bench firmware.
+   address on your trusted local network.
 3. Open the board's serial monitor at **115200 baud**, select a newline ending,
    and send the JSON as a single line. The board saves the settings for reboot.
-   Check for **Inkstack check-in accepted** in the monitor and **Last seen** in
+   Check for **Inkstack check-in accepted** in the monitor and **Last check-in** in
    Inkstack.
 4. Assign an **800 × 480** screen under **Display assignment** and generate its
    image. The board downloads the PNG, refreshes the panel, and reports the result

@@ -11,7 +11,7 @@ on a schedule.
 - Screen settings include typography, orientation, and an optional six-colour
   e-ink palette. Each screen has a replaceable image link.
 - Device settings include schedule overrides, default fonts, and generation history.
-- [Flash and pair an EE04 from the browser](docs/ee04-setup.md), then have it check in and fetch an assigned PNG.
+- Pair an EE04 and Spectra 6 panel over USB, then assign a screen and set its wake interval.
 
 ## Hub photos
 
@@ -61,7 +61,11 @@ image links, and local network access.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development container and
 [TESTING.md](TESTING.md) for the checks. The [architecture notes](docs/architecture.md)
-describe the render pipeline and planned ESP32 integration.
+describe the render pipeline, generation history, and device integration.
+
+See the [EE04 setup guide](docs/ee04-setup.md) for browser flashing and Wi-Fi
+defaults, and [custom hardware profiles](docs/custom-hardware.md) for compiling
+additional ESP32-S3 board and panel combinations.
 
 The application is licensed under MIT. See [LICENSE](LICENSE) and
 [third-party notices](THIRD_PARTY_NOTICES.md).
