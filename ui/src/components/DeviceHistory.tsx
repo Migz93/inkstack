@@ -44,7 +44,7 @@ function HistoryRow({ deviceId, run, screenNames }: {
               const rotated = run.previewRotations?.[screenId];
               return (
                 <ImagePreviewDialog key={screenId} name={name}
-                  src={archive} rotated={rotated} allowPreviewRotation={rotated === undefined}
+                  src={archive} rotated={rotated}
                   imageAlt={`Archived PNG for ${name}`}
                   footer={<a className="text-sm underline underline-offset-4" href={archive} target="_blank" rel="noreferrer">
                     Open original PNG

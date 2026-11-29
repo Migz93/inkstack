@@ -1024,8 +1024,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(context.pages().length, tabCount);
   const archivePath = await archiveImage.getAttribute('src');
   assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), 'none');
-  await previewDialog.getByRole('button', { name: 'Rotate preview 180°' }).click();
-  assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
+  assert.equal(await previewDialog.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
   assert.equal(await previewDialog.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), archivePath);
   const archiveResponse = await request.get(archivePath);
   assert.deepEqual(await archiveResponse.body(), png);
