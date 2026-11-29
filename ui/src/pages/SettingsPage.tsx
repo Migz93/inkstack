@@ -123,6 +123,9 @@ export function SettingsPage({ version }: { version: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = tabs.find(({ id }) => id === searchParams.get('tab'))?.id ?? 'general';
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [hardwareDefaultsEdited, setHardwareDefaultsEdited] = useState(false);
+  const [wifiPassword, setWifiPassword] = useState('');
+  const [removeWifiPassword, setRemoveWifiPassword] = useState(false);
   const [providerPlugins, setProviderPlugins] = useState<ProviderPlugin[]>([]);
   const [templatePlugins, setTemplatePlugins] = useState<TemplatePlugin[]>([]);
   const [loading, setLoading] = useState(true);
@@ -147,6 +150,9 @@ export function SettingsPage({ version }: { version: string }) {
 
   function applySettings(data: Settings) {
     setSettings(data);
+    setHardwareDefaultsEdited(false);
+    setWifiPassword('');
+    setRemoveWifiPassword(false);
     setAllowCustomProviders(data.allowCustomProviders);
     setAllowCustomTemplates(data.allowCustomTemplates);
   }
@@ -175,6 +181,14 @@ export function SettingsPage({ version }: { version: string }) {
     setSettings((current) => current && { ...current, [key]: value });
   }
 
+  function changeHardwareDefault(key: 'ssid' | 'server', value: string) {
+    setHardwareDefaultsEdited(true);
+    setSaved(false);
+    setSettings(current => current && {
+      ...current, hardwareSetupDefaults: { ...current.hardwareSetupDefaults, [key]: value },
+    });
+  }
+
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!settings || saving || updatingPlugin) return;
@@ -182,7 +196,13 @@ export function SettingsPage({ version }: { version: string }) {
     setSaved(false);
     setSaving(true);
     try {
-      applySettings(await api.updateSettings(settings));
+      const { hardwareSetupDefaults, ...updates } = settings;
+      const { ssid, server } = hardwareSetupDefaults;
+      const password = removeWifiPassword ? null : wifiPassword || undefined;
+      applySettings(await api.updateSettings({
+        ...updates,
+        ...(hardwareDefaultsEdited && { hardwareSetupDefaults: { ssid, server, password } }),
+      }));
       setSaved(true);
       const [providers, templates] = await Promise.all([api.getProviderPlugins(), api.getTemplatePlugins()]);
       setProviderPlugins(providers);
@@ -305,6 +325,40 @@ export function SettingsPage({ version }: { version: string }) {
                       onChange={(event) => changeSetting('timezone', event.target.value)}
                       placeholder="auto"
                     />
+                  </SettingsField>
+                </SettingsSection>
+
+                <SettingsSection title="Board setup defaults" description="Fill these in once for Flash & Pair and Set up Wi-Fi. You can override them during setup.">
+                  <SettingsField id="board-wifi-ssid" label="Default Wi-Fi name">
+                    <Input id="board-wifi-ssid" autoComplete="off" value={settings.hardwareSetupDefaults.ssid}
+                      onChange={event => changeHardwareDefault('ssid', event.target.value)} />
+                  </SettingsField>
+                  <SettingsField id="board-wifi-password" label="Default Wi-Fi password"
+                    hint="The password is encrypted in storage. Leave blank to keep it for the same Wi-Fi name.">
+                    <Input id="board-wifi-password" type="password" autoComplete="new-password"
+                      aria-describedby="board-wifi-password-hint" value={wifiPassword}
+                      placeholder={settings.hardwareSetupDefaults.hasPassword ? 'Password saved' : undefined}
+                      disabled={saving || removeWifiPassword}
+                      onChange={event => {
+                        setHardwareDefaultsEdited(true);
+                        setSaved(false);
+                        setWifiPassword(event.target.value);
+                      }} />
+                  </SettingsField>
+                  {settings.hardwareSetupDefaults.hasPassword && (
+                    <SettingsToggle label="Remove saved Wi-Fi password" checked={removeWifiPassword} disabled={saving}
+                      onChange={checked => {
+                        setHardwareDefaultsEdited(true);
+                        setSaved(false);
+                        setRemoveWifiPassword(checked);
+                        if (checked) setWifiPassword('');
+                      }} />
+                  )}
+                  <SettingsField id="board-inkstack-address" label="Default board’s Inkstack address"
+                    hint="Enter the local HTTP address the board can reach over Wi-Fi.">
+                    <Input id="board-inkstack-address" type="url" aria-describedby="board-inkstack-address-hint"
+                      placeholder="http://192.168.1.10:9305" value={settings.hardwareSetupDefaults.server}
+                      onChange={event => changeHardwareDefault('server', event.target.value)} />
                   </SettingsField>
                 </SettingsSection>
 

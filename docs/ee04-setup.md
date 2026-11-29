@@ -9,6 +9,12 @@ back to deep sleep. The panel keeps the last picture across power loss.
 
 ## Flash & Pair in Inkstack
 
+Set **Settings → General → Board setup defaults** to reuse the Wi-Fi name,
+password, and board-facing Inkstack address. The password stays encrypted in the
+database and is retrieved only during USB setup. To use another network or
+address for one board, edit the form and turn off **Use saved Wi-Fi password**
+when entering a different password.
+
 1. Open Inkstack in desktop Chrome or Edge over HTTPS or through localhost.
    Connect the EE04 to the computer running the browser with a USB data cable.
 2. Open the Inkstack device and select **Hardware**. Choose **Seeed XIAO

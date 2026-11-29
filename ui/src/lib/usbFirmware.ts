@@ -99,6 +99,7 @@ export async function flashFirmware(
 export async function provisionFirmware(
   port: Port, boardId: string, wifi: WifiSettings, getCredential: () => Promise<string>,
   observe: UsbObserver = ignoreDiagnostic,
+  getSavedPassword?: () => Promise<string>,
 ) {
   observe({ phase: 'opening', message: 'Opening USB serial at 115200 baud.' });
   // After a reset, the browser may briefly retain a stale USB handle.
@@ -177,9 +178,10 @@ export async function provisionFirmware(
       }
 
       await receive('INKSTACK_READY ' + boardId, () => send('INKSTACK_HELLO'));
+      const password = getSavedPassword ? await getSavedPassword() : wifi.password;
       const token = await getCredential();
       observe({ phase: 'sending', message: 'Sending Wi-Fi settings and pairing credential over USB. Values are hidden.' });
-      await send(JSON.stringify({ ...wifi, token }));
+      await send(JSON.stringify({ ...wifi, password, token }));
       await receive('INKSTACK_SAVED');
       observe({ phase: 'saved', message: 'USB setup completed.' });
     } finally {

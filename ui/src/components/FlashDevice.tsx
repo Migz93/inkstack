@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type HardwareScreenProfile } from '../lib/api';
 import { flashFirmware, getSerial, provisionFirmware, UsbBoardMismatchError, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
+import { boardServerAddress, MAX_WIFI_PASSWORD_BYTES, MAX_WIFI_SSID_BYTES, wifiByteLength } from '../../../src/types/hardwareNetwork';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -17,18 +18,15 @@ function defaultServer() {
 }
 
 function wifiSettings(ssid: string, password: string, server: string): WifiSettings {
-  const size = (value: string) => new TextEncoder().encode(value).length;
-  if (size(ssid) < 1 || size(ssid) > 32 || size(password) > 64) {
+  if (!ssid || wifiByteLength(ssid) > MAX_WIFI_SSID_BYTES || wifiByteLength(password) > MAX_WIFI_PASSWORD_BYTES ||
+      ssid.includes('\0') || password.includes('\0')) {
     throw new Error('Check the Wi-Fi network name and password.');
   }
-  let address: URL;
-  try { address = new URL(server.trim()); }
-  catch { throw new Error('Enter the local Inkstack address the board can reach, including http:// and the port.'); }
-  if (address.protocol !== 'http:' || address.pathname !== '/' || address.search || address.hash ||
-      address.username || address.password || ['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '[::]'].includes(address.hostname)) {
+  const address = boardServerAddress(server);
+  if (!address) {
     throw new Error('Use Inkstack’s local network HTTP address. The board needs to reach it from Wi-Fi.');
   }
-  return { ssid, password, server: address.origin };
+  return { ssid, password, server: address };
 }
 
 export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
@@ -45,6 +43,10 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   const [server, setServer] = useState(defaultServer);
   const [ssid, setSsid] = useState('');
   const [password, setPassword] = useState('');
+  const [savedPasswordSsid, setSavedPasswordSsid] = useState('');
+  const [useSavedPassword, setUseSavedPassword] = useState(false);
+  const [defaultsLoading, setDefaultsLoading] = useState(false);
+  const [defaultsUnavailable, setDefaultsUnavailable] = useState(false);
   const [stage, setStage] = useState<Stage>('setup');
   const [percentage, setPercentage] = useState(0);
   const [error, setError] = useState('');
@@ -59,6 +61,23 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   const checkInTarget = useRef<CheckInTarget | null>(null);
   const verification = useRef<AbortController | null>(null);
   const busy = busyStages.includes(stage);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    api.getHardwareSetupDefaults(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])).then(defaults => {
+      if (controller.signal.aborted) return;
+      setSsid(current => defaults.ssid || current);
+      setServer(current => defaults.server || current);
+      setSavedPasswordSsid(defaults.hasPassword ? defaults.ssid : '');
+      setUseSavedPassword(defaults.hasPassword && !!defaults.ssid);
+    }).catch(() => {
+      if (!controller.signal.aborted) setDefaultsUnavailable(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setDefaultsLoading(false);
+    });
+    return () => controller.abort();
+  }, [open]);
 
   useEffect(() => {
     if (logView.current) logView.current.scrollTop = logView.current.scrollHeight;
@@ -132,7 +151,7 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   async function submit(event: FormEvent) {
     event.preventDefault();
     const serial = getSerial();
-    if (!serial || !window.isSecureContext || busy || disabled) return;
+    if (!serial || !window.isSecureContext || busy || disabled || defaultsLoading) return;
     setError('');
     setSaved(false);
     setUsingSavedSettings(false);
@@ -150,7 +169,8 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
       if (phase === 'sending') settingsSent = true;
     };
     try {
-      const wifi = { ...wifiSettings(ssid, password, server), wakeIntervalSeconds };
+      const saved = useSavedPassword && savedPasswordSsid === ssid;
+      const wifi = { ...wifiSettings(ssid, saved ? '' : password, server), wakeIntervalSeconds };
       setStage('selecting');
       log('Choose the USB port for the connected board.');
       // Keep the port chooser directly inside the user's click gesture.
@@ -179,7 +199,10 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
           onConnection(await api.getHardware(deviceId));
         }
         return credential.current;
-      }, observe);
+      }, observe, saved ? async () => {
+        waitingForUsb = false;
+        return (await api.getHardwareSetupPassword(wifi.ssid)).password;
+      } : undefined);
       await verifyCheckIn();
     } catch (error) {
       if (settingsSent && !settingsRejected) {
@@ -218,11 +241,20 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     credential.current = '';
   }
 
+  function openSetup(firmwareInstalled: boolean) {
+    setCompletedFlash(firmwareInstalled);
+    setSavedPasswordSsid('');
+    setUseSavedPassword(false);
+    setDefaultsLoading(true);
+    setDefaultsUnavailable(false);
+    setOpen(true);
+  }
+
   if (!open) return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Button disabled={disabled} onClick={() => setOpen(true)}>Flash &amp; Pair</Button>
-        <Button variant="outline" disabled={disabled} onClick={() => { setCompletedFlash(true); setOpen(true); }}>Set up Wi-Fi</Button>
+        <Button disabled={disabled} onClick={() => openSetup(false)}>Flash &amp; Pair</Button>
+        <Button variant="outline" disabled={disabled} onClick={() => openSetup(true)}>Set up Wi-Fi</Button>
       </div>
       <p className="text-sm text-muted-foreground">Install firmware on a new board, or update Wi-Fi on one already running Inkstack.</p>
     </div>
@@ -286,25 +318,41 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
             {completedFlash ? <p>Firmware is already installed. Select the board’s current USB port to update Wi-Fi.</p>
               : <p>Flashing installs Inkstack firmware{alreadyPaired ? ' and replaces this device’s pairing' : ''}. Keep the USB cable connected while writing.</p>}
           </div>
+          {defaultsLoading && <p role="status" className="text-sm">Loading board setup defaults…</p>}
+          {defaultsUnavailable && <p role="status" className="text-sm">Could not load board setup defaults. Enter the details manually.</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="flash-ssid">Wi-Fi network name</Label>
-              <Input id="flash-ssid" value={ssid} onChange={event => setSsid(event.target.value)} required autoComplete="off" disabled={busy || disabled} />
+              <Input id="flash-ssid" value={ssid} required autoComplete="off" disabled={busy || disabled || defaultsLoading}
+                  onChange={event => {
+                    setSsid(event.target.value);
+                    setUseSavedPassword(false);
+                  }} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="flash-password">Wi-Fi password</Label>
-              <Input id="flash-password" type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="off" disabled={busy || disabled} />
+              <Input id="flash-password" type="password" value={useSavedPassword ? '' : password}
+                onChange={event => setPassword(event.target.value)} autoComplete="off"
+                placeholder={useSavedPassword ? 'Using saved password' : undefined}
+                disabled={busy || disabled || defaultsLoading || useSavedPassword} />
+              {!!savedPasswordSsid && savedPasswordSsid === ssid && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={useSavedPassword} disabled={busy || disabled || defaultsLoading}
+                    onChange={event => setUseSavedPassword(event.target.checked)} />
+                  Use saved Wi-Fi password
+                </label>
+              )}
             </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="flash-server">Board’s Inkstack address</Label>
             <Input id="flash-server" type="url" required placeholder="http://192.168.1.10:9305"
-              value={server} disabled={busy || disabled} onChange={event => setServer(event.target.value)} aria-describedby="flash-network-help" />
+              value={server} disabled={busy || disabled || defaultsLoading} onChange={event => setServer(event.target.value)} aria-describedby="flash-network-help" />
             <p id="flash-network-help" className="text-sm text-muted-foreground">Use the local HTTP address reachable from the board’s Wi-Fi. A proxy URL or localhost may only work in your browser. If the board is on a different VLAN, allow access to Inkstack’s host and port.</p>
           </div>
           {status[stage] && <p role="status" className="text-sm">{status[stage]}</p>}
           {stage === 'flashing' && <progress aria-label="Firmware progress" max={100} value={percentage} className="block w-full" />}
-          <Button type="submit" className="h-auto min-h-10 max-w-full whitespace-normal text-center" disabled={busy || disabled}>{completedFlash ? 'Connect USB and save Wi-Fi settings' : 'Select USB board and flash'}</Button>
+          <Button type="submit" className="h-auto min-h-10 max-w-full whitespace-normal text-center" disabled={busy || disabled || defaultsLoading}>{completedFlash ? 'Connect USB and save Wi-Fi settings' : 'Select USB board and flash'}</Button>
         </form>
       )}
       {error && <div role="alert" className="space-y-2 text-sm text-destructive">

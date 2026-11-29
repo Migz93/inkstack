@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { hardwareAdminRouter } from './hardware.js';
+import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
 import { resolveProviderConfig, smbLogin } from '../../plugins/providerConfig.js';
 import { getDb } from '../../db/db.js';
@@ -39,7 +40,7 @@ import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Source } from '../../types.js';
-import { openSourceCredential, redactSourceConfig, secretFields, SourceCredentialError } from '../../storage/sourceSecrets.js';
+import { openSourceCredential, redactSourceConfig, secretFields, SourceCredentialError, HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
 import {
   generateAllDevices,
   reloadSchedules,
@@ -106,6 +107,7 @@ const settingsInput = z.object({
   allowCustomProviders: z.boolean(),
   allowCustomTemplates: z.boolean(),
   allowCustomHardware: z.boolean(),
+  hardwareSetupDefaults: setupDefaultsInput,
 }).partial();
 
 const linksInput = z.object({
@@ -612,8 +614,7 @@ apiRouter.get('/devices/:id/runs', (req, res) => {
 // ============ Settings ============
 
 apiRouter.get('/settings', (req, res) => {
-  const settings = getSettings();
-  res.json(settings);
+  res.json({ ...getSettings(), hardwareSetupDefaults: getHardwareSetupDefaults() });
 });
 
 apiRouter.put('/settings', (req, res) => {
@@ -622,9 +623,17 @@ apiRouter.put('/settings', (req, res) => {
     const issue = input.error.issues[0];
     return res.status(400).json({ error: [issue?.path.join('.'), issue?.message].filter(Boolean).join(': ') });
   }
-  const updates = input.data;
+  const { hardwareSetupDefaults, ...updates } = input.data;
 
-  updateSettings(updates);
+  try {
+    getDb().transaction(() => {
+      if (hardwareSetupDefaults) updateHardwareSetupDefaults(hardwareSetupDefaults);
+      updateSettings(updates);
+    }).immediate();
+  } catch (error) {
+    if (!(error instanceof HardwareWifiCredentialError)) throw error;
+    return res.status(400).json({ error: error.message });
+  }
   syncPluginEnablement();
 
   // Rebuild schedules when timing-related settings change.
@@ -632,7 +641,7 @@ apiRouter.put('/settings', (req, res) => {
     reloadSchedules();
   }
 
-  res.json(getSettings());
+  res.json({ ...getSettings(), hardwareSetupDefaults: getHardwareSetupDefaults() });
 });
 
 // ============ Plugins ============

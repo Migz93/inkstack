@@ -621,6 +621,45 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await save('DELETE', '/api/devices/' + customDevice.id, {});
   });
 
+  await t.test('board setup defaults are encrypted and omitted from settings responses', async () => {
+    const returnTo = page.url();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
+    await page.getByLabel('Default Wi-Fi name').fill('Fixture Wi-Fi');
+    await page.getByLabel('Default Wi-Fi password').fill('fixture password');
+    await page.getByLabel('Default board’s Inkstack address').fill('http://inkstack.example:9305/');
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+    await page.getByText('Saved', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Default Wi-Fi password').inputValue(), '');
+    const expected = { ssid: 'Fixture Wi-Fi', server: 'http://inkstack.example:9305', hasPassword: true };
+    assert.deepEqual((await (await request.get('/api/settings')).json()).hardwareSetupDefaults, expected);
+    assert.deepEqual(await (await request.get('/api/hardware/setup-defaults')).json(), expected);
+    const changed = await save('PUT', '/api/settings', { hardwareSetupDefaults: {
+      ssid: expected.ssid, server: expected.server,
+    } });
+    assert.deepEqual(changed.hardwareSetupDefaults, expected);
+
+    const db = new Database(path.join(config, 'inkstack.db'), { readonly: true });
+    try {
+      const { value_json: raw } = db.prepare('SELECT value_json FROM settings WHERE key = ?').get('hardware.setupDefaults');
+      assert(!raw.includes('fixture password'));
+      const { password } = JSON.parse(raw);
+      assert.equal(password.version, 2);
+      assert.equal(Buffer.from(password.iv, 'base64').length, 12);
+      assert.equal(Buffer.from(password.tag, 'base64').length, 16);
+    } finally {
+      db.close();
+    }
+    const secretPath = '/api/hardware/setup-defaults/password';
+    const denied = await fetch('http://127.0.0.1:' + port + secretPath, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid: expected.ssid }),
+    });
+    assert.equal(denied.status, 401);
+    const wrongNetwork = await request.post(secretPath, { data: { ssid: 'Different network' } });
+    assert.equal(wrongNetwork.status(), 409);
+    assert(!JSON.stringify(await wrongNetwork.json()).includes('fixture password'));
+    await page.goto(returnTo);
+  });
+
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {
     const boardId = 'seeed-ee04';
     const bench = { boardId, firmwareVersion: '0.1.0-setup', wifiRssi: -61, uptimeSeconds: 5 };
@@ -644,9 +683,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
         value: { requestPort: async () => { throw new DOMException('No selection', 'NotFoundError'); } },
       });
     });
-    await page.getByLabel('Wi-Fi network name').fill('Fixture Wi-Fi');
-    await page.getByLabel('Wi-Fi password').fill('fixture password');
-    await page.getByLabel('Board’s Inkstack address').fill('http://inkstack.example:9305');
+    await page.getByLabel('Use saved Wi-Fi password').waitFor();
+    assert.equal(await page.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
+    assert.equal(await page.getByLabel('Wi-Fi password', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByLabel('Board’s Inkstack address').inputValue(), 'http://inkstack.example:9305');
+    await page.getByLabel('Wi-Fi network name').fill('Cancelled override');
+    assert.equal(await page.getByLabel('Use saved Wi-Fi password').count(), 0);
+    await page.getByLabel('Wi-Fi password', { exact: true }).fill('cancelled password');
     await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
     await page.getByText('Select the board’s USB port to continue.').waitFor();
     assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /stopped before Wi-Fi settings were sent/);
@@ -655,7 +698,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/not-a-firmware-file')).status(), 404);
     await page.getByRole('region', { name: 'Flash and pair' }).getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Flash & Pair' }).click();
-    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.getByLabel('Use saved Wi-Fi password').waitFor();
+    assert(await page.getByLabel('Use saved Wi-Fi password').isChecked());
     await page.route('**/assets/lib-*.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: [
@@ -686,7 +730,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
               return;
             }
             const config = JSON.parse(line);
-            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.wakeIntervalSeconds !== 86400) {
+            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.server !== 'http://inkstack.example:9305' || config.wakeIntervalSeconds !== 86400) {
               inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
               return;
             }
@@ -710,7 +754,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
         value: { requestPort: async () => port },
       });
     }, { bench, checkInPath });
-    await page.getByRole('button', { name: 'Select USB board and flash' }).click();
+    const [passwordResponse] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/hardware/setup-defaults/password')),
+      page.getByRole('button', { name: 'Select USB board and flash' }).click(),
+    ]);
+    assert.equal(passwordResponse.headers()['cache-control'], 'no-store');
     await page.getByText('The board is paired and has checked in to Inkstack.').waitFor();
     assert.deepEqual(await page.evaluate(() => window.flashedAddresses), [0x0, 0x8000, 0xe000, 0x10000]);
     const token = await page.evaluate(() => window.fixtureDeviceToken);
@@ -724,7 +772,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const beforeReflash = await (await request.get(hardwarePath)).json();
     await page.route('**' + hardwarePath, route => route.fulfill({ json: beforeReflash }));
     await page.getByRole('button', { name: 'Flash & Pair' }).click();
-    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.getByLabel('Use saved Wi-Fi password').waitFor();
     await page.evaluate(() => {
       const now = Date.now;
       const port = {
@@ -757,7 +805,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(previousConnection.wakeIntervalSeconds, 86400);
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
     await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
-    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.getByLabel('Use saved Wi-Fi password').uncheck();
+    await page.getByLabel('Wi-Fi password', { exact: true }).fill('one-off password');
+    await page.getByLabel('Board’s Inkstack address').fill('http://other-inkstack.example:9305');
     await page.evaluate(({ bench, checkInPath }) => {
       const encoder = new TextEncoder();
       let inbox;
@@ -767,6 +817,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
           const line = new TextDecoder().decode(bytes).trim();
           if (line === 'INKSTACK_HELLO') { inbox.enqueue(encoder.encode('INKSTACK_READY seeed-ee04\n')); return; }
           const config = JSON.parse(line);
+          if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'one-off password' ||
+              config.server !== 'http://other-inkstack.example:9305') {
+            inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
+            return;
+          }
           window.fixtureDeviceToken = config.token;
           await fetch(checkInPath, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token }, body: JSON.stringify(bench) });
           inbox.close(); // Settings worked, but USB disappeared before INKSTACK_SAVED.
@@ -893,6 +948,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await unpairDialog.waitFor({ state: 'hidden' });
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     await save('DELETE', '/api/devices/' + other.id, {});
+    const defaults = await (await request.get('/api/hardware/setup-defaults')).json();
+    assert.deepEqual(defaults, { ssid: 'Fixture Wi-Fi', server: 'http://inkstack.example:9305', hasPassword: true });
+    const replaced = await save('PUT', '/api/settings', { hardwareSetupDefaults: { ssid: '', server: '' } });
+    assert.deepEqual(replaced.hardwareSetupDefaults, { ssid: '', server: '', hasPassword: false });
   });
 
   await page.getByRole('tab', { name: 'Settings' }).click();

@@ -10,8 +10,9 @@ and custom plugins. Use a different volume for every instance. When serving an
 existing site behind a reverse proxy, forward both the UI and API under one
 origin.
 
-Back up a consistent SQLite snapshot. It contains the encrypted source
-credentials and their encryption key, so treat the snapshot as sensitive.
+Back up a consistent SQLite snapshot. It contains encrypted source credentials,
+the encrypted board setup Wi-Fi password, and the credentials key. Treat the
+snapshot as sensitive.
 A backup made after this upgrade restores the credentials with the database.
 
 An older backup with encrypted SMB passwords needs its original

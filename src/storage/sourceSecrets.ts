@@ -7,6 +7,8 @@ import type { Source } from '../types.js';
 import { CONFIG_DIR } from './paths.js';
 
 const KEY_SETTING = 'storage.sourceCredentialsKey';
+export const HARDWARE_SETUP_DEFAULTS_SETTING = 'hardware.setupDefaults';
+const hardwareWifiScope = Buffer.from(JSON.stringify([HARDWARE_SETUP_DEFAULTS_SETTING, 'password']));
 const CLEANUP_SETTING = 'storage.sourceCredentialsCleanup';
 const legacyKeyPath = path.join(CONFIG_DIR, '.smb-credentials-key');
 
@@ -15,6 +17,7 @@ type Envelope = { version: 1 | 2; iv: string; tag: string; data: string };
 type SourceRow = { id: string; provider_id: string; config_json: string };
 
 export class SourceCredentialError extends Error {}
+export class HardwareWifiCredentialError extends Error {}
 
 export function secretFields(providerId: string): string[] {
   return getProviderManifest(providerId)?.fields.filter(field => field.type === 'secret').map(field => field.id) ?? [];
@@ -63,7 +66,9 @@ function ensureDatabaseKey(): Buffer {
   return getDb().transaction(() => {
     const existing = readDatabaseKey();
     if (existing) return existing;
-    if (hasEncryptedCredentials(storedSources())) throw new Error('Missing source credentials key');
+    if (hasEncryptedCredentials(storedSources()) || hasEncryptedHardwareWifiPassword()) {
+      throw new Error('Missing credentials key');
+    }
     return storeKey(randomBytes(32));
   }).immediate();
 }
@@ -87,23 +92,56 @@ function associatedData(source: SourceConfig, field: string, version: Envelope['
   return Buffer.from(version === 1 ? source.id : JSON.stringify([source.id, source.providerId, field]));
 }
 
-function decryptCredential(source: SourceConfig, field: string, value: unknown, key: Buffer): string {
-  if (!isEnvelope(value) || (value.version === 1 && !isSmbPassword(source, field))) {
-    throw new Error('Invalid source credential format');
-  }
+function openEnvelope(value: Envelope, key: Buffer, scope: Buffer): string {
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(value.iv, 'base64'), { authTagLength: 16 });
-  decipher.setAAD(associatedData(source, field, value.version));
+  decipher.setAAD(scope);
   decipher.setAuthTag(Buffer.from(value.tag, 'base64'));
   return Buffer.concat([decipher.update(Buffer.from(value.data, 'base64')), decipher.final()]).toString('utf8');
 }
 
-function encryptCredential(source: SourceConfig, field: string, value: string, key: Buffer): Envelope {
-  const version = isSmbPassword(source, field) ? 1 : 2;
+function sealEnvelope(value: string, key: Buffer, scope: Buffer, version: Envelope['version']): Envelope {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(associatedData(source, field, version));
+  cipher.setAAD(scope);
   const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
   return { version, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64') };
+}
+
+function decryptCredential(source: SourceConfig, field: string, value: unknown, key: Buffer): string {
+  if (!isEnvelope(value) || (value.version === 1 && !isSmbPassword(source, field))) {
+    throw new Error('Invalid source credential format');
+  }
+  return openEnvelope(value, key, associatedData(source, field, value.version));
+}
+
+function encryptCredential(source: SourceConfig, field: string, value: string, key: Buffer): Envelope {
+  const version = isSmbPassword(source, field) ? 1 : 2;
+  return sealEnvelope(value, key, associatedData(source, field, version), version);
+}
+
+function hasEncryptedHardwareWifiPassword(): boolean {
+  const row = getDb().prepare('SELECT value_json FROM settings WHERE key = ?').get(HARDWARE_SETUP_DEFAULTS_SETTING) as
+    | { value_json: string }
+    | undefined;
+  return !!row && Object.hasOwn(JSON.parse(row.value_json), 'password');
+}
+
+export function sealHardwareWifiPassword(password: string): Envelope {
+  try {
+    return sealEnvelope(password, ensureDatabaseKey(), hardwareWifiScope, 2);
+  } catch {
+    throw new HardwareWifiCredentialError('Could not save the Wi-Fi password. Restore the database with its credentials key and retry.');
+  }
+}
+
+export function openHardwareWifiPassword(value: unknown): string {
+  try {
+    const key = readDatabaseKey();
+    if (!key || !isEnvelope(value) || value.version !== 2) throw new Error('Invalid Wi-Fi credential');
+    return openEnvelope(value, key, hardwareWifiScope);
+  } catch {
+    throw new HardwareWifiCredentialError('Could not open the saved Wi-Fi password. Restore the database with its credentials key.');
+  }
 }
 
 export function sealSourceConfig(source: SourceConfig): Record<string, unknown> {
@@ -186,6 +224,10 @@ export function upgradeSourceCredentials(): void {
       const fields = secretFields(source.providerId).filter(field =>
         !isSmbPassword(source, field) && typeof source.config[field] === 'string');
       if (!fields.length) continue;
+      if (!key && hasEncryptedHardwareWifiPassword()) {
+        console.warn('The database credentials key is missing. Restore it from a backup.');
+        return;
+      }
       key ??= storeKey(randomBytes(32));
       for (const field of fields) {
         source.config[field] = encryptCredential(source, field, source.config[field] as string, key);

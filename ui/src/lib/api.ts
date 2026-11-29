@@ -33,6 +33,12 @@ async function fetchApi<T>(
 
 export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
+  getHardwareSetupDefaults: (signal: AbortSignal) =>
+    fetchApi<HardwareSetupDefaults>('/api/hardware/setup-defaults', { signal }),
+  getHardwareSetupPassword: (ssid: string) =>
+    fetchApi<{ password: string }>('/api/hardware/setup-defaults/password', {
+      method: 'POST', body: JSON.stringify({ ssid }), cache: 'no-store', signal: AbortSignal.timeout(5000),
+    }),
   getHardware: (id: string, signal?: AbortSignal) =>
     fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal }),
   createDeviceCredential: (id: string, boardId: string, screenId?: string, wakeIntervalSeconds?: number) =>
@@ -147,7 +153,9 @@ export const api = {
   // Settings
   getHealth: (signal?: AbortSignal) => fetchApi<{ version: string }>('/health', { signal }),
   getSettings: () => fetchApi<Settings>('/api/settings'),
-  updateSettings: (data: Partial<Settings>) =>
+  updateSettings: (data: Partial<Omit<Settings, 'hardwareSetupDefaults'>> & {
+    hardwareSetupDefaults?: Pick<HardwareSetupDefaults, 'ssid' | 'server'> & { password?: string | null };
+  }) =>
     fetchApi<Settings>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -235,7 +243,14 @@ export interface HistoryPage {
   runs: (Run & { archiveTimestamp: string; screenIds: string[] })[];
 }
 
+export interface HardwareSetupDefaults {
+  ssid: string;
+  server: string;
+  hasPassword: boolean;
+}
+
 export interface Settings {
+  hardwareSetupDefaults: HardwareSetupDefaults;
   globalCron: string;
   generateOnStartup: boolean;
   historyRetentionDays: number;

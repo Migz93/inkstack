@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
 import { getScreenById } from '../../db/repos/screensRepo.js';
 import { getBoard, getBoards, resolveFirmware } from '../../hardware/boards.js';
+import { getHardwareSetupDefaults, getHardwareSetupPassword } from '../../hardware/setupDefaults.js';
+import { HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
 import {
   authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setWakeInterval,
 } from '../../hardware/devices.js';
@@ -37,6 +39,21 @@ hardwareAdminRouter.use((_req, res, next) => {
 });
 
 hardwareAdminRouter.get('/boards', (_req, res) => res.json(getBoards()));
+hardwareAdminRouter.get('/setup-defaults', (_req, res) => res.json(getHardwareSetupDefaults()));
+hardwareAdminRouter.post('/setup-defaults/password', (req, res) => {
+  const ssid = z.string().min(1).max(32).safeParse(req.body?.ssid);
+  if (!ssid.success) return res.status(400).json({ error: 'Enter the Wi-Fi name used for setup' });
+  try {
+    const password = getHardwareSetupPassword(ssid.data);
+    if (password === undefined) {
+      return res.status(409).json({ error: 'The saved Wi-Fi password changed. Enter a password or reopen setup to load the latest defaults.' });
+    }
+    res.json({ password });
+  } catch (error) {
+    if (!(error instanceof HardwareWifiCredentialError)) throw error;
+    res.status(400).json({ error: error.message });
+  }
+});
 const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: string }> = (req, res, next) => {
   const firmware = resolveFirmware(req.params.boardId, req.params.screenId, req.params.file, req.query.version);
   if (!firmware) {
