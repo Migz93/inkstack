@@ -3,7 +3,7 @@ import { getScreensByDeviceId } from '../db/repos/screensRepo.js';
 import { createRun, completeRun, addRunAsset } from '../db/repos/runsRepo.js';
 import { getHistoryImagePath } from '../storage/paths.js';
 import { generateScreen } from './generateScreen.js';
-import { saveToHistory, cleanupHistory } from '../storage/history.js';
+import { saveToHistory, cleanupHistory, type HistoryImage } from '../storage/history.js';
 
 interface RunResult {
   success: boolean;
@@ -42,14 +42,14 @@ async function runGeneration(deviceId: string, screenId: string | undefined, onl
   const timestamp = run.startedAt.replace(/[:.]/g, '-');
   const errors: string[] = [];
   const warnings: string[] = [];
-  const images = new Map<string, Buffer>();
+  const images = new Map<string, HistoryImage>();
 
   try {
     for (const screen of screens) {
       try {
         const result = await generateScreen(device, screen);
         if (result.success && result.imageBuffer) {
-          images.set(screen.id, result.imageBuffer);
+          images.set(screen.id, { buffer: result.imageBuffer, flipOutput: screen.flipOutput });
           for (const warning of result.warnings ?? []) warnings.push(screen.name + ': ' + warning);
         } else {
           errors.push(screen.name + ': ' + (result.error ?? 'Render failed'));

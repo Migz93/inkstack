@@ -988,6 +988,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await request.get(historyPath + '?page=0')).status(), 400);
   const firstHistoryPage = await (await request.get(historyPath)).json();
   assert.equal(firstHistoryPage.runs.length, 15);
+  const newestAgenda = firstHistoryPage.runs.find(run => run.screenIds.includes(screen.id));
+  assert.equal(newestAgenda.previewRotations[screen.id], false);
+  // Restore the file layout used by archives created before rotation metadata.
+  await rm(path.join(config, 'history', device.id, newestAgenda.archiveTimestamp, 'preview-rotations.json'));
   const pages = Math.ceil(firstHistoryPage.total / firstHistoryPage.pageSize);
   const lastHistoryPage = await (await request.get(historyPath + '?page=100')).json();
   assert.equal(lastHistoryPage.page, pages);
@@ -1019,6 +1023,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await archiveImage.evaluate(image => image.decode());
   assert.equal(context.pages().length, tabCount);
   const archivePath = await archiveImage.getAttribute('src');
+  assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), 'none');
+  await previewDialog.getByRole('button', { name: 'Rotate preview 180°' }).click();
+  assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
+  assert.equal(await previewDialog.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), archivePath);
   const archiveResponse = await request.get(archivePath);
   assert.deepEqual(await archiveResponse.body(), png);
   assert.equal((await fetch('http://127.0.0.1:' + port + archivePath)).status, 401);
@@ -1179,7 +1187,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await outputSection.click();
   await assertOpenHover(outputSection);
   await displayTab.getByLabel('Width (px)').waitFor({ state: 'hidden' });
-  const rotate = displayTab.getByRole('switch', { name: 'Rotate image 180°' });
+  const rotate = displayTab.getByRole('switch', { name: 'Rotate display 180°' });
   const originalRotation = await rotate.isChecked();
   await rotate.check();
   assert.equal(await displayTab.getByRole('switch', { name: 'Rotate the preview back' }).count(), 0);
@@ -1592,13 +1600,29 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await save('PUT', '/api/screens/' + customScreen.id, { flipOutput: true });
   const originalPixels = PNG.sync.read(withFont).data;
-  const flippedPixels = PNG.sync.read(await render()).data;
+  const flippedPng = await render();
+  const flippedPixels = PNG.sync.read(flippedPng).data;
   const expectedFlip = Buffer.alloc(originalPixels.length);
   for (let offset = 0; offset < originalPixels.length; offset += 4) {
     originalPixels.copy(expectedFlip, originalPixels.length - offset - 4, offset, offset + 4);
   }
   assert.deepEqual(flippedPixels, expectedFlip);
-  await save('PUT', '/api/screens/' + customScreen.id, { einkProcessingEnabled: true });
+  await save('PUT', '/api/screens/' + customScreen.id, { flipOutput: false });
+  const historyView = await context.newPage();
+  try {
+    await historyView.goto(new URL('/devices/' + device.id, page.url()).href);
+    await historyView.getByRole('tab', { name: 'History' }).click();
+    await historyView.getByRole('button', { name: 'Fixture screen · PNG' }).first().click();
+    const rotatedArchive = historyView.getByRole('dialog', { name: 'Preview: Fixture screen' });
+    const rotatedImage = rotatedArchive.getByRole('img', { name: 'Archived PNG for Fixture screen' });
+    assert.equal(await rotatedImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
+    assert.equal(await rotatedArchive.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
+    const originalPath = await rotatedArchive.getByRole('link', { name: 'Open original PNG' }).getAttribute('href');
+    assert.deepEqual(await (await request.get(originalPath)).body(), flippedPng);
+  } finally {
+    await historyView.close();
+  }
+  await save('PUT', '/api/screens/' + customScreen.id, { flipOutput: true, einkProcessingEnabled: true });
   const processed = PNG.sync.read(await render()).data;
   const expectedPalette = new Set(['000000', 'ffffff', 'ff0000', '00ff00', '0000ff', 'ffff00']);
   for (let offset = 0; offset < processed.length; offset += 4) {

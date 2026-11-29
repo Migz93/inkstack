@@ -239,7 +239,7 @@ export interface HistoryPage {
   page: number;
   pageSize: number;
   total: number;
-  runs: (Run & { archiveTimestamp: string; screenIds: string[] })[];
+  runs: (Run & { archiveTimestamp: string; screenIds: string[]; previewRotations?: Record<string, boolean> })[];
 }
 
 export interface HardwareSetupDefaults {

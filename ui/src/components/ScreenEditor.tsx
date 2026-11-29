@@ -186,7 +186,7 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                   <ScreenEditorSection name={displaySections} title="Rotation & output" icon={RotateCw}
                     summary={`${display.flipOutput ? '180°' : '0°'} · ${display.einkProcessingEnabled ? 'Six-colour e-ink' : 'Standard output'}`}>
                     <div className="space-y-3">
-                      <ScreenEditorSwitch label="Rotate image 180°" checked={display.flipOutput}
+                      <ScreenEditorSwitch label="Rotate display 180°" checked={display.flipOutput}
                         onChange={checked => setDisplay({ ...display, flipOutput: checked })} />
                       <ScreenEditorSwitch label="Six-colour e-ink processing" checked={display.einkProcessingEnabled}
                         onChange={checked => setDisplay({ ...display, einkProcessingEnabled: checked })} />

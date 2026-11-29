@@ -54,7 +54,7 @@ import {
   getTemplateManifest,
 } from '../../plugins/registry.js';
 import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement.js';
-import { listHistoryRuns, listHistoryScreens, deleteDeviceHistory } from '../../storage/history.js';
+import { listHistoryRuns, listHistoryScreens, listHistoryPreviewRotations, deleteDeviceHistory } from '../../storage/history.js';
 import { getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
 import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
@@ -583,7 +583,12 @@ apiRouter.get('/devices/:id/history/page', async (req, res) => {
   const page = getDeviceRunPage(device.id, input.data);
   const runs = await Promise.all(page.runs.map(async run => {
     const archiveTimestamp = new Date(run.startedAt).toISOString().replace(/[:.]/g, '-');
-    return { ...run, archiveTimestamp, screenIds: await listHistoryScreens(device.id, archiveTimestamp) };
+    const [screenIds, rotations] = await Promise.all([
+      listHistoryScreens(device.id, archiveTimestamp),
+      listHistoryPreviewRotations(device.id, archiveTimestamp),
+    ]);
+    const previewRotations = Object.fromEntries(screenIds.filter(id => Object.hasOwn(rotations, id)).map(id => [id, rotations[id]]));
+    return { ...run, archiveTimestamp, screenIds, previewRotations };
   }));
   res.json({ ...page, runs });
 });

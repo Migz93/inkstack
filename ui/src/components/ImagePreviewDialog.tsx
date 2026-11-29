@@ -3,21 +3,28 @@ import { X } from 'lucide-react';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from './ui/button';
 
-export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, imageWidth, trigger, footer }: {
+export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, allowPreviewRotation, imageWidth, trigger, footer }: {
   name: string;
   src?: string;
   imageAlt: string;
   description?: ReactElement;
   rotated?: boolean;
+  allowPreviewRotation?: boolean;
   imageWidth?: number;
   trigger: ReactElement;
   footer?: ReactNode;
 }) {
   const [failedSrc, setFailedSrc] = useState<string>();
+  const [previewRotated, setPreviewRotated] = useState(false);
   const maxWidth = imageWidth ? Math.min(1024, Math.max(384, imageWidth + 26)) : undefined;
 
   return (
-    <Dialog.Root onOpenChange={open => { if (open) setFailedSrc(undefined); }}>
+    <Dialog.Root onOpenChange={open => {
+      if (open) {
+        setFailedSrc(undefined);
+        setPreviewRotated(false);
+      }
+    }}>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
@@ -43,10 +50,18 @@ export function ImagePreviewDialog({ name, src, imageAlt, description, rotated, 
               <p role="alert" className="p-4 text-center text-sm text-destructive">This PNG preview could not be loaded.</p>
             ) : (
               <img src={src} alt={imageAlt} onError={() => setFailedSrc(src)}
-                className={`mx-auto block max-h-[75dvh] max-w-full rounded-lg object-contain ${rotated ? 'rotate-180' : ''}`} />
+                className={`mx-auto block max-h-[75dvh] max-w-full rounded-lg object-contain ${rotated || previewRotated ? 'rotate-180' : ''}`} />
             )}
           </div>
-          {footer && <div className="shrink-0 border-t px-4 py-3">{footer}</div>}
+          {(footer || allowPreviewRotation) && <div className="shrink-0 border-t px-4 py-3">
+            {footer}
+            {allowPreviewRotation && (
+              <Button size="sm" variant="outline" className={footer ? 'mt-2 block' : undefined} aria-pressed={previewRotated}
+                onClick={() => setPreviewRotated(value => !value)}>
+                Rotate preview 180°
+              </Button>
+            )}
+          </div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

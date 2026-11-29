@@ -40,10 +40,15 @@ function HistoryRow({ deviceId, run, screenNames }: {
           <div className="flex max-w-[48%] shrink-0 flex-wrap justify-end gap-x-3 gap-y-1 text-right text-sm">
             {run.screenIds.map(screenId => {
               const name = screenNames.get(screenId) ?? 'Deleted screen';
+              const archive = `/api/devices/${deviceId}/history/${run.archiveTimestamp}/${screenId}.png`;
+              const rotated = run.previewRotations?.[screenId];
               return (
                 <ImagePreviewDialog key={screenId} name={name}
-                  src={`/api/devices/${deviceId}/history/${run.archiveTimestamp}/${screenId}.png`}
+                  src={archive} rotated={rotated} allowPreviewRotation={rotated === undefined}
                   imageAlt={`Archived PNG for ${name}`}
+                  footer={<a className="text-sm underline underline-offset-4" href={archive} target="_blank" rel="noreferrer">
+                    Open original PNG
+                  </a>}
                   description={<time dateTime={run.startedAt} className="block text-sm text-muted-foreground">
                     {formatDate.format(new Date(run.startedAt))}
                   </time>}

@@ -1,4 +1,5 @@
-import { mkdir, readdir, rm } from 'fs/promises';
+import { mkdir, readFile, readdir, rm } from 'fs/promises';
+import path from 'node:path';
 import { existsSync } from 'fs';
 import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir } from './paths.js';
 import { atomicWriteFile } from './atomicWrite.js';
@@ -10,10 +11,19 @@ export interface HistoryRun {
   screens: string[];
 }
 
+export interface HistoryImage {
+  buffer: Buffer;
+  flipOutput: boolean;
+}
+
+function previewRotationsPath(deviceId: string, timestamp: string) {
+  return path.join(getHistoryRunDir(deviceId, timestamp), 'preview-rotations.json');
+}
+
 export async function saveToHistory(
   deviceId: string,
   timestamp: string,
-  screenImages: Map<string, Buffer>
+  screenImages: Map<string, HistoryImage>
 ): Promise<void> {
   const runDir = getHistoryRunDir(deviceId, timestamp);
 
@@ -21,8 +31,22 @@ export async function saveToHistory(
     await mkdir(runDir, { recursive: true });
   }
 
-  for (const [screenId, buffer] of screenImages) {
+  const rotations = Object.fromEntries([...screenImages].map(([screenId, image]) => [screenId, image.flipOutput]));
+  await atomicWriteFile(previewRotationsPath(deviceId, timestamp), Buffer.from(JSON.stringify(rotations)));
+
+  for (const [screenId, { buffer }] of screenImages) {
     await atomicWriteFile(getHistoryImagePath(deviceId, timestamp, screenId), buffer);
+  }
+}
+
+export async function listHistoryPreviewRotations(deviceId: string, timestamp: string): Promise<Record<string, boolean>> {
+  try {
+    const value: unknown = JSON.parse(await readFile(previewRotationsPath(deviceId, timestamp), 'utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' || error instanceof SyntaxError) return {};
+    throw error;
   }
 }
 
