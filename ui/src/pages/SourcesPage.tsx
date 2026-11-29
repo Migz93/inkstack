@@ -56,12 +56,12 @@ function CalendarColourPicker({ sourceId, value, onChange }: {
   );
 }
 
-function SourceFields({ plugin, prefix, config, onChange, hasSavedPassword }: {
+function SourceFields({ plugin, prefix, config, onChange, isEditing }: {
   plugin: ProviderPlugin;
   prefix: string;
   config: Record<string, unknown>;
   onChange: (config: Record<string, unknown>) => void;
-  hasSavedPassword: boolean;
+  isEditing: boolean;
 }) {
   return (
     <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
@@ -83,8 +83,8 @@ function SourceFields({ plugin, prefix, config, onChange, hasSavedPassword }: {
               <input type="checkbox" id={id} checked={value === true}
                 onChange={event => setValue(event.target.checked)} />
             ) : (
-              <Input id={id} required={field.required && !(hasSavedPassword && field.id === 'password')}
-                placeholder={hasSavedPassword && field.id === 'password' ? 'Leave blank to keep saved password' : undefined}
+              <Input id={id} required={field.required && !(isEditing && field.type === 'secret')}
+                placeholder={isEditing && field.type === 'secret' ? 'Leave blank to keep saved value' : undefined}
                 type={field.type === 'number' ? 'number' : field.type === 'secret' ? 'password' : 'text'}
                 step={field.type === 'number' ? 'any' : undefined}
                 value={typeof value === 'string' || typeof value === 'number' ? value : ''}
@@ -239,7 +239,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                   </div>
                 </div>
                 {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={changeConfig}
-                  hasSavedPassword={source?.providerId === 'smb_folder'} />}
+                  isEditing={Boolean(source)} />}
                 {plugin?.connectionTest && (
                   <div className="flex flex-wrap items-center gap-3">
                     <Button type="button" variant="outline" onClick={() => void testConnection()}>

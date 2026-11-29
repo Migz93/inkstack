@@ -8,7 +8,7 @@
     {
       "id": "url",
       "label": "Calendar URL",
-      "type": "string",
+      "type": "secret",
       "required": true,
       "description": "URL to the .ics calendar file"
     }

@@ -8,7 +8,7 @@
     {
       "id": "url",
       "label": "Image URL",
-      "type": "string",
+      "type": "secret",
       "required": true,
       "description": "URL to the image file"
     }

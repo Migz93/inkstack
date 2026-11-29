@@ -2,7 +2,7 @@ import { resolveProviderConfig } from '../plugins/providerConfig.js';
 import type { Source, ProviderData, WeatherData, ImageSelectionData, PhotoSelectionRequest } from '../types.js';
 import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
 import path from 'path';
-import { openSmbConfig } from '../storage/smbSecrets.js';
+import { openSourceConfig } from '../storage/sourceSecrets.js';
 
 // Cache for loaded provider modules
 const providerModules = new Map<string, ProviderModule>();
@@ -62,7 +62,7 @@ export async function fetchProviderData(
 
   const manifest = getProviderManifest(source.providerId);
   if (!manifest) return null;
-  const config = source.providerId === 'smb_folder' ? openSmbConfig(source.config, source.id) : source.config;
+  const config = openSourceConfig(source);
   const resolved = resolveProviderConfig(manifest, config);
   if ('error' in resolved) throw new Error(resolved.error);
   if (forecast) return module.fetchForecast ? module.fetchForecast(resolved.config) : null;

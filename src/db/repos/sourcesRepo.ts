@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../db.js';
-import { sealSmbConfig } from '../../storage/smbSecrets.js';
+import { sealSourceConfig } from '../../storage/sourceSecrets.js';
 import type { CalendarFeedColour, Source, ProviderCategory } from '../../types.js';
 
 interface SourceRow {
@@ -27,16 +27,6 @@ function rowToSource(row: SourceRow): Source {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function serializeConfig(source: Source): string {
-  if (source.providerId !== 'smb_folder' || typeof source.config.password !== 'string') {
-    return JSON.stringify(source.config);
-  }
-  const encrypted = getDb().prepare(
-    `SELECT 1 FROM sources WHERE provider_id = 'smb_folder' AND json_type(config_json, '$.password') = 'object' LIMIT 1`
-  ).get();
-  return JSON.stringify(sealSmbConfig(source.config, source.id, !encrypted));
 }
 
 export function getAllSources(): Source[] {
@@ -106,7 +96,7 @@ export function createSource(input: CreateSourceInput): Source {
     source.providerId,
     source.category,
     source.calendarColour,
-    serializeConfig(source),
+    JSON.stringify(sealSourceConfig(source)),
     source.enabled ? 1 : 0,
     source.createdAt,
     source.updatedAt
@@ -144,7 +134,7 @@ export function updateSource(
   db.prepare(
     `UPDATE sources SET name = ?, calendar_colour = ?, config_json = ?, enabled = ?, updated_at = ?
      WHERE id = ?`
-  ).run(updated.name, updated.calendarColour, serializeConfig(updated), updated.enabled ? 1 : 0, updated.updatedAt, id);
+  ).run(updated.name, updated.calendarColour, JSON.stringify(input.config ? sealSourceConfig(updated) : existing.config), updated.enabled ? 1 : 0, updated.updatedAt, id);
 
   return updated;
 }

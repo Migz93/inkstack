@@ -37,7 +37,7 @@ import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Source } from '../../types.js';
-import { openSmbConfig, SmbKeyError } from '../../storage/smbSecrets.js';
+import { openSourceCredential, redactSourceConfig, secretFields, SourceCredentialError } from '../../storage/sourceSecrets.js';
 import {
   generateAllDevices,
   reloadSchedules,
@@ -347,19 +347,23 @@ apiRouter.post('/screens/:id/regenerate-token', (req, res) => {
 // ============ Sources ============
 
 function publicSource(source: Source): Source {
-  if (source.providerId !== 'smb_folder') return source;
-  const config = { ...source.config };
-  delete config.password;
-  return { ...source, config };
+  return { ...source, config: redactSourceConfig(source) };
 }
 
 function sourceConfig(config: Record<string, unknown>, existing: Source | null) {
-  if (existing?.providerId !== 'smb_folder' || (config.password !== undefined && config.password !== '')) return config;
-  const normalized = (value: unknown) => typeof value === 'string' ? value.trim() : '';
-  const sameCredentials = normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
-    normalized(config.username) === normalized(existing.config.username) &&
-    normalized(config.domain) === normalized(existing.config.domain);
-  return sameCredentials ? { ...config, password: openSmbConfig(existing.config, existing.id).password } : config;
+  if (!existing) return config;
+  if (existing.providerId === 'smb_folder') {
+    const normalized = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+    const sameCredentials = normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
+      normalized(config.username) === normalized(existing.config.username) &&
+      normalized(config.domain) === normalized(existing.config.domain);
+    if (!sameCredentials) return config;
+  }
+  const resolved = { ...config };
+  for (const field of secretFields(existing.providerId)) {
+    if (resolved[field] === undefined || resolved[field] === '') resolved[field] = openSourceCredential(existing, field);
+  }
+  return resolved;
 }
 
 const sourceTestInput = z.object({
@@ -450,7 +454,7 @@ apiRouter.post('/sources', (req, res) => {
   try {
     res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
   } catch (error) {
-    if (!(error instanceof SmbKeyError)) throw error;
+    if (!(error instanceof SourceCredentialError)) throw error;
     res.status(400).json({ error: error.message });
   }
 });
@@ -480,7 +484,7 @@ apiRouter.put('/sources/:id', (req, res) => {
     if (!updated) return res.status(404).json({ error: 'Source not found' });
     res.json(publicSource(updated));
   } catch (error) {
-    if (!(error instanceof SmbKeyError)) throw error;
+    if (!(error instanceof SourceCredentialError)) throw error;
     res.status(400).json({ error: error.message });
   }
 });

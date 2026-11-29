@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,9 +12,11 @@ import Database from 'better-sqlite3';
 import { PNG } from 'pngjs';
 
 test('restoring a plaintext SMB password requires the migration-capable release', async () => {
-  const { openSmbConfig } = await import('../dist/storage/smbSecrets.js');
+  const { openSourceCredential } = await import('../dist/storage/sourceSecrets.js');
   assert.throws(
-    () => openSmbConfig({ password: 'synthetic-old-password' }, 'restored-source'),
+    () => openSourceCredential({
+      id: 'restored-source', providerId: 'smb_folder', config: { password: 'synthetic-old-password' },
+    }, 'password'),
     /saved SMB password uses an old format/,
   );
 });
@@ -1189,6 +1191,60 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.deepEqual(await renderedPhotoPixels(), [green, green]);
   await save('DELETE', '/api/screens/' + folderHub.id, {});
 
+  const databasePath = path.join(directory, 'config', 'inkstack.db');
+  const keyPath = path.join(directory, 'config', '.smb-credentials-key');
+  const keySetting = 'storage.sourceCredentialsKey';
+  function withDatabase(fn, readonly = false) {
+    const db = new Database(databasePath, { readonly });
+    try {
+      return fn(db);
+    } finally {
+      db.close();
+    }
+  }
+  const storedConfig = id => withDatabase(db =>
+    JSON.parse(db.prepare('SELECT config_json FROM sources WHERE id = ?').get(id).config_json), true);
+  const readKeySetting = () => withDatabase(db =>
+    db.prepare('SELECT value_json FROM settings WHERE key = ?').get(keySetting)?.value_json, true);
+
+  await t.test('encrypts and redacts provider secrets and preserves them on edit', async () => {
+    const weather = await save('POST', '/api/sources', {
+      name: 'Synthetic weather key', providerId: 'openweathermap', config: { apiKey: 'original-weather-key', lat: 0, lon: 0 },
+    });
+    assert.equal(weather.config.apiKey, undefined);
+    assert.equal(storedConfig(weather.id).apiKey.version, 2);
+    assert.equal(source.config.url, undefined);
+    assert.equal(storedConfig(source.id).url.version, 2);
+    assert.equal(storedConfig(singlePhoto.id).url.version, 2);
+    assert.equal(JSON.parse(readKeySetting()).length, 64);
+    await assert.rejects(stat(keyPath), { code: 'ENOENT' });
+
+    await stopServer();
+    const legacyKey = 'plaintext-weather-key-from-backup';
+    withDatabase(db => db.prepare("UPDATE sources SET config_json = json_set(config_json, '$.apiKey', ?) WHERE id = ?")
+      .run(legacyKey, weather.id));
+    assert((await readFile(databasePath)).includes(legacyKey));
+    assert.equal(await startServer(port), port);
+    assert.equal(storedConfig(weather.id).apiKey.version, 2);
+    const migrated = await (await request.get('/api/sources/' + weather.id)).json();
+    assert.equal(migrated.config.apiKey, undefined);
+    const editedWeather = await save('PUT', '/api/sources/' + weather.id, { config: { ...migrated.config, apiKey: '' } });
+    assert.equal(editedWeather.config.apiKey, undefined);
+    assert.equal(editedWeather.config.lat, 0);
+    assert.equal(storedConfig(weather.id).apiKey.version, 2);
+    assert(!(await readFile(databasePath)).includes(legacyKey));
+
+    await page.goto('/sources');
+    await page.getByRole('button', { name: 'Synthetic weather key', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit source: Synthetic weather key' });
+    const input = dialog.getByLabel('API Key', { exact: true });
+    assert.equal(await input.inputValue(), '');
+    await dialog.getByRole('button', { name: 'Save source', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await save('DELETE', '/api/sources/' + weather.id, {});
+    await page.goto('/devices/' + device.id);
+  });
+
   await t.test('reads an authenticated SMB album directly and keeps its password out of source responses', {
     skip: !process.env.INKSTACK_TEST_SMB_HOST,
   }, async () => {
@@ -1222,18 +1278,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const source = (await (await request.get('/api/sources')).json()).find(item => item.name === 'Network test photos');
     assert(source);
     assert.equal(source.config.password, undefined);
-    const databasePath = path.join(directory, 'config', 'inkstack.db');
-    const keyPath = path.join(directory, 'config', '.smb-credentials-key');
-    function storedConfig() {
-      const db = new Database(databasePath, { readonly: true });
-      try {
-        return JSON.parse(db.prepare('SELECT config_json FROM sources WHERE id = ?').get(source.id).config_json);
-      } finally {
-        db.close();
-      }
-    }
-    assert.equal(storedConfig().password.version, 1);
-    assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+    assert.equal(storedConfig(source.id).password.version, 1);
     assert.equal((await stat(databasePath)).mode & 0o777, 0o600);
     const browseSaved = await save('POST', '/api/sources/smb/folders', {
       sourceId: source.id, config: { ...source.config, folder: '' },
@@ -1242,8 +1287,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
     await stopServer();
     assert(!(await readFile(databasePath)).includes(config.password));
-    await rename(keyPath, keyPath + '.held');
+    const keyValue = readKeySetting();
+    withDatabase(db => db.prepare('DELETE FROM settings WHERE key = ?').run(keySetting));
+    await writeFile(keyPath, randomBytes(32), { mode: 0o600 });
     assert.equal(await startServer(port), port);
+    assert.equal(readKeySetting(), undefined);
     const missingKey = await request.post('/api/sources/test', {
       data: { providerId: 'smb_folder', sourceId: source.id, config: source.config },
     });
@@ -1253,12 +1301,19 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       data: { name: 'Missing-key test', providerId: 'smb_folder', config },
     });
     assert.equal(saveWithoutKey.status(), 400);
-    assert.match((await saveWithoutKey.json()).error, /Restore the private SMB credentials key/);
+    assert.match((await saveWithoutKey.json()).error, /Restore the database with its credentials key/);
     const editWithoutKey = await request.put('/api/sources/' + source.id, { data: { config } });
     assert.equal(editWithoutKey.status(), 400);
-    assert.match((await editWithoutKey.json()).error, /Restore the private SMB credentials key/);
-    await assert.rejects(stat(keyPath), { code: 'ENOENT' });
-    await rename(keyPath + '.held', keyPath);
+    assert.match((await editWithoutKey.json()).error, /Restore the database with its credentials key/);
+    assert.equal(readKeySetting(), undefined);
+
+    await stopServer();
+    await writeFile(keyPath, Buffer.from(JSON.parse(keyValue), 'hex'), { mode: 0o600 });
+    assert.equal(await startServer(port), port);
+    assert.equal(readKeySetting(), keyValue);
+    await rm(keyPath);
+    await stopServer();
+    assert.equal(await startServer(port), port);
 
     const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
     assert.equal(edited.config.password, undefined);

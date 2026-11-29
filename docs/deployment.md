@@ -10,18 +10,25 @@ and custom plugins. Use a different volume for every instance. When serving an
 existing site behind a reverse proxy, forward both the UI and API under one
 origin.
 
-Back up a consistent SQLite snapshot and the hidden `.smb-credentials-key`
-file together when you use saved SMB credentials. Restore the matching key
-to the config directory with mode `0600`, owned by the Inkstack runtime user.
+Back up a consistent SQLite snapshot. It contains the encrypted source
+credentials and their encryption key, so treat the snapshot as sensitive.
+A backup made after this upgrade restores the credentials with the database.
 
-If a backup contains plaintext SMB credentials or was taken before the
-one-time SQLite cleanup completed, restore it in a separate directory and
-start it with a migration-capable image such as revision `9cc6e22`. If
-the backup already contains encrypted credentials, supply its original key.
-Verify that no plaintext SMB password rows or pending cleanup marker remain,
-then use the converted database and its matching key with the current release.
-Keep the original backup private because it may still contain plaintext
-passwords.
+An older backup with encrypted SMB passwords needs its original
+`.smb-credentials-key` file alongside SQLite on the first start. Inkstack
+imports the matching key into SQLite and leaves the old file available for
+recovery. The file must be mode `0600` and owned by the runtime user.
+If the file is missing or does not match, restore the original and restart.
+Keep older backups and their matching legacy keys together in private storage.
+
+For a backup with plaintext SMB passwords or pending legacy SMB cleanup,
+first use a migration-capable image such as revision `9cc6e22` in a separate
+restore directory. Verify that the SMB conversion and cleanup finished,
+then start this release with the converted database and its matching key.
+
+Before rolling back to a release that predates database-backed source
+encryption, restore a matching database snapshot from before the upgrade
+and supply its legacy SMB key if it contains encrypted SMB passwords.
 
 Screen image URLs are share links. Limit access to the intended network or
 clients, and use HTTPS for the UI when access crosses an untrusted network.
