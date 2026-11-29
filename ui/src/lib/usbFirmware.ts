@@ -174,7 +174,7 @@ export async function provisionFirmware(
         observe({ message: receivedBytes === 0
           ? 'Timed out: no serial bytes were received from the board.'
           : 'Timed out: serial data arrived, but the expected Inkstack reply was missing.' });
-        throw new Error('The firmware did not respond on this USB port. Press Reset once, wait for the board to reconnect, then choose its current USB port using Set up Wi-Fi.');
+        throw new Error('The firmware did not respond on this USB port. Press Reset once, wait for the board to reconnect, then choose its current USB port to retry.');
       }
 
       await receive('INKSTACK_READY ' + boardId, () => send('INKSTACK_HELLO'));

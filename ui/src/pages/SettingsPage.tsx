@@ -328,7 +328,7 @@ export function SettingsPage({ version }: { version: string }) {
                   </SettingsField>
                 </SettingsSection>
 
-                <SettingsSection title="Board setup defaults" description="Fill these in once for Flash & Pair and Set up Wi-Fi. You can override them during setup.">
+                <SettingsSection title="Board setup defaults" description="Use these defaults in the Flash & Pair wizard. You can override them for each board.">
                   <SettingsField id="board-wifi-ssid" label="Default Wi-Fi name">
                     <Input id="board-wifi-ssid" autoComplete="off" value={settings.hardwareSetupDefaults.ssid}
                       onChange={event => changeHardwareDefault('ssid', event.target.value)} />
