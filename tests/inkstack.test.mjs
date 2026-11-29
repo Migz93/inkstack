@@ -848,7 +848,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.deepEqual((await checkIn.json()).outputs, [{ id: 'display', screen: null }]);
     assert.equal((await post({ ...bench, boardId: 'unsupported' })).status(), 400);
 
-    await page.getByLabel('Display assignment').selectOption(screen.id);
+    const [assignmentSaved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/assignment') && response.request().method() === 'PUT'),
+      page.getByLabel('Display assignment').selectOption(screen.id),
+    ]);
+    assert(assignmentSaved.ok());
     const outputUrl = '/api/firmware/v1/outputs/display/' + screen.id + '.png';
     checkIn = await post();
     const assigned = (await checkIn.json()).outputs[0].screen;
