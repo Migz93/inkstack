@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { hardwareOutputs } from './outputs.js';
 import { getSetting } from '../db/repos/settingsRepo.js';
 import { APP_DIR, CONFIG_DIR } from '../storage/paths.js';
 import { customFirmwareFile, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
@@ -41,7 +42,7 @@ const builtInBoards: Board[] = [{
     },
   }],
   guideUrl: 'https://wiki.seeedstudio.com/epaper_ee04/',
-  outputs: [{ id: 'display', label: 'Display' }],
+  outputs: hardwareOutputs,
   setup: 'Unplug USB and disconnect any battery before connecting the ribbon. Set the jumper to match the connector before powering on. USB-C is sufficient for setup.',
 }];
 
@@ -60,7 +61,7 @@ function catalog() {
       if (!entry) {
         entry = {
           id: board.id, name: board.name, chip: 'ESP32-S3', screens: [],
-          outputs: [{ id: 'display', label: 'Display' }],
+          outputs: hardwareOutputs,
           setup: 'Disconnect power before connecting the display. Follow the wiring supplied with the hardware package.',
         };
         boards.push(entry);

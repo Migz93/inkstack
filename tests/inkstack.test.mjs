@@ -600,9 +600,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(exposed.flash.version, profile.version);
     assert.equal((await request.get(filePath)).status(), 404);
     assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), binary);
+    const customDevice = await save('POST', '/api/devices', { name: 'Custom hardware test' });
+    const hardwarePath = '/api/hardware/devices/' + customDevice.id;
+    const { credential } = await save('POST', hardwarePath + '/credential', {
+      boardId: 'fixture-s3', screenId: 'fixture-panel',
+    });
     await writeFile(driverPath, '// fixture driver version two');
     assert.equal((await request.get(filePath + '?version=' + profile.version)).status(), 404);
     await save('PUT', '/api/settings', { allowCustomHardware: false });
+    const checkIn = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: 'fixture-s3', firmwareVersion: '0.4.0-sleep' },
+    });
+    assert.equal(checkIn.status(), 200);
+    assert.deepEqual((await checkIn.json()).outputs, [{ id: 'display', screen: null }]);
+    assert.equal((await request.put(hardwarePath + '/assignment', { data: { outputId: 'display', screenId: null } })).status(), 200);
+    assert.equal((await request.post(hardwarePath + '/credential', {
+      data: { boardId: 'fixture-s3', screenId: 'fixture-panel' },
+    })).status(), 400);
+    await save('DELETE', '/api/devices/' + customDevice.id, {});
   });
 
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {

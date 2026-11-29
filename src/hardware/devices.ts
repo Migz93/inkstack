@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from '../db/db.js';
+import { hardwareOutputs } from './outputs.js';
 
 export type DownloadStatus = 'received' | 'displayed' | 'display_failed' | 'unavailable' | 'failed';
 
@@ -37,7 +38,7 @@ export function getHardware(deviceId: string) {
     CASE WHEN screen_id IS NOT NULL THEN download_status END AS status,
     CASE WHEN screen_id IS NOT NULL THEN reported_at END AS reportedAt
     FROM hardware_outputs WHERE device_id = ?`).all(deviceId) as Assignment[];
-  return { ...hardware, assignments };
+  return { ...hardware, assignments, outputs: hardwareOutputs };
 }
 
 function hash(token: string): string {

@@ -89,7 +89,7 @@ hardwareAdminRouter.put('/devices/:id/assignment', (req, res) => {
   const hardware = getHardware(req.params.id);
   if (!hardware) return res.status(404).json({ error: 'Set up a board first' });
   const input = assignmentInput.safeParse(req.body);
-  if (!input.success || !getBoard(hardware.boardId)?.outputs.some(output => output.id === input.data.outputId)) {
+  if (!input.success || !hardware.outputs.some(output => output.id === input.data.outputId)) {
     return res.status(400).json({ error: 'Choose a supported display output' });
   }
   if (input.data.screenId && getScreenById(input.data.screenId)?.deviceId !== hardware.deviceId) {
@@ -114,8 +114,7 @@ firmwareRouter.post('/check-in', (req, res) => {
   const device = authenticateDevice(req.get('Authorization'));
   if (!device) return res.status(401).json({ error: 'Invalid device credential' });
   const input = checkInInput.safeParse(req.body);
-  const board = getBoard(device.boardId);
-  if (!input.success || !board || board.id !== input.data.boardId) {
+  if (!input.success || device.boardId !== input.data.boardId) {
     return res.status(400).json({ error: 'Invalid check-in for this board' });
   }
   const results = input.data.results.map(({ displayStatus, ...result }) => ({
@@ -129,7 +128,7 @@ firmwareRouter.post('/check-in', (req, res) => {
   res.json({
     deviceId: device.deviceId,
     wakeIntervalSeconds: hardware.wakeIntervalSeconds,
-    outputs: board.outputs.map(output => {
+    outputs: hardware.outputs.map(output => {
       const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;
       const screen = screenId ? getScreenById(screenId) : null;
       return {

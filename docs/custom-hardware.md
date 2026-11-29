@@ -85,5 +85,6 @@ bundled C++ adapter. Set the board ID to `seeed-ee04`, target to
 to add a profile alongside the shipped panel.
 
 Builds are cached by the normalized JSON, driver source, and firmware build
-version. Changing the profile or driver triggers a new build. Use the Board and
-Screen dropdowns and **Flash & Pair** to install it on hardware.
+version. Changing the profile or driver triggers a new build. Paired boards keep checking
+in while a profile rebuilds or custom flashing is disabled. Use the Board and
+Screen dropdowns and **Flash & Pair** to install a new build on hardware.

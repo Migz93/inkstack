@@ -59,7 +59,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
       setConnection(hardware);
       setWake(wakeIntervalForm(hardware?.wakeIntervalSeconds ?? 3600));
       const board = profiles.find(profile => profile.id === hardware?.boardId) ?? profiles[0];
-      setBoardId(board?.id ?? '');
+      setBoardId(hardware?.boardId ?? board?.id ?? '');
       setScreenProfileId(hardware?.screenProfileId ?? board?.screens[0]?.id ?? '');
       setLoaded(true);
     }).catch(error => { if (active) setError(error.message); });
@@ -158,13 +158,13 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
             </dl>
           </section>}
 
-          {hardwareMatchesSelection && board && <section aria-label="Image delivery" className="space-y-4">
+          {hardwareMatchesSelection && <section aria-label="Image delivery" className="space-y-4">
             <div>
               <h3 className="font-medium">Image delivery</h3>
               <p className="text-sm text-muted-foreground">Assign a screen and generate its image. The board fetches it on wake-up. Press Reset to update it now.</p>
             </div>
             {!screens.length && <p className="text-sm">Create a screen for this device before assigning an image.</p>}
-            {board.outputs.map(output => {
+            {connection.outputs.map(output => {
               const assignment = connection.assignments.find(item => item.outputId === output.id);
               const selectedScreen = screens.find(screen => screen.id === assignment?.screenId);
               return <div key={output.id} className="space-y-2 rounded-md border p-4">
@@ -184,7 +184,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                     <p className="text-xs text-muted-foreground">Last report: <time dateTime={assignment.reportedAt} title={new Date(assignment.reportedAt).toLocaleString()}>{timeAgo(assignment.reportedAt, now)}</time></p>
                     {assignment.status === 'unavailable' && <p>Generate this screen’s image in Inkstack. The board will retry automatically.</p>}
                     {assignment.status === 'display_failed' && (
-                      <p>Check the panel connection and use a {panel?.width} × {panel?.height} Inkstack screen.</p>
+                      <p>Check the panel connection and use an Inkstack screen that matches the panel’s dimensions.</p>
                     )}
                     {assignment.status === 'failed' && <p>The board could not complete the download. Check network access and the generated image; it will retry automatically.</p>}
                   </> : <p>Waiting for the board to report a display update.</p>}
@@ -208,6 +208,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   setScreenProfileId('');
                   setCredential('');
                 }}>
+                {!board && boardId && <option value={boardId}>{boardId} (firmware unavailable)</option>}
                 {boards.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
             </div>
@@ -220,7 +221,8 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   {board.screens.map(screen => <option key={screen.id} value={screen.id}>{screen.name}</option>)}
                 </select>
               </div>
-              <div className="space-y-2">
+            </>}
+            {(connection || panel) && <div className="space-y-2">
                 <Label htmlFor="hardware-wake-amount">Wake every</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   <Input id="hardware-wake-amount" type="number" min={1} max={30 * wakeUnits.days / wakeUnits[wake.unit]}
@@ -241,12 +243,11 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   {validWake ? 'The board sleeps between updates. Saved changes reach it at its next wake-up. Press Reset to wake it now.'
                     : 'Enter an interval between 1 minute and 30 days.'}
                 </p>
-              </div>
-              <FlashDevice key={deviceId + '/' + board.id + '/' + panel.id} deviceId={deviceId}
+              </div>}
+            {board && panel && <FlashDevice key={deviceId + '/' + board.id + '/' + panel.id} deviceId={deviceId}
                 board={board} screen={panel} wakeIntervalSeconds={wakeSeconds}
                 alreadyPaired={!!connection} onConnection={receiveConnection}
-                onBusyChange={setSetupBusy} disabled={busy || !validWake} />
-            </>}
+                onBusyChange={setSetupBusy} disabled={busy || !validWake} />}
             {board && panel && <details className="space-y-3 rounded-md border p-3">
               <summary className="cursor-pointer text-sm font-medium">Display connection guide</summary>
               <div className="flex flex-wrap items-center gap-2 text-sm">

@@ -295,6 +295,7 @@ export interface HardwareConnection {
   screenProfileId: string | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
+  outputs: { id: string; label: string }[];
   lastSeenAt: string | null;
   firmwareVersion: string | null;
   wifiRssi: number | null;
