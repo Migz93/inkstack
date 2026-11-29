@@ -22,8 +22,7 @@ cache, runs with a read-only root filesystem, and has no network access. The
 first image build installs the pinned toolchain and libraries.
 
 In Inkstack, open **Settings → General → Custom Plugins**, enable **Allow custom
-hardware profiles**, and save. Valid profiles appear in **Hardware** after the
-builder finishes. Use `docker compose -f docker-compose.yml -f docker-compose.hardware.yml
+hardware profiles**, and save. Valid profiles appear in the **Flash & Pair** wizard after the builder finishes. Use `docker compose -f docker-compose.yml -f docker-compose.hardware.yml
 logs firmware-builder` to check build errors. Only install driver source you
 trust. The driver's compiled code runs on the board, which has access to its
 Wi-Fi settings and pairing credential.
@@ -86,5 +85,6 @@ to add a profile alongside the shipped panel.
 
 Builds are cached by the normalized JSON, driver source, and firmware build
 version. Changing the profile or driver triggers a new build. Paired boards keep checking
-in while a profile rebuilds or custom flashing is disabled. Use the Board and
-Screen dropdowns and **Flash & Pair** to install a new build on hardware.
+in while a profile rebuilds or custom flashing is disabled. Open **Hardware →
+Board actions → Flash & Pair** and choose the board and physical panel to
+install a new build on hardware.

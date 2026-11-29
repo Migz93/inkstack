@@ -1,11 +1,14 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, type BoardProfile, type HardwareConnection, type HardwareScreenProfile } from '../lib/api';
+import { api, type BoardProfile, type HardwareConnection } from '../lib/api';
 import { flashFirmware, getSerial, provisionFirmware, UsbBoardMismatchError, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
 import { boardServerAddress, MAX_WIFI_PASSWORD_BYTES, MAX_WIFI_SSID_BYTES, wifiByteLength } from '../../../src/types/hardwareNetwork';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import { HardwareProfiles, initialHardwareSelection } from './HardwareProfiles';
 
+type WizardStep = 'hardware' | 'wifi' | 'flash';
 type Stage = 'setup' | 'selecting' | 'flashing' | 'opening' | 'handshake' | 'sending' | 'verifying' | 'pending' | 'done';
 const busyStages: Stage[] = ['selecting', 'flashing', 'opening', 'handshake', 'sending', 'verifying'];
 type CheckInTarget = { lastSeenAt: string | null; useSavedSettings: boolean };
@@ -29,23 +32,27 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   return { ssid, password, server: address };
 }
 
-export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alreadyPaired, onConnection, onBusyChange, disabled = false }: {
+export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus }: {
   deviceId: string;
-  board: BoardProfile;
-  screen: HardwareScreenProfile;
+  boards: BoardProfile[];
+  connection: HardwareConnection | null;
   wakeIntervalSeconds: number;
-  alreadyPaired: boolean;
   onConnection: (connection: HardwareConnection | null) => void;
-  onBusyChange?: (busy: boolean) => void;
-  disabled?: boolean;
+  onClose: () => void;
+  restoreFocus: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [selection, setSelection] = useState(() => initialHardwareSelection(boards, connection));
+  const [step, setStep] = useState<WizardStep>('hardware');
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const board = boards.find(profile => profile.id === selection.boardId);
+  const screen = board?.screens.find(profile => profile.id === selection.panelId);
+  const alreadyPaired = !!connection;
   const [server, setServer] = useState(defaultServer);
   const [ssid, setSsid] = useState('');
   const [password, setPassword] = useState('');
   const [savedPasswordSsid, setSavedPasswordSsid] = useState('');
   const [useSavedPassword, setUseSavedPassword] = useState(false);
-  const [defaultsLoading, setDefaultsLoading] = useState(false);
+  const [defaultsLoading, setDefaultsLoading] = useState(true);
   const [defaultsUnavailable, setDefaultsUnavailable] = useState(false);
   const [stage, setStage] = useState<Stage>('setup');
   const [percentage, setPercentage] = useState(0);
@@ -63,7 +70,6 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   const busy = busyStages.includes(stage);
 
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     api.getHardwareSetupDefaults(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])).then(defaults => {
       if (controller.signal.aborted) return;
@@ -77,20 +83,20 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
       if (!controller.signal.aborted) setDefaultsLoading(false);
     });
     return () => controller.abort();
-  }, [open]);
+  }, []);
 
   useEffect(() => {
     if (logView.current) logView.current.scrollTop = logView.current.scrollHeight;
   }, [diagnostics]);
 
-  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
-  useEffect(() => () => { verification.current?.abort(); onBusyChange?.(false); }, [onBusyChange]);
+  useEffect(() => () => verification.current?.abort(), []);
+  useEffect(() => { stepHeading.current?.focus(); }, [step]);
   useEffect(() => {
-    if (!['flashing', 'opening', 'handshake', 'sending'].includes(stage)) return;
+    if (!busy || stage === 'verifying') return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [stage]);
+  }, [busy, stage]);
 
   function log(message: string) {
     const entry = new Date().toLocaleTimeString() + ' · ' + message;
@@ -98,7 +104,7 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   }
 
   async function verifyCheckIn(target = checkInTarget.current) {
-    if (!target) return;
+    if (!target || !board) return;
     checkInTarget.current = target;
     setUsingSavedSettings(target.useSavedSettings);
     verification.current?.abort();
@@ -151,7 +157,7 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   async function submit(event: FormEvent) {
     event.preventDefault();
     const serial = getSerial();
-    if (!serial || !window.isSecureContext || busy || disabled || defaultsLoading) return;
+    if (!serial || !window.isSecureContext || !board || !screen || busy || defaultsLoading) return;
     setError('');
     setSaved(false);
     setUsingSavedSettings(false);
@@ -224,49 +230,31 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     }
   }
 
-  function close() {
-    verification.current?.abort();
-    setOpen(false);
-    setPassword('');
-    setError('');
-    setCompletedFlash(false);
-    setSaved(false);
-    setUsingSavedSettings(false);
-    checkInTarget.current = null;
+  function reviewWifi(event: FormEvent) {
+    event.preventDefault();
+    if (defaultsLoading) return;
+    try {
+      const savedPassword = useSavedPassword && savedPasswordSsid === ssid;
+      wifiSettings(ssid, savedPassword ? '' : password, server);
+      setError('');
+      setStep('flash');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Check the Wi-Fi settings.');
+    }
+  }
+
+  function retryWifi() {
     setStage('setup');
-    setPercentage(0);
-    setDiagnostics([]);
-    setShowDiagnostics(false);
-    setCopyStatus('');
-    credential.current = '';
+    setError('');
+    setStep('wifi');
   }
-
-  function openSetup(firmwareInstalled: boolean) {
-    setCompletedFlash(firmwareInstalled);
-    setSavedPasswordSsid('');
-    setUseSavedPassword(false);
-    setDefaultsLoading(true);
-    setDefaultsUnavailable(false);
-    setOpen(true);
-  }
-
-  if (!open) return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={disabled} onClick={() => openSetup(false)}>Flash &amp; Pair</Button>
-        <Button variant="outline" disabled={disabled} onClick={() => openSetup(true)}>Set up Wi-Fi</Button>
-      </div>
-      <p className="text-sm text-muted-foreground">Install firmware on a new board, or update Wi-Fi on one already running Inkstack.</p>
-    </div>
-  );
 
   const supported = window.isSecureContext && !!getSerial();
-  const steps = [
-    { label: 'Install firmware', complete: completedFlash, active: stage === 'flashing' },
-    { label: usingSavedSettings ? 'Use saved Wi-Fi settings' : 'Save Wi-Fi settings',
-      complete: saved || stage === 'done', active: ['opening', 'handshake', 'sending'].includes(stage) },
-    { label: 'Confirm connection', complete: stage === 'done', active: stage === 'verifying' },
-  ];
+  const canClose = !busy || stage === 'verifying';
+  const stepNumber = { hardware: 1, wifi: 2, flash: 3 }[step];
+  const stepTitle = step === 'hardware' ? 'Choose your hardware'
+    : step === 'wifi' ? 'Review Wi-Fi settings'
+      : completedFlash ? 'Connect your board' : 'Connect USB and flash';
   const status: Partial<Record<Stage, string>> = {
     selecting: 'Select the board in your browser’s USB port chooser.',
     flashing: 'Writing firmware · ' + percentage + '%',
@@ -277,100 +265,126 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   };
 
   return (
-    <section className="space-y-4 rounded-md border p-4" aria-label="Flash and pair">
-      <div>
-        <h3 className="font-medium">{completedFlash ? 'Connect your board' : 'Flash & Pair'}</h3>
-        <p className="text-sm text-muted-foreground">{board.name}</p>
-      </div>
-      <ol aria-label="Setup progress" className="grid gap-2 text-sm sm:grid-cols-3">
-        {steps.map((step, index) => (
-          <li key={step.label} aria-current={step.active ? 'step' : undefined}
-            className={'rounded-md border p-2 ' + (step.active ? 'border-primary bg-muted' : '')}>
-            <span className="font-medium">{index + 1}. {step.label}</span>
-            <span className="block text-xs text-muted-foreground">{step.complete ? (index === 0 && percentage === 0 ? 'Already installed' : 'Complete') : step.active ? 'In progress' : 'Waiting'}</span>
-          </li>
-        ))}
-      </ol>
-      {!supported ? (
-        <div role="status" className="space-y-2 text-sm">
-          <p>Open Inkstack over HTTPS or localhost in desktop Chrome or Edge to use USB flashing.</p>
-          <p className="text-muted-foreground">Plug the board into the computer running this browser. An HTTP-only server can be accessed through an SSH tunnel to localhost; see the <a className="underline" href="https://github.com/Migz93/inkstack/blob/develop/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
-        </div>
-      ) : stage === 'done' ? (
-        <p role="status" className="text-sm">{usingSavedSettings
-          ? 'The board checked in to Inkstack using its saved Wi-Fi settings.'
-          : 'The board is paired and has checked in to Inkstack.'}</p>
-      ) : stage === 'pending' ? (
-        <div className="space-y-3 text-sm">
-          <p>{usingSavedSettings ? 'Firmware was written. Inkstack is checking whether the existing pairing still works.'
-            : saved ? 'The board confirmed that Wi-Fi settings were saved.'
-              : 'Settings were sent over USB, but the board did not confirm that they were saved.'}</p>
-          <p>Leave it powered on. You can check again without flashing or changing its settings.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void verifyCheckIn()}>Check connection again</Button>
-            <Button variant="outline" onClick={() => { setStage('setup'); setError(''); }}>Retry Wi-Fi setup</Button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <div className="space-y-1 text-sm text-muted-foreground">
-            <p>Connect the board to this computer with a USB data cable. Attach its Wi-Fi antenna and use a 2.4 GHz network.</p>
-            {completedFlash ? <p>Firmware is already installed. Select the board’s current USB port to update Wi-Fi.</p>
-              : <p>Flashing installs Inkstack firmware{alreadyPaired ? ' and replaces this device’s pairing' : ''}. Keep the USB cable connected while writing.</p>}
-          </div>
-          {defaultsLoading && <p role="status" className="text-sm">Loading board setup defaults…</p>}
-          {defaultsUnavailable && <p role="status" className="text-sm">Could not load board setup defaults. Enter the details manually.</p>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="flash-ssid">Wi-Fi network name</Label>
-              <Input id="flash-ssid" value={ssid} required autoComplete="off" disabled={busy || disabled || defaultsLoading}
-                  onChange={event => {
-                    setSsid(event.target.value);
-                    setUseSavedPassword(false);
-                  }} />
+    <Dialog.Root open onOpenChange={open => { if (!open && canClose) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
+        <Dialog.Content
+          onOpenAutoFocus={event => { event.preventDefault(); stepHeading.current?.focus(); }}
+          onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
+          onEscapeKeyDown={event => { if (!canClose) event.preventDefault(); }}
+          onInteractOutside={event => event.preventDefault()}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
+            <Dialog.Title className="text-lg font-semibold">Flash &amp; Pair</Dialog.Title>
+            <Dialog.Close asChild>
+              <Button type="button" variant="outline" disabled={!canClose}>{stage === 'done' ? 'Done' : stage === 'verifying' ? 'Check later' : 'Close'}</Button>
+            </Dialog.Close>
+          </header>
+          <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+            <Dialog.Description className="text-sm text-muted-foreground">Install Inkstack firmware and connect your board.</Dialog.Description>
+            <div>
+              <p className="text-sm text-muted-foreground">Step {stepNumber} of 3</p>
+              <h3 ref={stepHeading} tabIndex={-1} className="font-semibold">{stepTitle}</h3>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="flash-password">Wi-Fi password</Label>
-              <Input id="flash-password" type="password" value={useSavedPassword ? '' : password}
-                onChange={event => setPassword(event.target.value)} autoComplete="off"
-                placeholder={useSavedPassword ? 'Using saved password' : undefined}
-                disabled={busy || disabled || defaultsLoading || useSavedPassword} />
-              {!!savedPasswordSsid && savedPasswordSsid === ssid && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={useSavedPassword} disabled={busy || disabled || defaultsLoading}
-                    onChange={event => setUseSavedPassword(event.target.checked)} />
-                  Use saved Wi-Fi password
-                </label>
-              )}
-            </div>
+            {step === 'hardware' && <>
+              <HardwareProfiles id="flash-hardware" boards={boards} selection={selection} onChange={setSelection} />
+              {!supported && <div role="status" className="space-y-2 text-sm">
+                <p>Open Inkstack over HTTPS or localhost in desktop Chrome or Edge to use USB flashing.</p>
+                <p className="text-muted-foreground">An HTTP-only server can be accessed through an SSH tunnel to localhost. See the <a className="underline" href="https://github.com/Migz93/inkstack/blob/develop/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
+              </div>}
+              <Button type="button" disabled={!supported || !screen} onClick={() => setStep('wifi')}>Continue</Button>
+            </>}
+            {step === 'wifi' && <form onSubmit={reviewWifi} className="space-y-4">
+              {defaultsLoading && <p role="status" className="text-sm">Loading board setup defaults…</p>}
+              {defaultsUnavailable && <p role="status" className="text-sm">Could not load board setup defaults. Enter the details manually.</p>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="flash-ssid">Wi-Fi network name</Label>
+                  <Input id="flash-ssid" value={ssid} required autoComplete="off" disabled={defaultsLoading}
+                      onChange={event => {
+                        setSsid(event.target.value);
+                        setUseSavedPassword(false);
+                      }} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="flash-password">Wi-Fi password</Label>
+                  <Input id="flash-password" type="password" value={useSavedPassword ? '' : password}
+                    onChange={event => setPassword(event.target.value)} autoComplete="off"
+                    placeholder={useSavedPassword ? 'Using saved password' : undefined}
+                    disabled={defaultsLoading || useSavedPassword} />
+                  {!!savedPasswordSsid && savedPasswordSsid === ssid && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={useSavedPassword} disabled={defaultsLoading}
+                        onChange={event => setUseSavedPassword(event.target.checked)} />
+                      Use saved Wi-Fi password
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="flash-server">Board’s Inkstack address</Label>
+                <Input id="flash-server" type="url" required placeholder="http://192.168.1.10:9305"
+                  value={server} disabled={defaultsLoading} onChange={event => setServer(event.target.value)} aria-describedby="flash-network-help" />
+                <p id="flash-network-help" className="text-sm text-muted-foreground">Use the local HTTP address reachable from the board’s Wi-Fi. A proxy URL or localhost may only work in your browser. If the board is on a different VLAN, allow access to Inkstack’s host and port.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {!completedFlash && <Button type="button" variant="outline" onClick={() => { setError(''); setStep('hardware'); }}>Back</Button>}
+                <Button type="submit" disabled={defaultsLoading}>Continue</Button>
+              </div>
+            </form>}
+            {step === 'flash' && (stage === 'done' ? (
+              <p role="status" className="text-sm">{usingSavedSettings
+                ? 'The board checked in to Inkstack using its saved Wi-Fi settings.'
+                : 'The board is paired and has checked in to Inkstack.'}</p>
+            ) : stage === 'pending' ? (
+              <div className="space-y-3 text-sm">
+                <p>{usingSavedSettings ? 'Firmware was written. Inkstack has not confirmed that the existing pairing still works.'
+                  : saved ? 'The board confirmed that Wi-Fi settings were saved.'
+                    : 'Settings were sent over USB, but the board did not confirm that they were saved.'}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" onClick={() => void verifyCheckIn()}>Check connection again</Button>
+                  <Button type="button" variant="outline" onClick={retryWifi}>Retry Wi-Fi setup</Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={submit} className="space-y-3">
+                <div className="space-y-1 text-sm text-muted-foreground">
+                  <p>Connect the board with a USB data cable. Attach its Wi-Fi antenna and use a 2.4 GHz network.</p>
+                  {completedFlash ? <p>Firmware is already installed. Select the board’s current USB port to update Wi-Fi.</p>
+                    : <p>Keep the cable connected while writing firmware.{alreadyPaired && ' Provisioning may replace this device’s pairing.'}</p>}
+                </div>
+                {status[stage] && <p role="status" className="text-sm">{status[stage]}</p>}
+                {stage === 'flashing' && <progress aria-label="Firmware progress" max={100} value={percentage} className="block w-full" />}
+                {!busy && <div className="flex flex-wrap gap-2">
+                  {completedFlash
+                    ? <Button type="button" variant="outline" onClick={retryWifi}>Edit Wi-Fi settings</Button>
+                    : <Button type="button" variant="outline" onClick={() => { setError(''); setStep('wifi'); }}>Back</Button>}
+                  <Button type="submit" className="h-auto min-h-10 max-w-full whitespace-normal text-center">
+                    {completedFlash ? 'Connect USB and save Wi-Fi settings' : 'Select USB board and flash'}
+                  </Button>
+                </div>}
+              </form>
+            ))}
+            {error && <div role="alert" className="space-y-2 text-sm text-destructive">
+              <p>{error}</p>
+              {step === 'flash' && stage === 'setup' && completedFlash && <p>Close other serial monitors. Press Reset once, wait for USB to reconnect, then retry using the current port. You do not need to flash again.</p>}
+            </div>}
+            {step === 'flash' && (
+              <details open={showDiagnostics} onToggle={event => setShowDiagnostics(event.currentTarget.open)} className="space-y-2">
+                <summary className="cursor-pointer text-sm font-medium">Setup diagnostics</summary>
+                <p className="text-xs text-muted-foreground">This log stays in this page and includes no Wi-Fi values, pairing credentials, or raw serial output.</p>
+                <textarea ref={logView} aria-label="Setup diagnostic log" readOnly rows={7} value={diagnostics.join('\n') || 'Start setup to see USB and connection progress.'}
+                  className="w-full rounded-md border bg-muted p-3 font-mono text-xs" />
+                <Button size="sm" variant="outline" disabled={!diagnostics.length} onClick={() => {
+                  navigator.clipboard.writeText(diagnostics.join('\n')).then(() => setCopyStatus('Diagnostics copied.'))
+                    .catch(() => setCopyStatus('Select and copy the log above.'));
+                }}>Copy diagnostics</Button>
+                {copyStatus && <p role="status" className="text-xs">{copyStatus}</p>}
+              </details>
+            )}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="flash-server">Board’s Inkstack address</Label>
-            <Input id="flash-server" type="url" required placeholder="http://192.168.1.10:9305"
-              value={server} disabled={busy || disabled || defaultsLoading} onChange={event => setServer(event.target.value)} aria-describedby="flash-network-help" />
-            <p id="flash-network-help" className="text-sm text-muted-foreground">Use the local HTTP address reachable from the board’s Wi-Fi. A proxy URL or localhost may only work in your browser. If the board is on a different VLAN, allow access to Inkstack’s host and port.</p>
-          </div>
-          {status[stage] && <p role="status" className="text-sm">{status[stage]}</p>}
-          {stage === 'flashing' && <progress aria-label="Firmware progress" max={100} value={percentage} className="block w-full" />}
-          <Button type="submit" className="h-auto min-h-10 max-w-full whitespace-normal text-center" disabled={busy || disabled || defaultsLoading}>{completedFlash ? 'Connect USB and save Wi-Fi settings' : 'Select USB board and flash'}</Button>
-        </form>
-      )}
-      {error && <div role="alert" className="space-y-2 text-sm text-destructive">
-        <p>{error}</p>
-        {stage === 'setup' && completedFlash && <p>Close other serial monitors. Press Reset once, wait for USB to reconnect, then retry using the current port. You do not need to flash again.</p>}
-      </div>}
-      <details open={showDiagnostics} onToggle={event => setShowDiagnostics(event.currentTarget.open)} className="space-y-2">
-        <summary className="cursor-pointer text-sm font-medium">Setup diagnostics</summary>
-        <p className="text-xs text-muted-foreground">This log stays in this page and includes no Wi-Fi values, pairing credentials, or raw serial output.</p>
-        <textarea ref={logView} aria-label="Setup diagnostic log" readOnly rows={7} value={diagnostics.join('\n') || 'Start setup to see USB and connection progress.'}
-          className="w-full rounded-md border bg-muted p-3 font-mono text-xs" />
-        <Button size="sm" variant="outline" disabled={!diagnostics.length} onClick={() => {
-          navigator.clipboard.writeText(diagnostics.join('\n')).then(() => setCopyStatus('Diagnostics copied.'))
-            .catch(() => setCopyStatus('Select and copy the log above.'));
-        }}>Copy diagnostics</Button>
-        {copyStatus && <p role="status" className="text-xs">{copyStatus}</p>}
-      </details>
-      <Button variant="outline" disabled={(busy && stage !== 'verifying') || disabled} onClick={close}>{stage === 'done' ? 'Done' : stage === 'verifying' ? 'Check later' : 'Close'}</Button>
-    </section>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

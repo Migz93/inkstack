@@ -21,7 +21,7 @@ test('restoring a plaintext SMB password requires the migration-capable release'
   );
 });
 
-test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 90_000 }, async t => {
+test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 150_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -674,40 +674,61 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const hardwarePath = '/api/hardware/devices/' + device.id;
     const checkInPath = '/api/firmware/v1/check-in';
 
+    const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
+    const boardActions = page.getByText('Board actions', { exact: true });
+    const flash = page.getByRole('button', { name: 'Flash & Pair' });
+    const setupBoard = page.getByRole('button', { name: 'Set up board' });
+    const next = wizard.getByRole('button', { name: 'Continue' });
+
+    async function openFlashWifi() {
+      await flash.click();
+      await wizard.getByRole('heading', { name: 'Choose your hardware' }).waitFor();
+      await next.click();
+      await wizard.getByRole('heading', { name: 'Review Wi-Fi settings' }).waitFor();
+      await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
+    }
+
     assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
     await page.getByRole('tab', { name: 'Hardware' }).click();
-    await page.getByLabel('Board', { exact: true }).selectOption(boardId);
-    await page.getByText('Display connection guide', { exact: true }).click();
-    await page.getByText('800 × 480 · 50-pin FPC', { exact: true }).waitFor();
-    await page.getByLabel('Screen', { exact: true }).selectOption('gdep073e01');
+    await setupBoard.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Set up Wi-Fi' }).count(), 0);
     await page.getByLabel('Wake interval unit').selectOption('days');
     await page.getByLabel('Wake every').fill('1');
-    assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/unknown/application.bin')).status(), 404);
-    assert.equal((await request.post(hardwarePath + '/credential', { data: { boardId, screenId: 'unknown' } })).status(), 400);
-    await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'serial', {
         configurable: true,
         value: { requestPort: async () => { throw new DOMException('No selection', 'NotFoundError'); } },
       });
     });
-    await page.getByLabel('Use saved Wi-Fi password').waitFor();
-    assert.equal(await page.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
-    assert.equal(await page.getByLabel('Wi-Fi password', { exact: true }).inputValue(), '');
-    assert.equal(await page.getByLabel('Board’s Inkstack address').inputValue(), 'http://inkstack.example:9305');
-    await page.getByLabel('Wi-Fi network name').fill('Cancelled override');
-    assert.equal(await page.getByLabel('Use saved Wi-Fi password').count(), 0);
-    await page.getByLabel('Wi-Fi password', { exact: true }).fill('cancelled password');
-    await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
-    await page.getByText('Select the board’s USB port to continue.').waitFor();
-    assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /stopped before Wi-Fi settings were sent/);
-    assert(!await page.getByLabel('Setup diagnostic log').inputValue().then(value => value.includes('fixture password')));
+    await setupBoard.click();
+    await wizard.getByLabel('Board', { exact: true }).selectOption(boardId);
+    await wizard.getByText('Display connection guide', { exact: true }).click();
+    await wizard.getByText(/800 × 480 · 50-pin FPC/).waitFor();
+    await wizard.getByLabel('Physical panel', { exact: true }).selectOption('gdep073e01');
+    await next.click();
+    await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
+    assert.equal(await wizard.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
+    assert.equal(await wizard.getByLabel('Wi-Fi password', { exact: true }).inputValue(), '');
+    assert.equal(await wizard.getByLabel('Board’s Inkstack address').inputValue(), 'http://inkstack.example:9305');
+    await wizard.getByLabel('Wi-Fi network name').fill('Cancelled override');
+    assert.equal(await wizard.getByLabel('Use saved Wi-Fi password').count(), 0);
+    await wizard.getByLabel('Wi-Fi password', { exact: true }).fill('cancelled password');
+    await next.click();
+    await wizard.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await wizard.getByText('Select the board’s USB port to continue.').waitFor();
+    assert.match(await wizard.getByLabel('Setup diagnostic log').inputValue(), /stopped before Wi-Fi settings were sent/);
+    assert(!await wizard.getByLabel('Setup diagnostic log').inputValue().then(value => value.includes('fixture password')));
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/not-a-firmware-file')).status(), 404);
-    await page.getByRole('region', { name: 'Flash and pair' }).getByRole('button', { name: 'Close' }).click();
-    await page.getByRole('button', { name: 'Flash & Pair' }).click();
-    await page.getByLabel('Use saved Wi-Fi password').waitFor();
-    assert(await page.getByLabel('Use saved Wi-Fi password').isChecked());
+    assert.equal((await request.get('/api/hardware/firmware/seeed-ee04/unknown/application.bin')).status(), 404);
+    assert.equal((await request.post(hardwarePath + '/credential', { data: { boardId, screenId: 'unknown' } })).status(), 400);
+    await wizard.getByRole('button', { name: 'Close' }).click();
+    await wizard.waitFor({ state: 'hidden' });
+    await setupBoard.click();
+    await next.click();
+    await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
+    assert(await wizard.getByLabel('Use saved Wi-Fi password').isChecked());
+    await next.click();
     await page.route('**/assets/lib-*.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: [
@@ -716,6 +737,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
         '  chip = { CHIP_NAME: "ESP32-S3" };',
         '  async main() {}',
         '  async writeFlash(options) {',
+        '    window.firmwareWrites = (window.firmwareWrites ?? 0) + 1;',
         '    window.flashedAddresses = options.fileArray.map(file => file.address);',
         '    options.fileArray.forEach((file, i) => options.reportProgress(i, file.data.length, file.data.length));',
         '  }',
@@ -774,33 +796,50 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const diagnostics = await page.getByLabel('Setup diagnostic log').inputValue();
     for (const hidden of ['Fixture Wi-Fi', 'fixture password', 'inkstack.example', token, 'private serial output']) assert(!diagnostics.includes(hidden));
     assert.match(diagnostics, /New board check-in received/);
+    await wizard.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('region', { name: 'Device connection' }).getByText('Online', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Board actions');
+    assert.equal(await flash.isVisible(), false);
+    await page.getByLabel('Display assignment').waitFor();
+    await page.getByLabel('Wake every').waitFor();
+    await boardActions.click();
 
     const beforeReflash = await (await request.get(hardwarePath)).json();
     await page.route('**' + hardwarePath, route => route.fulfill({ json: beforeReflash }));
-    await page.getByRole('button', { name: 'Flash & Pair' }).click();
-    await page.getByLabel('Use saved Wi-Fi password').waitFor();
-    await page.evaluate(() => {
-      const now = Date.now;
-      const port = {
-        readable: new ReadableStream(),
-        writable: new WritableStream({ write(bytes) {
-          const line = new TextDecoder().decode(bytes).trim();
-          if (line !== 'INKSTACK_HELLO') throw new Error('Unexpected setup write');
-          // Advance the handshake deadline without slowing down the browser test.
-          Date.now = () => now() + 13_000;
-        } }),
-        async setSignals() {}, async open() {}, async close() { Date.now = now; },
-      };
-      Object.defineProperty(navigator, 'serial', {
-        configurable: true, value: { requestPort: async () => port },
-      });
-    });
+    await openFlashWifi();
+    await next.click();
+
+    async function simulateLostUsb(expireVerification = false) {
+      await page.evaluate(expire => {
+        const now = Date.now;
+        const port = {
+          readable: new ReadableStream(),
+          writable: new WritableStream({ write(bytes) {
+            const line = new TextDecoder().decode(bytes).trim();
+            if (line !== 'INKSTACK_HELLO') throw new Error('Unexpected setup write');
+            // Advance the handshake deadline without slowing down the browser test.
+            Date.now = () => now() + 13_000;
+          } }),
+          async setSignals() {}, async open() {}, async close() {
+            Date.now = now;
+            if (expire) {
+              const time = performance.now.bind(performance);
+              let calls = 0;
+              performance.now = () => time() + (++calls > 3 ? 61_000 : 0);
+            }
+          },
+        };
+        Object.defineProperty(navigator, 'serial', {
+          configurable: true, value: { requestPort: async () => port },
+        });
+      }, expireVerification);
+    }
+
+    await simulateLostUsb();
     await page.getByRole('button', { name: 'Select USB board and flash' }).click();
     await page.getByText(/Waiting for a new check-in over Wi-Fi/).waitFor();
     assert.equal(await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').count(), 0);
-    assert.equal(await page.getByRole('region', { name: 'Flash and pair' }).getByRole('alert').count(), 0);
+    assert.equal(await wizard.getByRole('alert').count(), 0);
     await page.unroute('**' + hardwarePath);
     const retainedCheckIn = await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } });
     assert.equal(retainedCheckIn.status(), 200);
@@ -812,7 +851,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(previousConnection.screenProfileId, 'gdep073e01');
     assert.equal(previousConnection.wakeIntervalSeconds, 86400);
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
-    await page.getByRole('button', { name: 'Set up Wi-Fi' }).click();
+    await openFlashWifi();
+    await next.click();
+    await simulateLostUsb(true);
+    await wizard.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await wizard.getByRole('button', { name: 'Retry Wi-Fi setup' }).waitFor();
+    await page.evaluate(() => { delete performance.now; });
+    const writesBeforeRetry = await page.evaluate(() => window.firmwareWrites);
+    await wizard.getByRole('button', { name: 'Retry Wi-Fi setup' }).click();
+    await wizard.getByRole('heading', { name: 'Review Wi-Fi settings' }).waitFor();
     await page.getByLabel('Use saved Wi-Fi password').uncheck();
     await page.getByLabel('Wi-Fi password', { exact: true }).fill('one-off password');
     await page.getByLabel('Board’s Inkstack address').fill('http://other-inkstack.example:9305');
@@ -838,12 +885,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       };
       Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: async () => port } });
     }, { bench, checkInPath });
-    await page.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
+    await next.click();
+    await wizard.getByRole('button', { name: 'Connect USB and save Wi-Fi settings' }).click();
     await page.getByText(/Waiting for a new check-in over Wi-Fi/).waitFor();
     assert.equal(await page.getByText('The board is paired and has checked in to Inkstack.').count(), 0);
     await page.unroute('**' + hardwarePath);
     await page.getByText('The board is paired and has checked in to Inkstack.').waitFor();
     assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /USB did not confirm setup/);
+    assert.equal(await page.evaluate(() => window.firmwareWrites), writesBeforeRetry);
     const replacementToken = await page.evaluate(() => window.fixtureDeviceToken);
     assert.notEqual(replacementToken, token);
     assert.equal((await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } })).status(), 401);
