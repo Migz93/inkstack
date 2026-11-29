@@ -18,7 +18,7 @@ export function ScreenPreview({ screen }: { screen?: Preview }) {
         <img src={url} alt={`Latest generated image for ${screen.name}`}
           width={screen.width} height={screen.height} loading="lazy"
           className="h-full min-h-0 w-full min-w-0 object-contain"
-          style={{ transform: screen.flipOutput && screen.flipPreview ? 'rotate(180deg)' : undefined }}
+          style={{ transform: screen.flipOutput ? 'rotate(180deg)' : undefined }}
           onError={() => setFailedUrl(url)} />
       ) : (
         <span className="grid justify-items-center gap-2 p-4 text-center text-sm text-muted-foreground">
@@ -147,7 +147,7 @@ export function ScreenImagePreview({ screen, onLinkChanged }: {
 export function ScreenPreviewPopup({ screen, footer }: { screen: Preview; footer?: ReactNode }) {
   return (
     <ImagePreviewDialog name={screen.name} src={screen.previewUpdatedAt ? previewUrl(screen) : undefined}
-      imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput && screen.flipPreview}
+      imageAlt={`Latest generated PNG for ${screen.name}`} rotated={screen.flipOutput}
       imageWidth={screen.previewUpdatedAt ? screen.width : 420}
       trigger={<button type="button" className="block w-full rounded-lg hover:opacity-90" aria-label={`Preview ${screen.name}`}>
         <ScreenPreview screen={screen} />

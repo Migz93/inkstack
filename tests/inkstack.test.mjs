@@ -381,7 +381,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all screens' }).click(), 'Screen images generated.');
   const secondScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
-    name: 'Info', width: 400, height: 240, templateId: 'hub',
+    name: 'Info', width: 400, height: 240, templateId: 'hub', flipOutput: true, flipPreview: false,
   });
   const thirdScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Weather', width: 400, height: 240, templateId: 'hub',
@@ -418,7 +418,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await screenDialog.getByRole('button', { name: 'Close preview' }).click();
   await screenDialog.waitFor({ state: 'hidden' });
   await checkPreviewRefresh(() => page.getByRole('button', { name: 'Generate all', exact: true }).click(), 'Screen images generated.');
-  await displayGroup.getByRole('img', { name: 'Latest generated image for Info' }).waitFor();
+  const rotatedPreview = displayGroup.getByRole('img', { name: 'Latest generated image for Info' });
+  await rotatedPreview.waitFor();
+  assert.equal(await rotatedPreview.evaluate(image => image.style.transform), 'rotate(180deg)');
+  await displayGroup.getByRole('button', { name: 'Preview Info' }).click();
+  const infoDialog = page.getByRole('dialog', { name: 'Preview: Info' });
+  const enlargedInfo = infoDialog.getByRole('img', { name: 'Latest generated PNG for Info' });
+  assert.equal(await enlargedInfo.evaluate(image => getComputedStyle(image).rotate), '180deg');
+  await infoDialog.getByRole('button', { name: 'Close preview' }).click();
+  await infoDialog.waitFor({ state: 'hidden' });
   await officeGroup.getByRole('img', { name: 'Latest generated image for Office clock' }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Needs attention' }).count(), 0);
   await checkPreviewRefresh(async () => {
@@ -1172,12 +1180,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await assertOpenHover(outputSection);
   await displayTab.getByLabel('Width (px)').waitFor({ state: 'hidden' });
   const rotate = displayTab.getByRole('switch', { name: 'Rotate image 180°' });
-  const rotatePreview = displayTab.getByRole('switch', { name: 'Rotate the preview back' });
   const originalRotation = await rotate.isChecked();
   await rotate.check();
-  await rotatePreview.waitFor();
+  assert.equal(await displayTab.getByRole('switch', { name: 'Rotate the preview back' }).count(), 0);
   await rotate.uncheck();
-  await rotatePreview.waitFor({ state: 'hidden' });
   await rotate.setChecked(originalRotation);
   await displayTab.locator('summary').filter({ hasText: 'Fonts' }).click();
   const fontPicker = displayTab.getByRole('combobox', { name: 'Font family' });

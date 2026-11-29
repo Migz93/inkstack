@@ -192,7 +192,7 @@ export interface Device {
   latestRun?: Run | null;
 }
 
-export type ScreenPreview = Pick<Screen, 'id' | 'name' | 'width' | 'height' | 'flipOutput' | 'flipPreview' | 'previewUpdatedAt'>;
+export type ScreenPreview = Pick<Screen, 'id' | 'name' | 'width' | 'height' | 'flipOutput' | 'previewUpdatedAt'>;
 
 export interface Screen {
   id: string;
@@ -208,7 +208,6 @@ export interface Screen {
   previewUpdatedAt?: string | null;
   einkProcessingEnabled: boolean;
   flipOutput: boolean;
-  flipPreview: boolean;
   createdAt: string;
   updatedAt: string;
   sourceLinks?: { slotId: string; sourceId: string; position: number }[];

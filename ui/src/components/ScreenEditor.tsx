@@ -42,7 +42,7 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
   const [display, setDisplay] = useState({
     name: screen.name, width: String(screen.width), height: String(screen.height),
     fontFamilyOverride: screen.fontFamilyOverride ?? '', baseBodyFontPx: String(screen.baseBodyFontPx),
-    einkProcessingEnabled: screen.einkProcessingEnabled, flipOutput: screen.flipOutput, flipPreview: screen.flipPreview,
+    einkProcessingEnabled: screen.einkProcessingEnabled, flipOutput: screen.flipOutput,
   });
   const [templateId, setTemplateId] = useState(screen.templateId);
   const [settings, setSettings] = useState(screen.templateSettings);
@@ -188,8 +188,6 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
                     <div className="space-y-3">
                       <ScreenEditorSwitch label="Rotate image 180°" checked={display.flipOutput}
                         onChange={checked => setDisplay({ ...display, flipOutput: checked })} />
-                      {display.flipOutput && <ScreenEditorSwitch label="Rotate the preview back" checked={display.flipPreview}
-                        onChange={checked => setDisplay({ ...display, flipPreview: checked })} />}
                       <ScreenEditorSwitch label="Six-colour e-ink processing" checked={display.einkProcessingEnabled}
                         onChange={checked => setDisplay({ ...display, einkProcessingEnabled: checked })} />
                     </div>
