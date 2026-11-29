@@ -721,6 +721,37 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('region', { name: 'Device connection' }).getByText('Online', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 
+    const beforeReflash = await (await request.get(hardwarePath)).json();
+    await page.route('**' + hardwarePath, route => route.fulfill({ json: beforeReflash }));
+    await page.getByRole('button', { name: 'Flash & Pair' }).click();
+    await page.getByLabel('Wi-Fi password').fill('fixture password');
+    await page.evaluate(() => {
+      const now = Date.now;
+      const port = {
+        readable: new ReadableStream(),
+        writable: new WritableStream({ write(bytes) {
+          const line = new TextDecoder().decode(bytes).trim();
+          if (line !== 'INKSTACK_HELLO') throw new Error('Unexpected setup write');
+          // Advance the handshake deadline without slowing down the browser test.
+          Date.now = () => now() + 13_000;
+        } }),
+        async setSignals() {}, async open() {}, async close() { Date.now = now; },
+      };
+      Object.defineProperty(navigator, 'serial', {
+        configurable: true, value: { requestPort: async () => port },
+      });
+    });
+    await page.getByRole('button', { name: 'Select USB board and flash' }).click();
+    await page.getByText(/Waiting for a new check-in over Wi-Fi/).waitFor();
+    assert.equal(await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Flash and pair' }).getByRole('alert').count(), 0);
+    await page.unroute('**' + hardwarePath);
+    const retainedCheckIn = await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(retainedCheckIn.status(), 200);
+    await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').waitFor();
+    assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /USB did not reconnect after flashing/);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
     const previousConnection = await (await request.get(hardwarePath)).json();
     assert.equal(previousConnection.screenProfileId, 'gdep073e01');
     assert.equal(previousConnection.wakeIntervalSeconds, 86400);

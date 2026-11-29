@@ -60,9 +60,10 @@ for you. **Copy diagnostics** copies only the bounded, page-local log. Wi-Fi
 values and pairing credentials are excluded; arbitrary serial output is hidden
 rather than copied into the log.
 
-If settings were sent but USB disconnected before acknowledging them, Inkstack
-checks for a new Wi-Fi check-in before declaring setup incomplete. Verification
-requires a new check-in, so an earlier connection cannot count as success.
+If USB fails to reconnect after flashing an already paired board, Inkstack
+checks whether the board returns over Wi-Fi with its saved settings. It also
+checks Wi-Fi if USB disconnected before acknowledging newly sent settings.
+Both cases require a fresh check-in before setup is considered complete.
 After the wait, **Check connection again** retries without flashing or changing
 settings. **Retry Wi-Fi setup** lets you correct the settings. **Check later**
 stops waiting and returns to the Hardware tab while the board keeps running.

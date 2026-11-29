@@ -10,6 +10,8 @@ export interface UsbDiagnostic {
 export type UsbObserver = (event: UsbDiagnostic) => void;
 const ignoreDiagnostic: UsbObserver = () => {};
 
+export class UsbBoardMismatchError extends Error {}
+
 // Only known firmware messages reach the log. Never echo arbitrary serial data:
 // a board could echo the setup JSON, including credentials, across several reads.
 function boardMessage(line: string, boardId: string): string {
@@ -47,6 +49,7 @@ const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(res
 export async function flashFirmware(
   port: Port, boardId: string, screen: HardwareScreenProfile, progress: (percent: number) => void,
   observe: UsbObserver = ignoreDiagnostic,
+  beforeReset?: () => Promise<void>,
 ) {
   const profile = screen.flash;
   observe({ message: 'Loading firmware files from Inkstack.' });
@@ -82,6 +85,7 @@ export async function flashFirmware(
         progress(Math.round((finished + files[index].data.length * written / length) * 100 / total));
       },
     });
+    await beforeReset?.();
     // Native USB may disappear when the ROM reboots into the installed firmware.
     observe({ message: 'Firmware written. Restarting the board.' });
     await loader.after('hard_reset').catch(() => {
@@ -143,7 +147,7 @@ export async function provisionFirmware(
             if (line) observe({ message: boardMessage(line, boardId) });
             if (line === expected) return;
             if (line.startsWith('INKSTACK_READY ') && expected.startsWith('INKSTACK_READY ')) {
-              throw new Error('This USB port belongs to a different Inkstack board.');
+              throw new UsbBoardMismatchError('This USB port belongs to a different Inkstack board.');
             }
             if (line === 'INKSTACK_CONFIG_ERROR') {
               observe({ phase: 'rejected', message: 'Setup settings were not saved by the board.' });

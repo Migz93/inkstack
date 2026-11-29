@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type HardwareScreenProfile } from '../lib/api';
-import { flashFirmware, getSerial, provisionFirmware, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
+import { flashFirmware, getSerial, provisionFirmware, UsbBoardMismatchError, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 
 type Stage = 'setup' | 'selecting' | 'flashing' | 'opening' | 'handshake' | 'sending' | 'verifying' | 'pending' | 'done';
 const busyStages: Stage[] = ['selecting', 'flashing', 'opening', 'handshake', 'sending', 'verifying'];
+type CheckInTarget = { lastSeenAt: string | null; useSavedSettings: boolean };
 
 function defaultServer() {
   const { hostname, protocol, origin } = window.location;
@@ -49,12 +50,13 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   const [error, setError] = useState('');
   const [completedFlash, setCompletedFlash] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [usingSavedSettings, setUsingSavedSettings] = useState(false);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const logView = useRef<HTMLTextAreaElement>(null);
   const credential = useRef('');
-  const baseline = useRef<string | null>(null);
+  const checkInTarget = useRef<CheckInTarget | null>(null);
   const verification = useRef<AbortController | null>(null);
   const busy = busyStages.includes(stage);
 
@@ -76,7 +78,10 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     setDiagnostics(lines => [...lines.slice(-99), entry]);
   }
 
-  async function verifyCheckIn() {
+  async function verifyCheckIn(target = checkInTarget.current) {
+    if (!target) return;
+    checkInTarget.current = target;
+    setUsingSavedSettings(target.useSavedSettings);
     verification.current?.abort();
     const controller = new AbortController();
     verification.current = controller;
@@ -84,19 +89,26 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     setError('');
     log('Waiting up to one minute for a new check-in over Wi-Fi.');
     let unavailable = false;
-    for (let attempt = 0; attempt < 30; attempt += 1) {
+    const deadline = performance.now() + 60_000;
+    while (performance.now() < deadline) {
       if (controller.signal.aborted) return;
       try {
-        const connection = await api.getHardware(deviceId, AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]));
+        const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
+        const connection = await api.getHardware(deviceId, AbortSignal.any([
+          controller.signal, AbortSignal.timeout(Math.min(5000, remaining)),
+        ]));
         if (controller.signal.aborted) return;
         onConnection(connection);
         if (unavailable) log('Inkstack status requests are working again.');
         unavailable = false;
-        // Require a new timestamp, even when updating an already paired board.
-        if (connection?.lastSeenAt && connection.lastSeenAt !== baseline.current) {
+        const seenAt = connection?.lastSeenAt ? Date.parse(connection.lastSeenAt) : NaN;
+        const baseline = target.lastSeenAt ? Date.parse(target.lastSeenAt) : -Infinity;
+        if (connection?.boardId === board.id && seenAt > baseline) {
           credential.current = '';
           setPassword('');
-          log('New board check-in received. Pairing is working.');
+          log(target.useSavedSettings
+            ? 'New board check-in received using the existing pairing.'
+            : 'New board check-in received. Pairing is working.');
           setStage('done');
           return;
         }
@@ -105,14 +117,16 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
         if (!unavailable) log('Could not read device status from Inkstack. Retrying.');
         unavailable = true;
       }
-      await new Promise(resolve => window.setTimeout(resolve, 2000));
+      await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(2000, deadline - performance.now()))));
     }
     if (controller.signal.aborted) return;
     log('No new check-in confirmed during this wait.');
     setStage('pending');
     setShowDiagnostics(true);
     setError(unavailable ? 'Inkstack could not be reached to check the board’s status. Check your browser connection and try again.'
-      : 'No new check-in yet. Check Wi-Fi credentials, the board’s Inkstack address, and access between the board’s network or VLAN and Inkstack.');
+      : target.useSavedSettings
+        ? 'The board has not checked in since the flash. Press Reset and wait for USB to reconnect if you need to retry Wi-Fi setup.'
+        : 'No new check-in yet. Check Wi-Fi credentials, the board’s Inkstack address, and access between the board’s network or VLAN and Inkstack.');
   }
 
   async function submit(event: FormEvent) {
@@ -121,7 +135,11 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     if (!serial || !window.isSecureContext || busy || disabled) return;
     setError('');
     setSaved(false);
+    setUsingSavedSettings(false);
     setCopyStatus('');
+    checkInTarget.current = null;
+    let retained: CheckInTarget | null = null;
+    let waitingForUsb = false;
     let settingsSent = false;
     let settingsRejected = false;
     const observe = ({ message, phase }: UsbDiagnostic) => {
@@ -140,11 +158,22 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
       log('USB port selected.');
       if (!completedFlash) {
         setStage('flashing');
-        await flashFirmware(port, board.id, screen, setPercentage, observe);
+        await flashFirmware(port, board.id, screen, setPercentage, observe, alreadyPaired ? async () => {
+          // Read the last check-in before reboot, while the USB bootloader still holds the board.
+          const previous = await api.getHardware(deviceId, AbortSignal.timeout(3000)).catch(() => null);
+          if (previous?.boardId === board.id &&
+              (previous.screenProfileId === screen.id || (previous.screenProfileId === null && board.screens.length === 1)) &&
+              previous.wakeIntervalSeconds === wakeIntervalSeconds) {
+            retained = { lastSeenAt: previous.lastSeenAt, useSavedSettings: true };
+          }
+        } : undefined);
         setCompletedFlash(true);
       }
+      waitingForUsb = true;
       await provisionFirmware(port, board.id, wifi, async () => {
-        baseline.current = (await api.getHardware(deviceId))?.lastSeenAt ?? null;
+        waitingForUsb = false;
+        const previous = await api.getHardware(deviceId);
+        checkInTarget.current = { lastSeenAt: previous?.lastSeenAt ?? null, useSavedSettings: false };
         if (!credential.current) {
           credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id, wakeIntervalSeconds)).credential;
           onConnection(await api.getHardware(deviceId));
@@ -156,6 +185,11 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
       if (settingsSent && !settingsRejected) {
         log('USB did not confirm setup. Checking Wi-Fi before asking you to retry.');
         await verifyCheckIn();
+        return;
+      }
+      if (waitingForUsb && retained && !settingsRejected && !(error instanceof UsbBoardMismatchError)) {
+        log('USB did not reconnect after flashing. Checking for a new Wi-Fi check-in using the existing pairing.');
+        await verifyCheckIn(retained);
         return;
       }
       log(settingsRejected ? 'Setup stopped because the board rejected the settings.' : 'Setup stopped before Wi-Fi settings were sent.');
@@ -174,6 +208,8 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
     setError('');
     setCompletedFlash(false);
     setSaved(false);
+    setUsingSavedSettings(false);
+    checkInTarget.current = null;
     setStage('setup');
     setPercentage(0);
     setDiagnostics([]);
@@ -195,7 +231,8 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
   const supported = window.isSecureContext && !!getSerial();
   const steps = [
     { label: 'Install firmware', complete: completedFlash, active: stage === 'flashing' },
-    { label: 'Save Wi-Fi settings', complete: saved || stage === 'done', active: ['opening', 'handshake', 'sending'].includes(stage) },
+    { label: usingSavedSettings ? 'Use saved Wi-Fi settings' : 'Save Wi-Fi settings',
+      complete: saved || stage === 'done', active: ['opening', 'handshake', 'sending'].includes(stage) },
     { label: 'Confirm connection', complete: stage === 'done', active: stage === 'verifying' },
   ];
   const status: Partial<Record<Stage, string>> = {
@@ -228,10 +265,14 @@ export function FlashDevice({ deviceId, board, screen, wakeIntervalSeconds, alre
           <p className="text-muted-foreground">Plug the board into the computer running this browser. An HTTP-only server can be accessed through an SSH tunnel to localhost; see the <a className="underline" href="https://github.com/Migz93/inkstack/blob/rebuild/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
         </div>
       ) : stage === 'done' ? (
-        <p role="status" className="text-sm">The board is paired and has checked in to Inkstack.</p>
+        <p role="status" className="text-sm">{usingSavedSettings
+          ? 'The board checked in to Inkstack using its saved Wi-Fi settings.'
+          : 'The board is paired and has checked in to Inkstack.'}</p>
       ) : stage === 'pending' ? (
         <div className="space-y-3 text-sm">
-          <p>{saved ? 'The board confirmed that Wi-Fi settings were saved.' : 'Settings were sent over USB, but the board did not confirm that they were saved.'}</p>
+          <p>{usingSavedSettings ? 'Firmware was written. Inkstack is checking whether the existing pairing still works.'
+            : saved ? 'The board confirmed that Wi-Fi settings were saved.'
+              : 'Settings were sent over USB, but the board did not confirm that they were saved.'}</p>
           <p>Leave it powered on. You can check again without flashing or changing its settings.</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void verifyCheckIn()}>Check connection again</Button>
