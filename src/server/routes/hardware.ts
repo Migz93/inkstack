@@ -20,7 +20,8 @@ const checkInInput = z.object({
   results: z.array(z.object({
     outputId: z.string().min(1).max(32),
     screenId: z.uuid(),
-    status: z.enum(['received', 'displayed', 'display_failed', 'unavailable', 'failed']),
+    status: z.enum(['received', 'unavailable', 'failed']),
+    displayStatus: z.enum(['displayed', 'failed']).optional(),
   })).max(8).default([]),
 });
 
@@ -105,7 +106,13 @@ firmwareRouter.post('/check-in', (req, res) => {
   if (!input.success || !board || board.id !== input.data.boardId) {
     return res.status(400).json({ error: 'Invalid check-in for this board' });
   }
-  saveCheckIn(device.deviceId, input.data);
+  const results = input.data.results.map(({ displayStatus, ...result }) => ({
+    ...result,
+    status: result.status === 'received' && displayStatus === 'displayed' ? 'displayed' as const
+      : result.status === 'failed' && displayStatus === 'failed' ? 'display_failed' as const
+        : result.status,
+  }));
+  saveCheckIn(device.deviceId, { ...input.data, results });
   const hardware = getHardware(device.deviceId)!;
   res.json({
     deviceId: device.deviceId,

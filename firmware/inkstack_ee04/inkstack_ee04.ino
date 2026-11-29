@@ -199,7 +199,10 @@ bool fetchAssignments(JsonDocument &assignments) {
     JsonObject report = results.add<JsonObject>();
     report["outputId"] = BOARD_OUTPUTS[i];
     report["screenId"] = reports[i].screenId;
-    report["status"] = reports[i].status;
+    const bool displayed = strcmp(reports[i].status, "displayed") == 0;
+    const bool displayFailed = strcmp(reports[i].status, "display_failed") == 0;
+    report["status"] = displayed ? "received" : displayFailed ? "failed" : reports[i].status;
+    if (displayed || displayFailed) report["displayStatus"] = displayed ? "displayed" : "failed";
   }
 
   String body;

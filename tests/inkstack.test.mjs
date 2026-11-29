@@ -744,7 +744,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByText('PNG received', { exact: true }).waitFor();
     const displayed = await post({
       ...bench, firmwareVersion: '0.3.0-spectra6',
-      results: [{ outputId: 'display', screenId: screen.id, status: 'displayed' }],
+      results: [{ outputId: 'display', screenId: screen.id, status: 'received', displayStatus: 'displayed' }],
     });
     assert.equal(displayed.status(), 200);
     await page.getByText('Image displayed', { exact: true }).waitFor();
