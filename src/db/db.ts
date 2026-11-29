@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { existsSync, readFileSync, readdirSync } from 'fs';
+import { chmodSync, existsSync, readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import { DB_PATH, MIGRATIONS_DIR } from '../storage/paths.js';
 
@@ -14,6 +14,7 @@ export function getDb(): Database.Database {
 
 export function initializeDatabase(): void {
   db = new Database(DB_PATH);
+  chmodSync(DB_PATH, 0o600);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   console.log(`📦 Database initialized at ${DB_PATH}`);

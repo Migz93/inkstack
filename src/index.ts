@@ -3,6 +3,7 @@ import { closeDatabase, initializeDatabase, runMigrations } from './db/db.js';
 import { initializeScheduler, stopScheduler } from './scheduler/scheduler.js';
 import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
+import { protectStoredSmbPasswords } from './db/repos/sourcesRepo.js';
 import { failInterruptedRuns } from './db/repos/runsRepo.js';
 import { waitForDeviceQueue } from './generation/generateDevice.js';
 import { initializePlaywright, shutdownPlaywright } from './render/playwright.js';
@@ -19,6 +20,7 @@ async function main() {
   console.log('📦 Initializing database...');
   initializeDatabase();
   runMigrations();
+  protectStoredSmbPasswords();
   failInterruptedRuns();
 
   // Discover plugins (providers and templates)

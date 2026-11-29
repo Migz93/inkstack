@@ -120,10 +120,13 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   const [error, setError] = useState('');
   const [testing, setTesting] = useState(false);
   const [connectionResult, setConnectionResult] = useState('');
-  const busy = saving || testing;
+  const [browsing, setBrowsing] = useState(false);
+  const [folderPicker, setFolderPicker] = useState<{ path: string; folders: string[] }>();
+  const busy = saving || testing || browsing;
 
   function changeConfig(next: Record<string, unknown>) {
     setConfig(next);
+    setFolderPicker(undefined);
     setConnectionResult('');
     setError('');
   }
@@ -131,16 +134,38 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
   async function testConnection() {
     if (busy) return;
     setTesting(true);
+    setFolderPicker(undefined);
     setError('');
     setConnectionResult('');
     try {
       const { photoCount } = await api.testSource(providerId, config, source?.id);
-      setConnectionResult(`Connected. ${photoCount} supported ${photoCount === 1 ? 'photo' : 'photos'} found.`);
+      setConnectionResult(`Connected. ${photoCount} supported ${photoCount === 1 ? 'photo' : 'photos'} in this folder.`);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not test the connection.');
     } finally {
       setTesting(false);
     }
+  }
+
+  async function browseFolder(path: string) {
+    if (busy) return;
+    setBrowsing(true);
+    setError('');
+    try {
+      const { folders } = await api.browseSmbFolders({ ...config, folder: path }, source?.id);
+      setFolderPicker({ path, folders });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not browse the share.');
+    } finally {
+      setBrowsing(false);
+    }
+  }
+
+  function chooseFolder(path: string) {
+    setConfig({ ...config, folder: path });
+    setFolderPicker(undefined);
+    setConnectionResult('Connected.');
+    setError('');
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -218,7 +243,39 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                     <Button type="button" variant="outline" onClick={() => void testConnection()}>
                       {testing ? 'Testing…' : 'Test connection'}
                     </Button>
+                    {plugin.id === 'smb_folder' && connectionResult && !folderPicker && (
+                      <Button type="button" variant="outline" onClick={() => void browseFolder('')}>
+                        {browsing ? 'Opening…' : 'Browse folders'}
+                      </Button>
+                    )}
                     {connectionResult && <p role="status" className="text-sm text-muted-foreground">{connectionResult}</p>}
+                  </div>
+                )}
+                {folderPicker && (
+                  <div className="space-y-3 rounded-lg border p-3" aria-label="SMB folder picker" aria-busy={browsing}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" size="sm" variant="outline" disabled={!folderPicker.path}
+                        onClick={() => void browseFolder(folderPicker.path.split('/').slice(0, -1).join('/'))}>
+                        Up one folder
+                      </Button>
+                      <p className="min-w-0 break-all text-sm font-medium">{folderPicker.path || 'Share root'}</p>
+                    </div>
+                    {folderPicker.folders.length > 0 ? (
+                      <ul className="max-h-48 space-y-1 overflow-y-auto">
+                        {folderPicker.folders.map(folder => (
+                          <li key={folder}>
+                            <Button type="button" size="sm" variant="ghost" className="h-auto w-full justify-start whitespace-normal break-all text-left"
+                              onClick={() => void browseFolder([folderPicker.path, folder].filter(Boolean).join('/'))}>
+                              {folder}
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="text-sm text-muted-foreground">No subfolders</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" onClick={() => chooseFolder(folderPicker.path)}>Use this folder</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setFolderPicker(undefined)}>Close browser</Button>
+                    </div>
                   </div>
                 )}
                 {isCalendar && (

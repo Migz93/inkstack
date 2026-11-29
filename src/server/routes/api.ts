@@ -35,8 +35,9 @@ import {
 import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
-import { testProviderConnection } from '../../generation/providersRunner.js';
+import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Source } from '../../types.js';
+import { openSmbConfig } from '../../storage/smbSecrets.js';
 import {
   generateAllDevices,
   reloadSchedules,
@@ -358,7 +359,7 @@ function sourceConfig(config: Record<string, unknown>, existing: Source | null) 
   const sameCredentials = normalized(config.server).toLowerCase() === normalized(existing.config.server).toLowerCase() &&
     normalized(config.username) === normalized(existing.config.username) &&
     normalized(config.domain) === normalized(existing.config.domain);
-  return sameCredentials ? { ...config, password: existing.config.password } : config;
+  return sameCredentials ? { ...config, password: openSmbConfig(existing.config, existing.id).password } : config;
 }
 
 const sourceTestInput = z.object({
@@ -380,6 +381,21 @@ apiRouter.post('/sources/test', async (req, res) => {
     res.json({ photoCount });
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : 'Could not test the connection' });
+  }
+});
+
+apiRouter.post('/sources/smb/folders', async (req, res) => {
+  const input = sourceTestInput.omit({ providerId: true }).safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: 'Enter valid source settings' });
+  const { config, sourceId } = input.data;
+  const existing = sourceId ? getSourceById(sourceId) : null;
+  if (sourceId && existing?.providerId !== 'smb_folder') {
+    return res.status(400).json({ error: 'Source does not match the provider' });
+  }
+  try {
+    res.json({ folders: await listSmbFolders(sourceConfig(config, existing)) });
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not browse the share' });
   }
 });
 
@@ -446,9 +462,13 @@ apiRouter.put('/sources/:id', (req, res) => {
   if (update.config) {
     const manifest = getProviderManifest(existing.providerId);
     if (!manifest) return res.status(400).json({ error: 'Provider is unavailable' });
-    const resolved = resolveProviderConfig(manifest, sourceConfig(update.config, existing));
-    if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-    update.config = resolved.config;
+    try {
+      const resolved = resolveProviderConfig(manifest, sourceConfig(update.config, existing));
+      if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+      update.config = resolved.config;
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : 'Could not read source settings' });
+    }
   }
   const updated = updateSource(existing.id, update);
   if (!updated) return res.status(404).json({ error: 'Source not found' });

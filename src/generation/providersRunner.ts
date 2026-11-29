@@ -2,6 +2,7 @@ import { resolveProviderConfig } from '../plugins/providerConfig.js';
 import type { Source, ProviderData, WeatherData, ImageSelectionData, PhotoSelectionRequest } from '../types.js';
 import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
 import path from 'path';
+import { openSmbConfig } from '../storage/smbSecrets.js';
 
 // Cache for loaded provider modules
 const providerModules = new Map<string, ProviderModule>();
@@ -10,6 +11,7 @@ interface ProviderModule {
   fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string) => Promise<ProviderData>;
   selectPhotos?: (config: Record<string, unknown>, instanceName: string, instanceId: string,
     selection: PhotoSelectionRequest) => Promise<ImageSelectionData>;
+  listFolders?: (config: Record<string, unknown>) => Promise<string[]>;
   testConnection?: (config: Record<string, unknown>) => Promise<number>;
   fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
 }
@@ -35,6 +37,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
 
     const providerModule: ProviderModule = {
       fetchData: module.fetchData,
+      listFolders: typeof module.listFolders === 'function' ? module.listFolders : undefined,
       testConnection: typeof module.testConnection === 'function' ? module.testConnection : undefined,
       selectPhotos: typeof module.selectPhotos === 'function' ? module.selectPhotos : undefined,
       fetchForecast: typeof module.fetchForecast === 'function' ? module.fetchForecast : undefined,
@@ -59,7 +62,8 @@ export async function fetchProviderData(
 
   const manifest = getProviderManifest(source.providerId);
   if (!manifest) return null;
-  const resolved = resolveProviderConfig(manifest, source.config);
+  const config = source.providerId === 'smb_folder' ? openSmbConfig(source.config, source.id) : source.config;
+  const resolved = resolveProviderConfig(manifest, config);
   if ('error' in resolved) throw new Error(resolved.error);
   if (forecast) return module.fetchForecast ? module.fetchForecast(resolved.config) : null;
   if (photoSelection && module.selectPhotos) {
@@ -76,6 +80,15 @@ export async function testProviderConnection(providerId: string, config: Record<
   const resolved = resolveProviderConfig(manifest, config);
   if ('error' in resolved) throw new Error(resolved.error);
   return module.testConnection(resolved.config);
+}
+
+export async function listSmbFolders(config: Record<string, unknown>): Promise<string[]> {
+  const manifest = getProviderManifest('smb_folder');
+  const module = await loadProviderModule('smb_folder');
+  if (!manifest || !module?.listFolders) throw new Error('SMB folder browsing is unavailable');
+  const resolved = resolveProviderConfig(manifest, config);
+  if ('error' in resolved) throw new Error(resolved.error);
+  return module.listFolders(resolved.config);
 }
 
 export function clearProviderCache(): void {

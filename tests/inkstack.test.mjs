@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1195,18 +1195,53 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await editor.getByLabel('Source Name').fill('Network test photos');
     await editor.getByLabel('Provider Type').selectOption('smb_folder');
     for (const [label, key] of [
-      ['Server', 'server'], ['Share', 'share'], ['Subfolder (optional)', 'folder'],
+      ['Server', 'server'], ['Share', 'share'],
       ['Username', 'username'], ['Password', 'password'],
     ]) await editor.getByLabel(label, { exact: true }).fill(config[key]);
     await editor.getByLabel('Rotation Mode').selectOption('alpha');
     await editor.getByRole('button', { name: 'Test connection' }).click();
-    await editor.getByText('Connected. 3 supported photos found.', { exact: true }).waitFor();
+    await editor.getByText('Connected. 0 supported photos in this folder.', { exact: true }).waitFor();
+    await editor.getByRole('button', { name: 'Browse folders', exact: true }).click();
+    await editor.getByRole('button', { name: 'Album #1', exact: true }).click();
+    await editor.getByText('No subfolders', { exact: true }).waitFor();
+    await editor.getByRole('button', { name: 'Up one folder', exact: true }).click();
+    await editor.getByRole('button', { name: 'Album #1', exact: true }).click();
+    await editor.getByRole('button', { name: 'Use this folder', exact: true }).click();
+    assert.equal(await editor.getByLabel('Subfolder (optional)', { exact: true }).inputValue(), 'Album #1');
     await editor.getByRole('button', { name: 'Create Source' }).click();
     await editor.waitFor({ state: 'hidden' });
 
     const source = (await (await request.get('/api/sources')).json()).find(item => item.name === 'Network test photos');
     assert(source);
     assert.equal(source.config.password, undefined);
+    const databasePath = path.join(directory, 'config', 'inkstack.db');
+    const keyPath = path.join(directory, 'config', '.smb-credentials-key');
+    function storedConfig() {
+      const db = new Database(databasePath, { readonly: true });
+      try {
+        return JSON.parse(db.prepare('SELECT config_json FROM sources WHERE id = ?').get(source.id).config_json);
+      } finally {
+        db.close();
+      }
+    }
+    assert.equal(storedConfig().password.version, 1);
+    assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+    assert.equal((await stat(databasePath)).mode & 0o777, 0o600);
+    const browseSaved = await save('POST', '/api/sources/smb/folders', {
+      sourceId: source.id, config: { ...source.config, folder: '' },
+    });
+    assert.deepEqual(browseSaved.folders, ['Album #1']);
+
+    // Simulate an upgrade with a plaintext credential and verify startup rewrites it.
+    await stopServer();
+    const legacyDb = new Database(databasePath);
+    legacyDb.prepare('UPDATE sources SET config_json = ? WHERE id = ?').run(JSON.stringify(config), source.id);
+    legacyDb.close();
+    assert.notEqual((await readFile(databasePath)).indexOf(config.password), -1);
+    assert.equal(await startServer(port), port);
+    assert.equal(storedConfig().password.version, 1);
+    assert.equal((await readFile(databasePath)).indexOf(config.password), -1);
+
     const edited = await save('PUT', '/api/sources/' + source.id, { config: { ...source.config, password: '' } });
     assert.equal(edited.config.password, undefined);
     const detail = await (await request.get('/api/sources/' + source.id)).json();

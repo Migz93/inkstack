@@ -106,6 +106,10 @@ export const api = {
     fetchApi<{ publicToken: string }>(`/api/screens/${id}/regenerate-token`, { method: 'POST' }),
 
   // Sources
+  browseSmbFolders: (config: Record<string, unknown>, sourceId?: string) =>
+    fetchApi<{ folders: string[] }>('/api/sources/smb/folders', {
+      method: 'POST', body: JSON.stringify({ config, sourceId }),
+    }),
   testSource: (providerId: string, config: Record<string, unknown>, sourceId?: string) =>
     fetchApi<{ photoCount: number }>('/api/sources/test', {
       method: 'POST', body: JSON.stringify({ providerId, config, sourceId }),

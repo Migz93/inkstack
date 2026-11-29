@@ -78,6 +78,19 @@ def main():
         request = json.loads(line)
         try:
             operation = request["op"]
+            if operation in ("folders", "probe"):
+                entries = context.opendir(url([])).getdents()
+                if len(entries) > MAX_ENTRIES:
+                    raise ValueError("too_many")
+                if operation == "probe":
+                    reply(value=sum(entry.smbc_type == smbc.FILE and
+                                    os.path.splitext(entry.name)[1].lower() in settings["extensions"]
+                                    for entry in entries))
+                    continue
+                reply(value=[entry.name for entry in entries
+                             if entry.smbc_type == smbc.DIR and entry.name not in (".", "..")
+                             and "/" not in entry.name and chr(92) not in entry.name])
+                continue
             if operation == "list":
                 reply(value=list_photos(context, url, settings["extensions"]))
                 continue
@@ -103,7 +116,7 @@ def main():
         except ValueError as exc:
             reply(error="too_many" if str(exc) == "too_many" else "failed")
         except (OSError, RuntimeError):
-            reply(error="folder" if operation == "list" else "file")
+            reply(error="folder" if operation in ("list", "folders", "probe") else "file")
 
 
 if __name__ == "__main__":

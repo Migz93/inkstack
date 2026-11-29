@@ -122,8 +122,12 @@ async function listPhotos(request) {
   return photos;
 }
 
+export async function listFolders(config) {
+  return withShare(config, async request => (await request('folders')).sort((a, b) => a.localeCompare(b)));
+}
+
 export async function testConnection(config) {
-  return withShare(config, async request => (await request('list')).length);
+  return withShare(config, request => request('probe'));
 }
 
 export async function fetchData(config, instanceName, instanceId) {
