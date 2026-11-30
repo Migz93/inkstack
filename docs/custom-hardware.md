@@ -26,9 +26,10 @@ hardware/
             └── library licence files
 ```
 
-For the standard Compose setup, create the host hardware directory before starting Inkstack.
+Create the host hardware directory, then start Inkstack with the Compose override.
 
 ```sh
+mkdir -p hardware-profiles
 docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d --build inkstack
 ```
 
