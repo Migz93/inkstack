@@ -28,8 +28,7 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
   Compose files, active profiles, environment file paths and overrides. Use a
   deployment-local override for the tested image. Verify the effective service
   resolves to that exact image and recreate with pulls and builds disabled.
-- Before stopping live, verify the recorded prior image ID resolves locally.
-  Keep that image available until replacement passes verification.
+- Before stopping live, verify the recorded prior image ID resolves locally. Verify a usable recovery image source before stopping live. Use a verified immutable registry reference or rebuild path. If the prior image is available only locally, protect its exact ID with a recorded temporary container. Create it without live mounts and leave it stopped. After replacement passes verification and an alternative recovery path is confirmed, remove that container and its disposable storage before cleaning up the image. Get the owner's direction if the temporary container is protecting the only usable recovery image.
 - Assess schema changes and record how to recover with a compatible image or
   [data backup](#backup-and-restore). Obtain the owner's decision if recovery
   is unverified or a restore is needed.
