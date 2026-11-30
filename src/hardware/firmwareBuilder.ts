@@ -3,7 +3,7 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { customBuildPath, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
+import { customBuildPath, fireBeetleBoardId, fireBeetleOutputs, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
 
 const exec = promisify(execFile);
 const input = '/profiles';
@@ -14,6 +14,8 @@ const bootApp = '/opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/pa
 
 async function compile(profile: CustomProfile) {
   const { board, screen, pins } = profile.manifest;
+  const fireBeetle = board.target === fireBeetleBoardId;
+  const outputs = fireBeetle ? fireBeetleOutputs.map(output => output.id) : ['display'];
   const temporary = await mkdtemp('/tmp/inkstack-hardware-');
   const source = path.join(temporary, 'inkstack_ee04');
   const binaries = path.join(temporary, 'output');
@@ -25,21 +27,41 @@ async function compile(profile: CustomProfile) {
     await writeFile(path.join(source, 'BoardProfile.h'), [
       '#pragma once',
       'constexpr char BOARD_ID[] = "' + board.id + '";',
-      'constexpr const char *BOARD_OUTPUTS[] = { "display" };',
+      'constexpr const char *BOARD_OUTPUTS[] = { ' + outputs.map(id => JSON.stringify(id)).join(', ') + ' };',
+      ...(fireBeetle ? ['#define INKSTACK_FILE_PANEL'] : []),
       ...Object.entries(pins).map(([key, gpio]) => 'constexpr int GPIO_' + key + ' = ' + gpio + ';'),
       '',
     ].join('\n'));
     const panelHeader = ['#pragma once', '#include <Arduino.h>',
       'constexpr int PANEL_WIDTH = ' + screen.width + ';',
       'constexpr int PANEL_HEIGHT = ' + screen.height + ';',
-      'bool refreshPanel(uint8_t *png, int size, bool lowBattery);', ''].join('\n');
+      'bool refreshPanel(uint8_t *png, int size, bool lowBattery);',
+      ...(fireBeetle ? [
+        'bool refreshPanelFile(const char *filename, size_t output, bool lowBattery);',
+      ] : []), ''].join('\n');
     await writeFile(path.join(source, 'Panel.h'), panelHeader);
     if (profile.source) await writeFile(path.join(source, 'DisplayDriver.cpp'), profile.source);
+    if (fireBeetle) {
+      // Retain Arduino's 4 MiB partition offsets. Reserve its filesystem for image scratch space.
+      await writeFile(path.join(source, 'partitions.csv'), [
+        '# Name, Type, SubType, Offset, Size',
+        'nvs,data,nvs,0x9000,0x5000',
+        'otadata,data,ota,0xe000,0x2000',
+        'app0,app,ota_0,0x10000,0x140000',
+        'app1,app,ota_1,0x150000,0x140000',
+        'inktmp,data,littlefs,0x290000,0x160000',
+        'coredump,data,coredump,0x3f0000,0x10000',
+        '',
+      ].join('\n'));
+    }
 
     const psram = board.psram === 'qspi' ? 'enabled' : board.psram;
-    const fqbn = board.target === 'xiao-esp32-s3-plus'
-      ? 'esp32:esp32:XIAO_ESP32S3_Plus:PSRAM=' + psram
-      : 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PSRAM=' + psram;
+    const targets = {
+      'xiao-esp32-s3-plus': 'esp32:esp32:XIAO_ESP32S3_Plus:PSRAM=' + psram,
+      'esp32-s3': 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PSRAM=' + psram,
+      'firebeetle-esp32-e': 'esp32:esp32:firebeetle32',
+    };
+    const fqbn = targets[board.target];
     await exec('arduino-cli', ['compile', '--fqbn', fqbn, '--jobs', '2',
       '--library', path.join(libraries, 'Seeed_GFX2'), '--library', path.join(libraries, 'PNGdec'),
       '--build-property', 'compiler.cpp.extra_flags=-DPNG_MAX_BUFFERED_PIXELS=16384',

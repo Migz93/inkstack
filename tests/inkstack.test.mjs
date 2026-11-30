@@ -651,6 +651,57 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await save('DELETE', '/api/devices/' + customDevice.id, {});
   });
 
+  await t.test('FireBeetle advertises its flash layout and reports two independent outputs', async () => {
+    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
+    const profileName = 'firebeetle-dual-spectra6';
+    const root = path.join(config, 'hardware');
+    const profilePath = path.join(root, profileName);
+    await mkdir(profilePath, { recursive: true });
+    for (const filename of ['profile.json', 'driver.cpp']) {
+      await copyFile(new URL('../firmware/profiles/' + profileName + '/' + filename, import.meta.url), path.join(profilePath, filename));
+    }
+    const profile = loadCustomProfiles(root).find(candidate => candidate.name === profileName);
+    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    await mkdir(cache, { recursive: true });
+    for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    const boards = await (await request.get('/api/hardware/boards')).json();
+    const board = boards.find(entry => entry.id === 'firebeetle-esp32-e');
+    const panel = board.screens[0];
+    assert.equal(panel.flash.chip, 'ESP32');
+    assert.equal(panel.flash.files.find(file => file.name === 'bootloader.bin').address, 0x1000);
+    assert.deepEqual(panel.wiring.find(row => row.signal === 'SCK'), { signal: 'SCK', display1: 18, display2: 19 });
+
+    const device = await save('POST', '/api/devices', { name: 'FireBeetle fixture' });
+    const hardwarePath = '/api/hardware/devices/' + device.id;
+    const screens = [];
+    for (const name of ['First panel', 'Second panel']) {
+      screens.push(await save('POST', '/api/devices/' + device.id + '/screens', {
+        name, templateId: 'calendar', width: 800, height: 480,
+      }));
+    }
+    const { credential } = await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
+    const ids = ['display-1', 'display-2'];
+    for (const [index, outputId] of ids.entries()) {
+      await save('PUT', hardwarePath + '/assignment', { outputId, screenId: screens[index].id });
+    }
+    await save('PUT', '/api/settings', { allowCustomHardware: false });
+    const checkIn = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: board.id, firmwareVersion: '0.5.0-firebeetle-preview', results: [
+        { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
+        { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
+      ] },
+    });
+    assert.equal(checkIn.status(), 200);
+    assert.deepEqual((await checkIn.json()).outputs.map(output => [output.id, output.screen.id]),
+      ids.map((id, index) => [id, screens[index].id]));
+    const savedHardware = await (await request.get(hardwarePath)).json();
+    assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
+    assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
+    await save('DELETE', '/api/devices/' + device.id, {});
+  });
+
   await t.test('board setup defaults are encrypted and omitted from settings responses', async () => {
     const returnTo = page.url();
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();

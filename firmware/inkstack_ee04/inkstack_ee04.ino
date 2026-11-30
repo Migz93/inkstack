@@ -10,15 +10,28 @@
 #include "BoardProfile.h"
 #include "Panel.h"
 
+#ifdef INKSTACK_FILE_PANEL
+#include <LittleFS.h>
+#endif
+
 namespace {
 
+#ifdef INKSTACK_FILE_PANEL
+constexpr char FIRMWARE_VERSION[] = "0.5.0-firebeetle-preview";
+#else
 constexpr char FIRMWARE_VERSION[] = "0.5.0-battery";
+#endif
 constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
 constexpr uint32_t USB_SETUP_WINDOW_MS = 90000;
 constexpr uint32_t RESET_USB_GRACE_MS = 8000;
 constexpr size_t MAX_COMMAND = 1024;
+#ifdef INKSTACK_FILE_PANEL
+constexpr size_t MAX_IMAGE_BYTES = 1024 * 1024;
+constexpr char IMAGE_FILE[] = "/inkstack-display.png";
+#else
 constexpr size_t MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+#endif
 constexpr size_t OUTPUT_COUNT = sizeof(BOARD_OUTPUTS) / sizeof(BOARD_OUTPUTS[0]);
 
 struct Settings {
@@ -84,6 +97,7 @@ void sampleBattery() {
 #endif
 }
 
+#ifndef INKSTACK_FILE_PANEL
 class PngSink : public Stream {
  public:
   PngSink(uint8_t *buffer, size_t capacity) : buffer(buffer), capacity(capacity) {}
@@ -110,6 +124,7 @@ class PngSink : public Stream {
   size_t capacity;
   size_t received = 0;
 };
+#endif
 
 bool isToken(const String &token) {
   if (token.length() != 43) return false;
@@ -228,6 +243,26 @@ const char *downloadImage(size_t output, const String &screenId, const String &p
     return status == HTTP_CODE_NOT_FOUND ? "unavailable" : "failed";
   }
 
+#ifdef INKSTACK_FILE_PANEL
+  // Reuse one bounded scratch file rather than buffering two images in RAM.
+  static const bool mounted = LittleFS.begin(true, "/littlefs", 4, "inktmp");
+  if (!mounted) {
+    http.end();
+    return "display_failed";
+  }
+  auto file = LittleFS.open(IMAGE_FILE, FILE_WRITE);
+  if (!file) {
+    http.end();
+    return "display_failed";
+  }
+  const int copied = http.writeToStream(&file);
+  file.close();
+  http.end();
+  const bool refreshed = copied == expected && refreshPanelFile(IMAGE_FILE, output, lowBattery);
+  LittleFS.remove(IMAGE_FILE);
+  if (copied != expected) return "failed";
+  if (!refreshed) return "display_failed";
+#else
   std::unique_ptr<uint8_t, decltype(&free)> png(
       static_cast<uint8_t *>(heap_caps_malloc(expected, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), free);
   if (!png && !psramFound()) png.reset(static_cast<uint8_t *>(malloc(expected)));
@@ -241,6 +276,7 @@ const char *downloadImage(size_t output, const String &screenId, const String &p
   http.end();
   if (!sink.complete(copied)) return "failed";
   if (!refreshPanel(png.get(), copied, lowBattery)) return "display_failed";
+#endif
 
   auto &displayed = displayedImages[output];
   if (etag.length() == sizeof(displayed.etag) - 1 && etag[0] == '"' && etag[65] == '"') {

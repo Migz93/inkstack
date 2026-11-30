@@ -14,7 +14,7 @@ RUN set -eu; \
 COPY firmware/install-panel-libraries.sh /src/install-panel-libraries.sh
 RUN sh /src/install-panel-libraries.sh /opt/inkstack-libraries
 ENV INKSTACK_ARDUINO_LIBRARIES=/opt/inkstack-libraries
-COPY firmware/inkstack_ee04 /src/inkstack_ee04
+COPY --chown=node:node firmware/inkstack_ee04 /src/inkstack_ee04
 
 FROM firmware-toolchain AS firmware
 COPY firmware/build-ee04.sh /src/build-ee04.sh

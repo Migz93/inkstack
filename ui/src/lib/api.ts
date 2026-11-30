@@ -301,6 +301,7 @@ export interface HardwareScreenProfile {
   width: number;
   height: number;
   connector: string;
+  wiring?: { signal: string; display1: number; display2: number }[];
   flash: { chip: string; files: { name: string; address: number }[]; version?: string };
 }
 

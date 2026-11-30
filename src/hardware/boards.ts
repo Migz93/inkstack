@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { hardwareOutputs } from './outputs.js';
+import { hardwareOutputs, outputsForBoard } from './outputs.js';
 import { getSetting } from '../db/repos/settingsRepo.js';
 import { APP_DIR, CONFIG_DIR } from '../storage/paths.js';
-import { customFirmwareFile, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
+import { customFirmwareFile, fireBeetleBoardId, fireBeetleFirmwareFiles, fireBeetleSignals, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
 
 const profileDirectory = path.join(CONFIG_DIR, 'hardware');
 const buildDirectory = path.join(CONFIG_DIR, 'hardware-builds');
@@ -13,6 +13,7 @@ interface HardwareScreen {
   width: number;
   height: number;
   connector: string;
+  wiring?: { signal: string; display1: number; display2: number }[];
   flash: { chip: string; files: typeof firmwareFiles; version?: string };
 }
 
@@ -57,18 +58,26 @@ function catalog() {
       if (target && target !== board.target) continue;
       if (!hasBuiltFirmware(buildDirectory, profile)) continue;
 
+      const fireBeetle = board.target === fireBeetleBoardId;
+      const chip = fireBeetle ? 'ESP32' : 'ESP32-S3';
       let entry = boards.find(item => item.id === board.id);
       if (!entry) {
         entry = {
-          id: board.id, name: board.name, chip: 'ESP32-S3', screens: [],
-          outputs: hardwareOutputs,
-          setup: 'Disconnect power before connecting the display. Follow the wiring supplied with the hardware package.',
+          id: board.id, name: board.name, chip, screens: [],
+          outputs: outputsForBoard(board.id),
+          setup: fireBeetle
+            ? 'Disconnect USB and the battery before wiring. Connect board ground to both adapters. Check each adapter’s supply voltage and ribbon orientation against its markings and manual.'
+            : 'Disconnect power before connecting the display. Follow the wiring supplied with the hardware package.',
         };
         boards.push(entry);
         targets.set(board.id, board.target);
       }
       if (entry.screens.some(item => item.id === screen.id)) continue;
-      const option = { ...screen, flash: { chip: 'ESP32-S3', files: firmwareFiles, version: profile.version } };
+      const files = fireBeetle ? fireBeetleFirmwareFiles : firmwareFiles;
+      const wiring = fireBeetle ? fireBeetleSignals.map(signal => ({
+        signal, display1: profile.manifest.pins['D1_' + signal], display2: profile.manifest.pins['D2_' + signal],
+      })) : undefined;
+      const option = { ...screen, wiring, flash: { chip, files, version: profile.version } };
       entry.screens.push(option);
       custom.set(option, profile);
     }
