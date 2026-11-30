@@ -113,7 +113,9 @@ offset `0x0`. This can overwrite stored provisioning. To build the same
 binary locally, install Arduino CLI and run from the repository root:
 
 ```sh
-arduino-cli core install esp32:esp32@3.3.11 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+export ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core update-index
+arduino-cli core install esp32:esp32@3.3.11
 arduino-cli lib install ArduinoJson@7.4.2
 sh firmware/build-ee04.sh /tmp/inkstack-ee04
 ```
@@ -143,5 +145,5 @@ credential and pair the board again. To remove a registration and its
 display assignment, select **Unpair board** on the first wizard step and
 confirm. Inkstack revokes the board's credential.
 
-[Seeed EE04 wiring guide](https://wiki.seeedstudio.com/epaper_ee04/#supported-epaper) ·
+[Seeed EE04 wiring guide](https://wiki.seeedstudio.com/epaper_ee04/) ·
 [Custom hardware profiles](custom-hardware.md)
