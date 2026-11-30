@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -760,6 +760,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await pins.inputValue(), '13');
     await wizard.getByLabel('Profile name').fill('Different panel wiring');
     await wizard.getByLabel('Profile ID').fill('different-panel-wiring');
+    const profileRoot = path.join(config, 'hardware');
+    const buildRoot = path.join(config, 'hardware-builds');
+    await wizard.getByLabel('Docker host profile folder').fill(profileRoot);
+    await wizard.getByLabel('Docker host build folder').fill(buildRoot);
     await pins.fill('18');
     const generate = wizard.getByRole('button', { name: 'Generate Docker command' });
     await generate.click();
@@ -775,18 +779,30 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await check.click();
     await wizard.getByText(/This build is not available yet/).waitFor();
 
-    const profileRoot = path.join(config, 'hardware');
-    const packagePath = path.join(profileRoot, 'different-panel-wiring');
-    await mkdir(packagePath);
-    const json = command.split("<<'INKSTACK_PROFILE'\n")[1].split('\nINKSTACK_PROFILE')[0];
-    const driver = command.split("<<'INKSTACK_DRIVER'\n")[1].split('\nINKSTACK_DRIVER')[0];
-    await writeFile(path.join(packagePath, 'profile.json'), json);
-    await writeFile(path.join(packagePath, 'driver.cpp'), Buffer.from(driver, 'base64'));
+    const stubBin = path.join(directory, 'mock-compiler-bin');
+    await mkdir(stubBin);
+    const stub = path.join(stubBin, 'docker');
+    await writeFile(stub, [
+      '#!/bin/sh',
+      'set -eu',
+      'case "$1" in',
+      '  build) echo fixture-image;;',
+      '  run)',
+      '    mkdir -p "$FIXTURE_FIRMWARE"',
+      '    for binary in ' + firmwareFiles.map(file => file.name).join(' ') + '; do',
+      '      printf "fixture" > "$FIXTURE_FIRMWARE/$binary"',
+      '    done;;',
+      '  *) exit 2;;',
+      'esac',
+    ].join('\n'));
+    await chmod(stub, 0o755);
+    const cache = customBuildPath(buildRoot, { name: 'different-panel-wiring', version });
+    const options = { input: command, env: { ...process.env, PATH: stubBin + ':' + process.env.PATH, FIXTURE_FIRMWARE: cache } };
+    execFileSync('/bin/sh', [], options);
+    execFileSync('/bin/sh', [], options);
     const profile = loadCustomProfiles(profileRoot).find(candidate => candidate.name === 'different-panel-wiring');
     assert.equal(profile.version, version);
-    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
-    await mkdir(cache, { recursive: true });
-    for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
+    assert.equal(profile.manifest.pins.D1_CS, 16);
     await check.click();
     await wizard.getByText('Firmware is ready and selected in Flash & Pair.').waitFor();
     assert.equal(await wizard.getByRole('combobox', { name: 'Board', exact: true }).inputValue(), 'firebeetle-esp32-e');
