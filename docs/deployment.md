@@ -31,11 +31,12 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
 - Assess schema changes and record how to recover with a compatible image or
   [data backup](#backup-and-restore). Obtain the owner's decision if recovery
   is unverified or a restore is needed.
-- The maintainer's nightly Docker backup script selects containers with `backup.enable=true` and archives the host directory associated with the live container name. Apply this label for live deployments enrolled in that backup job. Verify the script selects the actual data directory and assess backup availability separately. Use `--label backup.enable=true` for standalone Docker or the Compose service label `backup.enable: "true"`.
+- Preserve deployment-specific labels. Follow the local runbook for any host
+  backup integration.
 - Recreate only the rebuild under its live name using the recorded settings.
   Preserve its persistent mounts and keep the original Inkstack service
   separate. Verify the image ID, Docker and HTTP health, admin access, and the
-  backup label if enrolled. Check a render when relevant to the change.
+  expected deployment labels. Check a render when relevant to the change.
 - Keep the private recovery record. Before removing a superseded image, confirm the private record identifies a usable recovery path. Verify that a compatible image can be retrieved or rebuilt and, if required, that a compatible data backup is available. If the superseded image is the only usable fallback, defer removal and ask the owner how to proceed. After verification, remove unused
   superseded task-owned image references according to
   [Docker cleanup at task closeout](../AGENTS.md#docker-cleanup-at-task-closeout).
