@@ -7,7 +7,6 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { HardwareProfiles, initialHardwareSelection } from './HardwareProfiles';
-import { WiringEditor } from './WiringEditor';
 
 type WizardStep = 'hardware' | 'wifi' | 'flash';
 type Stage = 'setup' | 'selecting' | 'flashing' | 'opening' | 'handshake' | 'sending' | 'verifying' | 'pending' | 'done';
@@ -33,10 +32,9 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   return { ssid, password, server: address };
 }
 
-export function FlashDevice({ deviceId, boards, onBoards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus, boardActions, boardActionBusy }: {
+export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus, boardActions, boardActionBusy }: {
   deviceId: string;
   boards: BoardProfile[];
-  onBoards: (boards: BoardProfile[]) => void;
   connection: HardwareConnection | null;
   wakeIntervalSeconds: number;
   onConnection: (connection: HardwareConnection | null) => void;
@@ -46,7 +44,6 @@ export function FlashDevice({ deviceId, boards, onBoards, connection, wakeInterv
   boardActionBusy: boolean;
 }) {
   const [selection, setSelection] = useState(() => initialHardwareSelection(boards, connection));
-  const [wiringOpen, setWiringOpen] = useState(false);
   const [step, setStep] = useState<WizardStep>('hardware');
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const board = boards.find(profile => profile.id === selection.boardId);
@@ -293,13 +290,6 @@ export function FlashDevice({ deviceId, boards, onBoards, connection, wakeInterv
             </div>
             {step === 'hardware' && <>
               <HardwareProfiles id="flash-hardware" boards={boards} selection={selection} onChange={setSelection} disabled={boardActionBusy} />
-              <details className="space-y-3 rounded-md border p-3" onToggle={event => setWiringOpen(event.currentTarget.open)}>
-                <summary className="cursor-pointer text-sm font-medium">Build custom wiring</summary>
-                {wiringOpen && <WiringEditor onBuildReady={(profiles, plan) => {
-                  onBoards(profiles);
-                  setSelection({ boardId: plan.boardId, panelId: plan.panelId });
-                }} />}
-              </details>
               {!supported && <div role="status" className="space-y-2 text-sm">
                 <p>Open Inkstack over HTTPS or localhost in desktop Chrome or Edge to use USB flashing.</p>
                 <p className="text-muted-foreground">An HTTP-only server can be accessed through an SSH tunnel to localhost. See the <a className="underline" href="https://github.com/Migz93/inkstack/blob/develop/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>

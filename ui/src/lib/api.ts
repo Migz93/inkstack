@@ -33,11 +33,6 @@ async function fetchApi<T>(
 
 export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
-  getWiringTemplates: (signal: AbortSignal) =>
-    fetchApi<{ enabled: boolean; templates: WiringTemplate[] }>('/api/hardware/wiring-templates', { signal }),
-  createWiringBuildPlan: (input: {
-    template: string; id: string; name: string; pins: Record<string, number>; profilesDir: string; buildsDir: string;
-  }) => fetchApi<WiringBuildPlan>('/api/hardware/wiring-build-plan', { method: 'POST', body: JSON.stringify(input) }),
   getHardwareSetupDefaults: (signal: AbortSignal) =>
     fetchApi<HardwareSetupDefaults>('/api/hardware/setup-defaults', { signal }),
   getHardwareSetupPassword: (ssid: string) =>
@@ -288,20 +283,6 @@ export interface Diagnostics {
   templates: { total: number; enabled: number; builtIn: number; custom: number };
   playwright: { available: boolean };
   environment: { nodeVersion: string; platform: string };
-}
-
-export interface WiringTemplate {
-  id: string;
-  board: string;
-  panel: string;
-  pins: Record<string, number>;
-}
-
-export interface WiringBuildPlan {
-  boardId: string;
-  panelId: string;
-  version: string;
-  command: string;
 }
 
 export interface BoardProfile {

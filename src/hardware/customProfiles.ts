@@ -25,9 +25,9 @@ export const fireBeetleSignals = ['SCK', 'MOSI', 'CS', 'DC', 'RST', 'BUSY'] as c
 const fireBeetleOutputGpios = [2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27];
 const fireBeetleInputOnlyGpios = [34, 35, 36, 39];
 
-export const profileId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
+const profileId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 const label = z.string().trim().min(1).max(120);
-export const profileSchema = z.strictObject({
+const profileSchema = z.strictObject({
   version: z.literal(1),
   board: z.strictObject({
     id: profileId,
@@ -135,7 +135,7 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
   return profiles;
 }
 
-export function profileVersion(manifest: CustomManifest, source: Buffer | null) {
+function profileVersion(manifest: CustomManifest, source: Buffer | null) {
   const hash = createHash('sha256').update(firmwareBuildVersion);
   if (manifest.board.target === fireBeetleBoardId) hash.update('\0').update(fireBeetleBuildVersion);
   hash.update(JSON.stringify(manifest)).update('\0');
@@ -144,11 +144,10 @@ export function profileVersion(manifest: CustomManifest, source: Buffer | null) 
 }
 
 export function customBuildPath(root: string, profile: CustomProfile) {
-  return path.join(root, profile.name, profile.version);
+  return path.join(root, profile.name, 'firmware', profile.version);
 }
 
-export function hasBuiltFirmware(root: string, profile: CustomProfile): boolean {
-  const directory = customBuildPath(root, profile);
+export function hasBuiltFirmware(directory: string): boolean {
   try {
     if (!lstatSync(path.dirname(directory)).isDirectory() || !lstatSync(directory).isDirectory()) return false;
     return firmwareFiles.every(({ name }) => {
@@ -160,9 +159,8 @@ export function hasBuiltFirmware(root: string, profile: CustomProfile): boolean 
   }
 }
 
-export function customFirmwareFile(root: string, profile: CustomProfile, name: string): Buffer {
-  const directory = customBuildPath(root, profile);
-  if (realpathSync(directory) !== path.join(realpathSync(root), profile.name, profile.version)) {
+export function customFirmwareFile(root: string, directory: string, name: string): Buffer {
+  if (realpathSync(directory) !== path.join(realpathSync(root), path.relative(root, directory))) {
     throw new Error('Invalid firmware build path');
   }
   return boundedFile(path.join(directory, name), firmwareMaxBytes);

@@ -6,8 +6,7 @@ import { promisify } from 'node:util';
 import { customBuildPath, fireBeetleBoardId, fireBeetleOutputs, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
 
 const exec = promisify(execFile);
-const input = '/profiles';
-const output = '/builds';
+const packages = '/packages';
 const sketch = '/src/inkstack_ee04';
 const libraries = '/opt/inkstack-libraries';
 const bootApp = '/opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin';
@@ -19,7 +18,7 @@ async function compile(profile: CustomProfile) {
   const temporary = await mkdtemp('/tmp/inkstack-hardware-');
   const source = path.join(temporary, 'inkstack_ee04');
   const binaries = path.join(temporary, 'output');
-  const destination = customBuildPath(output, profile);
+  const destination = customBuildPath(packages, profile);
   const parent = path.dirname(destination);
   let pending: string | undefined;
   try {
@@ -70,7 +69,7 @@ async function compile(profile: CustomProfile) {
 
     await mkdir(parent, { recursive: true });
     if (!lstatSync(parent).isDirectory()) throw new Error('Invalid build directory');
-    if (hasBuiltFirmware(output, profile)) return;
+    if (hasBuiltFirmware(destination)) return;
     pending = await mkdtemp(path.join(parent, '.build-'));
     for (const { name } of firmwareFiles) {
       const file = name === 'boot-app.bin' ? bootApp : path.join(binaries, 'inkstack_ee04.ino.' +
@@ -85,7 +84,7 @@ async function compile(profile: CustomProfile) {
     try {
       await rename(pending, destination);
     } catch (error) {
-      if (hasBuiltFirmware(output, profile)) return;
+      if (hasBuiltFirmware(destination)) return;
       throw error;
     }
     pending = undefined;
@@ -102,17 +101,18 @@ if (!name || extra !== undefined || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
   process.exitCode = 2;
 } else {
   try {
-    const profile = loadCustomProfiles(input, (invalidName, error) => {
+    const profile = loadCustomProfiles(packages, (invalidName, error) => {
       if (invalidName === name) throw error;
     }).find(candidate => candidate.name === name);
-    if (!profile) throw new Error('No profile directory named ' + name + ' in ' + input);
-    if (hasBuiltFirmware(output, profile)) {
+    if (!profile) throw new Error('No profile directory named ' + name + ' in ' + packages);
+    const destination = customBuildPath(packages, profile);
+    if (hasBuiltFirmware(destination)) {
       console.log('Firmware already built for ' + name);
     } else {
       console.log('Building firmware for ' + name);
       await compile(profile);
     }
-    console.log('Firmware bundle: ' + customBuildPath(output, profile));
+    console.log('Firmware bundle: ' + destination);
   } catch (error) {
     const details = (error as { stderr?: string }).stderr;
     console.error('Could not build firmware for ' + name, details?.slice(-4000) || String(error));

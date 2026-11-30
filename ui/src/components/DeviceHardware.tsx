@@ -115,7 +115,10 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
   function openWizard() {
     clearManualSetup();
-    setWizard({ connection, wakeIntervalSeconds: setupWake });
+    void update(async () => {
+      setBoards(await api.getBoardProfiles());
+      setWizard({ connection, wakeIntervalSeconds: setupWake });
+    });
   }
 
   function closeWizard() {
@@ -159,7 +162,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
         <Zap size={15} aria-hidden /> Flash
       </Button>
     }>
-      {wizard && <FlashDevice deviceId={deviceId} boards={boards} onBoards={setBoards} connection={wizard.connection}
+      {wizard && <FlashDevice deviceId={deviceId} boards={boards} connection={wizard.connection}
         wakeIntervalSeconds={wizard.wakeIntervalSeconds} onConnection={receiveConnection}
         onClose={closeWizard} restoreFocus={() => wizardTrigger.current?.focus()} boardActionBusy={busy} boardActions={
           <div className="space-y-4 border-t pt-4">

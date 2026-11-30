@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -72,7 +72,6 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
     symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
-    symlink(path.join(workspace, 'firmware/profiles'), path.join(app, 'hardware-templates')),
     symlink(path.join(workspace, 'migrations'), path.join(app, 'migrations')),
     symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
   ]);
@@ -623,14 +622,20 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert(!(await boards()).some(board => board.id === 'fixture-s3'));
     await save('PUT', '/api/settings', { allowCustomHardware: true });
     assert(!(await boards()).some(board => board.id === 'fixture-s3'));
-    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    const cache = customBuildPath(root, profile);
     await mkdir(cache, { recursive: true });
     const binary = Buffer.from([0xe9, 5, 2]);
     for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), binary);
+    const legacyCache = path.join(config, 'hardware-builds', profile.name, profile.version);
+    await mkdir(legacyCache, { recursive: true });
+    const legacyBinary = Buffer.from([0xe9, 4, 1]);
+    for (const file of firmwareFiles) await writeFile(path.join(legacyCache, file.name), legacyBinary);
     const exposed = (await boards()).find(board => board.id === 'fixture-s3').screens[0];
     assert.equal(exposed.flash.version, profile.version);
     assert.equal((await request.get(filePath)).status(), 404);
     assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), binary);
+    await rm(cache, { recursive: true });
+    assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), legacyBinary);
     const customDevice = await save('POST', '/api/devices', { name: 'Custom hardware test' });
     const hardwarePath = '/api/hardware/devices/' + customDevice.id;
     const { credential } = await save('POST', hardwarePath + '/credential', {
@@ -661,17 +666,27 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     for (const filename of ['profile.json', 'driver.cpp']) {
       await copyFile(new URL('../firmware/profiles/' + profileName + '/' + filename, import.meta.url), path.join(profilePath, filename));
     }
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    await page.getByRole('tab', { name: 'Hardware' }).click();
+    const flash = page.getByRole('button', { name: 'Flash', exact: true });
+    await page.waitForFunction(button => !button.disabled, await flash.elementHandle());
     const profile = loadCustomProfiles(root).find(candidate => candidate.name === profileName);
-    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    const cache = customBuildPath(root, profile);
     await mkdir(cache, { recursive: true });
     for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
-    await save('PUT', '/api/settings', { allowCustomHardware: true });
     const boards = await (await request.get('/api/hardware/boards')).json();
     const board = boards.find(entry => entry.id === 'firebeetle-esp32-e');
     const panel = board.screens[0];
     assert.equal(panel.flash.chip, 'ESP32');
     assert.equal(panel.flash.files.find(file => file.name === 'bootloader.bin').address, 0x1000);
     assert.deepEqual(panel.wiring.find(row => row.signal === 'SCK'), { signal: 'SCK', display1: 18, display2: 19 });
+
+    await flash.click();
+    const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
+    await wizard.getByRole('combobox', { name: 'Board', exact: true }).selectOption(board.id);
+    assert.equal(await wizard.getByRole('combobox', { name: 'Physical panel' }).inputValue(), panel.id);
+    await wizard.getByRole('table', { name: 'FireBeetle signal wiring' }).getByText('GPIO 18 (SCK)', { exact: true }).waitFor();
+    await wizard.getByRole('button', { name: 'Close', exact: true }).click();
 
     const device = await save('POST', '/api/devices', { name: 'FireBeetle fixture' });
     const hardwarePath = '/api/hardware/devices/' + device.id;
@@ -740,76 +755,6 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(wrongNetwork.status(), 409);
     assert(!JSON.stringify(await wrongNetwork.json()).includes('fixture password'));
     await page.goto(returnTo);
-  });
-
-  await t.test('Flash & Pair edits pins, generates a command and selects the exact resulting build', async () => {
-    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
-    await page.getByRole('tab', { name: 'Hardware' }).click();
-    const flash = page.getByRole('button', { name: 'Flash', exact: true });
-    await flash.click();
-    const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
-    const editor = wizard.getByText('Build custom wiring', { exact: true });
-    await editor.click();
-    await wizard.getByText(/save Allow custom hardware profiles/).waitFor();
-    const planPath = '/api/hardware/wiring-build-plan';
-    assert.equal((await request.post(planPath, { data: {} })).status(), 403);
-    await editor.click();
-    await save('PUT', '/api/settings', { allowCustomHardware: true });
-    await editor.click();
-    const pins = wizard.getByLabel('Display 1 CS', { exact: true });
-    assert.equal(await pins.inputValue(), '13');
-    await wizard.getByLabel('Profile name').fill('Different panel wiring');
-    await wizard.getByLabel('Profile ID').fill('different-panel-wiring');
-    const profileRoot = path.join(config, 'hardware');
-    const buildRoot = path.join(config, 'hardware-builds');
-    await wizard.getByLabel('Docker host profile folder').fill(profileRoot);
-    await wizard.getByLabel('Docker host build folder').fill(buildRoot);
-    await pins.fill('18');
-    const generate = wizard.getByRole('button', { name: 'Generate Docker command' });
-    await generate.click();
-    await wizard.getByRole('alert').getByText(/Choose an available FireBeetle GPIO/).waitFor();
-    await pins.fill('16');
-    const planResponse = page.waitForResponse(response => response.url().endsWith(planPath) && response.ok());
-    await generate.click();
-    const { command, version } = await (await planResponse).json();
-    assert.equal(await wizard.getByLabel('Docker build command').inputValue(), command);
-    assert.match(command, /"D1_CS": 16/);
-    assert.match(command, /docker run --rm/);
-    const check = wizard.getByRole('button', { name: 'Check for compiled firmware' });
-    await check.click();
-    await wizard.getByText(/This build is not available yet/).waitFor();
-
-    const stubBin = path.join(directory, 'mock-compiler-bin');
-    await mkdir(stubBin);
-    const stub = path.join(stubBin, 'docker');
-    await writeFile(stub, [
-      '#!/bin/sh',
-      'set -eu',
-      'case "$1" in',
-      '  build) echo fixture-image;;',
-      '  run)',
-      '    mkdir -p "$FIXTURE_FIRMWARE"',
-      '    for binary in ' + firmwareFiles.map(file => file.name).join(' ') + '; do',
-      '      printf "fixture" > "$FIXTURE_FIRMWARE/$binary"',
-      '    done;;',
-      '  *) exit 2;;',
-      'esac',
-    ].join('\n'));
-    await chmod(stub, 0o755);
-    const cache = customBuildPath(buildRoot, { name: 'different-panel-wiring', version });
-    const options = { input: command, env: { ...process.env, PATH: stubBin + ':' + process.env.PATH, FIXTURE_FIRMWARE: cache } };
-    execFileSync('/bin/sh', [], options);
-    execFileSync('/bin/sh', [], options);
-    const profile = loadCustomProfiles(profileRoot).find(candidate => candidate.name === 'different-panel-wiring');
-    assert.equal(profile.version, version);
-    assert.equal(profile.manifest.pins.D1_CS, 16);
-    await check.click();
-    await wizard.getByText('Firmware is ready and selected in Flash & Pair.').waitFor();
-    assert.equal(await wizard.getByRole('combobox', { name: 'Board', exact: true }).inputValue(), 'firebeetle-esp32-e');
-    assert.equal(await wizard.getByRole('combobox', { name: 'Physical panel', exact: true }).inputValue(), 'different-panel-wiring');
-    await wizard.getByRole('table', { name: 'FireBeetle signal wiring' }).getByText('GPIO 16', { exact: true }).waitFor();
-    await wizard.getByRole('button', { name: 'Close', exact: true }).click();
-    await save('PUT', '/api/settings', { allowCustomHardware: false });
   });
 
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {

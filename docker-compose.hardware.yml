@@ -7,9 +7,3 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ${INKSTACK_HARDWARE_BUILDS:-./hardware-builds}
-        target: /config/hardware-builds
-        read_only: true
-        bind:
-          create_host_path: false
