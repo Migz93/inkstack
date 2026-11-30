@@ -10,6 +10,39 @@ The runtime process runs as `node` (UID and GID 1000). If you replace the
 named volume with a bind mount, give that user write access to the directory.
 Use separate configuration storage for each Inkstack instance.
 
+## Live replacement and verification
+
+Before replacing the live rebuild, smoke-test the exact candidate image using
+[disposable storage](../TESTING.md#docker-smoke-test). Create a private
+`Live recovery` record before stopping the rebuild.
+
+- Record the live container name, its image ID and source revision or registry
+  reference when available, the candidate image ID, and the deployment method.
+- For standalone Docker, inspect the running container. Record the exact
+  source, destination and options for every mount, including `/config` and
+  any local-photo or custom-hardware binds. Record port bindings, networks,
+  restart policy, runtime user, environment overrides, command, entrypoint,
+  labels, health check and other host overrides. Reference secure sources for
+  credentials.
+- For Compose, record the project and service names, working directory, ordered
+  Compose files, active profiles, environment file paths and overrides. Use a
+  deployment-local override for the tested image. Verify the effective service
+  resolves to that exact image and recreate with pulls and builds disabled.
+- Assess schema changes and record how to recover with a compatible image or
+  [data backup](#backup-and-restore). Obtain the owner's decision if recovery
+  is unverified or a restore is needed.
+- Set `backup.enable=true` on the managed live rebuild. Use
+  `--label backup.enable=true` for standalone Docker or the Compose service
+  label `backup.enable: "true"`. Verify the nightly job selects the
+  container's actual data directory.
+- Recreate only the rebuild under its live name using the recorded settings.
+  Preserve its persistent mounts and keep the original Inkstack service
+  separate. Verify the image ID, Docker and HTTP health, admin access, and the
+  backup label. Check a render when relevant to the change.
+- Keep the private recovery record. After verification, remove unused
+  superseded task-owned image references according to
+  [Docker cleanup at task closeout](../AGENTS.md#docker-cleanup-at-task-closeout).
+
 ## Network Access
 
 Keep Inkstack on a trusted network. When using a reverse proxy, serve the

@@ -64,6 +64,8 @@ docker stop inkstack-smoke-example
 docker rm inkstack-smoke-example
 ```
 
+For the live rebuild, follow [Live replacement and verification](docs/deployment.md#live-replacement-and-verification).
+
 ## Docker cleanup after validation
 
 Follow [Docker cleanup at task closeout](AGENTS.md#docker-cleanup-at-task-closeout) for the smoke image and any disposable Samba fixture containers, images, volumes and network created for the run. The smoke container's `/config` is tmpfs. Preserve the original service, the rebuild's persistent data and the retained legacy development home.
