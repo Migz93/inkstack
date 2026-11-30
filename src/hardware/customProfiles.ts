@@ -43,7 +43,7 @@ const profileSchema = z.strictObject({
     connector: label,
   }),
   pins: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,23}$/), z.number().int().min(0).max(48)).default({}),
-  driver: z.enum(['seeed-spectra6', 'source']),
+  driver: z.enum(['seeed-spectra6', 'source']).default('source'),
 }).superRefine((profile, context) => {
   const fireBeetle = profile.board.target === fireBeetleBoardId;
   if (fireBeetle !== (profile.board.id === fireBeetleBoardId)) {
@@ -90,9 +90,8 @@ export interface CustomProfile {
   version: string;
 }
 
-// Change this when the shared firmware, its tools or the driver interface changes.
+// Keep these identifiers for packages produced with the former fingerprint layout.
 const firmwareBuildVersion = 'inkstack-esp32s3-sleep-v2';
-// Change this when the FireBeetle-only build layout or driver interface changes.
 const fireBeetleBuildVersion = 'inkstack-firebeetle-v1';
 const firmwareMaxBytes = 4 * 1024 * 1024;
 
@@ -126,7 +125,10 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
     try {
       if (!lstatSync(directory).isDirectory()) continue;
       const manifest = profileSchema.parse(JSON.parse(boundedFile(path.join(directory, 'profile.json'), 16 * 1024).toString('utf8')));
-      const source = manifest.driver === 'source' ? boundedFile(path.join(directory, 'driver.cpp'), 128 * 1024) : null;
+      const driver = path.join(directory, 'driver.cpp');
+      const source = manifest.driver === 'source' && lstatSync(driver, { throwIfNoEntry: false })
+        ? boundedFile(driver, 128 * 1024)
+        : null;
       profiles.push({ name, manifest, source, version: profileVersion(manifest, source) });
     } catch (error) {
       invalid?.(name, error);
@@ -145,6 +147,21 @@ function profileVersion(manifest: CustomManifest, source: Buffer | null) {
 
 export function customBuildPath(root: string, profile: CustomProfile) {
   return path.join(root, profile.name, 'firmware', profile.version);
+}
+
+export function prebuiltFirmwareVersion(directory: string, profile: CustomProfile): string | undefined {
+  try {
+    if (!lstatSync(directory).isDirectory()) return;
+    const hash = createHash('sha256').update(profile.version);
+    for (const { name } of firmwareFiles) {
+      const file = lstatSync(path.join(directory, name), { bigint: true });
+      if (!file.isFile() || file.size < 1 || file.size > firmwareMaxBytes) return;
+      hash.update(`:${file.dev}:${file.ino}:${file.size}:${file.mtimeNs}:${file.ctimeNs}`);
+    }
+    return hash.digest('hex');
+  } catch {
+    return;
+  }
 }
 
 export function hasBuiltFirmware(directory: string): boolean {

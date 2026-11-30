@@ -43,7 +43,7 @@ Inkstack data in a named volume.
 | [Deployment](docs/deployment.md) | Docker storage, network access, backup and restore |
 | [EE04 USB Setup](docs/ee04-setup.md) | Flash & Pair, Wi-Fi, wake intervals and display status |
 | [FireBeetle USB Setup](docs/firebeetle-setup.md) | Flash & Pair and dual-panel wiring |
-| [Custom Hardware Profiles](docs/custom-hardware.md) | Building and using firmware for other ESP32 and ESP32-S3 board and panel combinations |
+| [Custom Hardware Profiles](docs/custom-hardware.md) | Installing prebuilt firmware for other ESP32 and ESP32-S3 board and panel combinations |
 | [Documentation Index](docs/README.md) | All guides and technical reference |
 | [Contributing](CONTRIBUTING.md) and [Testing](TESTING.md) | Development setup, checks and hardware verification |
 

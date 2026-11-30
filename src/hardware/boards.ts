@@ -2,7 +2,7 @@ import path from 'node:path';
 import { hardwareOutputs, outputsForBoard } from './outputs.js';
 import { getSetting } from '../db/repos/settingsRepo.js';
 import { APP_DIR, CONFIG_DIR } from '../storage/paths.js';
-import { customBuildPath, customFirmwareFile, fireBeetleBoardId, fireBeetleFirmwareFiles, fireBeetleSignals, firmwareFiles, hasBuiltFirmware, loadCustomProfiles } from './customProfiles.js';
+import { customBuildPath, customFirmwareFile, fireBeetleBoardId, fireBeetleFirmwareFiles, fireBeetleSignals, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, prebuiltFirmwareVersion } from './customProfiles.js';
 
 const bundledDirectory = path.join(APP_DIR, 'bundled-hardware');
 const profileDirectory = path.join(CONFIG_DIR, 'hardware');
@@ -58,12 +58,17 @@ function catalog() {
       const { board, screen } = profile.manifest;
       const target = targets.get(board.id);
       if (target && target !== board.target) continue;
-      const packagedBuild = { root, directory: customBuildPath(root, profile) };
-      const builds = [packagedBuild];
-      if (root === profileDirectory) {
-        builds.push({ root: legacyBuildDirectory, directory: path.join(legacyBuildDirectory, profile.name, profile.version) });
+      const directory = path.join(root, profile.name, 'firmware');
+      const version = prebuiltFirmwareVersion(directory, profile);
+      let build = version ? { root, directory, version } : undefined;
+      if (!build && (profile.source || profile.manifest.driver === 'seeed-spectra6')) {
+        const candidates = [{ root, directory: customBuildPath(root, profile) }];
+        if (root === profileDirectory) {
+          candidates.push({ root: legacyBuildDirectory, directory: path.join(legacyBuildDirectory, profile.name, profile.version) });
+        }
+        const legacy = candidates.find(candidate => hasBuiltFirmware(candidate.directory));
+        if (legacy) build = { ...legacy, version: profile.version };
       }
-      const build = builds.find(({ directory }) => hasBuiltFirmware(directory));
       if (!build) continue;
 
       const fireBeetle = board.target === fireBeetleBoardId;
@@ -85,7 +90,7 @@ function catalog() {
       const wiring = fireBeetle ? fireBeetleSignals.map(signal => ({
         signal, display1: profile.manifest.pins['D1_' + signal], display2: profile.manifest.pins['D2_' + signal],
       })) : undefined;
-      const option = { ...screen, wiring, flash: { chip, files, version: profile.version } };
+      const option = { ...screen, wiring, flash: { chip, files, version: build.version } };
       entry.screens.push(option);
       readPackageFile.set(option, file => customFirmwareFile(build.root, build.directory, file));
     }

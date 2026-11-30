@@ -1,9 +1,8 @@
 # Custom hardware profiles
 
 Inkstack ships firmware for the [EE04 with GooDisplay](ee04-setup.md) and the
-[FireBeetle with two Spectra 6 panels](firebeetle-setup.md). The optional
-firmware builder compiles other ESP32 and ESP32-S3 board and panel
-combinations with the same Wi-Fi, image delivery, and sleep code.
+[FireBeetle with two Spectra 6 panels](firebeetle-setup.md). For other supported
+board and panel combinations, supply firmware you compiled separately.
 
 ## Install a Package
 
@@ -16,14 +15,12 @@ one mount. The package and its contents must be readable by UID 1000.
 hardware/
 └── my-panel/
     ├── profile.json
-    ├── driver.cpp               # for a source driver
     └── firmware/
-        └── <build fingerprint>/
-            ├── application.bin
-            ├── bootloader.bin
-            ├── boot-app.bin
-            ├── partitions.bin
-            └── library licence files
+        ├── application.bin
+        ├── bootloader.bin
+        ├── boot-app.bin
+        ├── partitions.bin
+        └── library licence files, as applicable
 ```
 
 Create the host hardware directory, then start Inkstack with the Compose override.
@@ -35,47 +32,18 @@ docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d --buil
 
 In **Settings → General → Custom Plugins**, enable **Allow custom hardware
 profiles** and save. Open **Hardware → Flash** to choose the installed board
-and panel. Inkstack checks the package when opening Flash & Pair and offers
-only firmware matching the profile and driver. Use packages from sources you
-trust. The driver runs on the board and can access its Wi-Fi settings and
-pairing credential.
+and panel. Flash & Pair lists packages with a valid profile and all four
+flash files. Supply the firmware that matches the board, wiring and panel
+in the profile. Firmware runs on the board and can access its Wi-Fi settings
+and pairing credential.
 
 For an earlier split installation, copy
 `hardware-builds/<package>/<build fingerprint>` into
 `hardware/<package>/firmware/<build fingerprint>` and keep the fingerprint
 directory name. Once the new package works, the legacy mount can be removed
 from your local Compose override. Inkstack still reads the earlier layout
-when its old directory is available. It prefers the package build if both
-are present.
-
-## Build a Package
-
-Maintainers can compile a profile with a builder from the same Inkstack
-revision as the runtime. Put `profile.json` and the optional `driver.cpp` in
-`hardware-profiles/my-panel`. Use a build workspace writable by UID 1000.
-
-```sh
-docker build --target firmware-builder -t inkstack-firmware:build-example .
-docker run --rm --init \
-  --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges:true --pids-limit 128 --memory 2g \
-  --tmpfs /tmp:rw,exec,nosuid,nodev,size=1200m \
-  --mount "type=bind,src=$PWD/hardware-profiles,dst=/packages" \
-  inkstack-firmware:build-example my-panel
-```
-
-The compiler exits after writing the binaries and licence files inside that
-package. Copy or archive the entire `my-panel` directory for installation.
-Remove the unused builder image after verifying the bundle.
-
-## FireBeetle Wiring Variants
-
-The [bundled FireBeetle profile](../firmware/profiles/firebeetle-dual-spectra6/profile.json)
-uses the two-panel wiring shown in Flash & Pair. For a different pin map,
-copy the source profile to a new directory, give the panel a new `screen.id`,
-and edit the `D1_*` and `D2_*` GPIO values under `pins`. Keep the FireBeetle
-board ID and target. Build and install the package, then select your custom
-panel profile. The built-in profile remains available with its original wiring.
+when its old directory is available. It prefers the four files directly under
+a package’s `firmware/` directory when both layouts are present.
 
 ## Create a Profile
 
@@ -98,8 +66,7 @@ example, `hardware-profiles/my-panel/profile.json` can contain:
     "height": 300,
     "connector": "SPI header"
   },
-  "pins": { "SCK": 12, "MOSI": 11, "CS": 10, "BUSY": 9, "RESET": 8, "DC": 7 },
-  "driver": "source"
+  "pins": { "SCK": 12, "MOSI": 11, "CS": 10, "BUSY": 9, "RESET": 8, "DC": 7 }
 }
 ```
 
@@ -107,34 +74,15 @@ Use `esp32-s3` for the generic ESP32-S3 target with native USB Serial enabled, o
 `xiao-esp32-s3-plus` for Seeed's XIAO target. Select the installed PSRAM type
 `opi`, `qspi` (generic target), or `disabled`. Without PSRAM, only images that fit
 the board's available internal memory can be downloaded. Use physical GPIO
-numbers. Names in `pins` become C++ constants such as `GPIO_CS`. The active
-dimensions must match the dimensions of the Inkstack screen assigned to the panel.
+numbers that match the compiled firmware. The active dimensions must match
+the dimensions of the Inkstack screen assigned to the panel.
 
-With `driver: "source"`, place a single `driver.cpp` next to the JSON file. The
-build links it against Inkstack's panel interface. Include `BoardProfile.h` for
-GPIO constants, `Panel.h` for native dimensions, and `DisplayDriver.h` for the
-function declarations.
+Compile firmware for the selected board and panel using your own toolchain.
+To use Inkstack's Flash & Pair wizard, the firmware must support its USB setup
+protocol and [device API](architecture.md#device-integration). The default
+`pins` value is empty. Include the full wiring for a dual-panel FireBeetle
+profile so Flash & Pair can display it. The firmware itself controls the GPIOs.
 
-- `bool beginDisplay()` initializes the controller and prepares its framebuffer.
-- `bool writeDisplayRow(int y, uint16_t *pixels, int width)` consumes one RGB565
-  row in top-to-bottom order. The pixel buffer is reused for the next row.
-- `bool finishDisplay()` performs the physical refresh and returns true once it
-  completes. Put the panel controller in its low-power state here if it needs an
-  explicit power-off command. The ESP32 enters deep sleep after reporting the result.
-
-See [the bundled display adapter](../firmware/inkstack_ee04/DisplayDriver.cpp)
-for an example that delegates to Seeed_GFX2. The builder supplies Seeed_GFX2,
-PNGdec, ArduinoJson and the ESP32 Arduino core. Driver source can include
-the necessary controller code in the same file.
-
-For the known EE04 Spectra 6 combination, `driver: "seeed-spectra6"` uses the
-bundled C++ adapter. Set the board ID to `seeed-ee04`, target to
-`xiao-esp32-s3-plus`, PSRAM to `opi`, and dimensions to 800 × 480. Omit
-`pins`. That driver uses the EE04's fixed wiring. Choose a distinct screen ID
-to add a profile alongside the shipped panel.
-
-Builds are cached by the normalized JSON, driver source, and firmware build
-version. Rebuild after changing the profile or driver. Existing
-paired boards can keep checking in while a profile rebuilds or custom
-flashing is disabled. Open **Hardware → Flash** and choose the board
-and physical panel to install the new build.
+Use the flash images for the selected chip, with partitions at `0x8000`,
+the boot app at `0xe000`, and the application at `0x10000`. The bootloader
+offset is `0x0` on ESP32-S3 and `0x1000` on the FireBeetle ESP32-E.

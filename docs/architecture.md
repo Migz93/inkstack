@@ -67,5 +67,5 @@ the regular signed-in UI.
 The bundled [EE04](ee04-setup.md) and [dual-panel FireBeetle](firebeetle-setup.md)
 firmware supports browser USB flashing and provisioning. The board fetches
 the current PNG for each output, updates the panels, reports the results and
-sleeps until its next configured wake. The optional [hardware
-builder](custom-hardware.md) compiles additional profiles against the same firmware.
+sleeps until its next configured wake. Users can install
+[prebuilt firmware packages](custom-hardware.md) for custom hardware.

@@ -34,18 +34,10 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM firmware-toolchain AS firmware-builder
-WORKDIR /app
-COPY --from=backend /app/node_modules/zod ./node_modules/zod
-COPY --from=backend /app/dist/hardware/customProfiles.js /app/dist/hardware/firmwareBuilder.js ./dist/hardware/
-COPY package.json ./
-ENV HOME=/tmp
-USER node
-ENTRYPOINT ["node", "dist/hardware/firmwareBuilder.js"]
-
-FROM firmware-builder AS firebeetle-firmware
-COPY --chown=node:node firmware/profiles/firebeetle-dual-spectra6 /packages/firebeetle-dual-spectra6
-RUN --network=none node dist/hardware/firmwareBuilder.js firebeetle-dual-spectra6
+FROM firmware-toolchain AS firebeetle-firmware
+COPY firmware/build-firebeetle.sh /src/build-firebeetle.sh
+COPY firmware/profiles/firebeetle-dual-spectra6 /src/firebeetle-dual-spectra6
+RUN --network=none sh /src/build-firebeetle.sh /out/firebeetle-dual-spectra6
 
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
@@ -73,7 +65,7 @@ RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=firmware /out ./firmware
-COPY --from=firebeetle-firmware /packages ./bundled-hardware
+COPY --from=firebeetle-firmware /out ./bundled-hardware
 USER node
 EXPOSE 9305
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s \

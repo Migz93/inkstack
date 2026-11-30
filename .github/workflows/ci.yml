@@ -54,10 +54,10 @@ jobs:
             if curl -fsS http://127.0.0.1:9305/health && curl -fsS http://127.0.0.1:9305/setup >/dev/null; then
               docker exec inkstack-ci sh -ec '
                 test "$(id -u)" = 1000
-                set -- /app/bundled-hardware/firebeetle-dual-spectra6/firmware/*
-                test "$#" = 1
-                for file in application.bin bootloader.bin boot-app.bin partitions.bin; do
-                  test -s "$1/$file"
+                for directory in /app/firmware/seeed-ee04/gdep073e01 /app/bundled-hardware/firebeetle-dual-spectra6/firmware; do
+                  for file in application.bin bootloader.bin boot-app.bin partitions.bin; do
+                    test -s "$directory/$file"
+                  done
                 done
               '
               exit 0

@@ -643,6 +643,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     await writeFile(driverPath, '// fixture driver version two');
     assert.equal((await request.get(filePath + '?version=' + profile.version)).status(), 404);
+
+    const { driver, ...prebuiltManifest } = manifest;
+    await writeFile(path.join(profilePath, 'profile.json'), JSON.stringify(prebuiltManifest));
+    await rm(driverPath);
+    const prebuiltPath = path.join(profilePath, 'firmware');
+    for (const file of firmwareFiles) await writeFile(path.join(prebuiltPath, file.name), binary);
+    const prebuilt = (await boards()).find(board => board.id === 'fixture-s3').screens[0];
+    const prebuiltUrl = filePath + '?version=' + prebuilt.flash.version;
+    assert.deepEqual(await (await request.get(prebuiltUrl)).body(), binary);
+    await writeFile(path.join(prebuiltPath, 'application.bin'), legacyBinary);
+    assert.equal((await request.get(prebuiltUrl)).status(), 404);
+
     await save('PUT', '/api/settings', { allowCustomHardware: false });
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
@@ -658,19 +670,16 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   });
 
   await t.test('bundled FireBeetle works with custom hardware disabled and reports two outputs', async () => {
-    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
+    const { firmwareFiles } = await import('../dist/hardware/customProfiles.js');
     const profileName = 'firebeetle-dual-spectra6';
     const root = path.join(app, 'bundled-hardware');
     const profilePath = path.join(root, profileName);
     await mkdir(profilePath, { recursive: true });
-    for (const filename of ['profile.json', 'driver.cpp']) {
-      await copyFile(new URL('../firmware/profiles/' + profileName + '/' + filename, import.meta.url), path.join(profilePath, filename));
-    }
+    await copyFile(new URL('../firmware/profiles/' + profileName + '/profile.json', import.meta.url), path.join(profilePath, 'profile.json'));
     await page.getByRole('tab', { name: 'Hardware' }).click();
     const flash = page.getByRole('button', { name: 'Flash', exact: true });
     await page.waitForFunction(button => !button.disabled, await flash.elementHandle());
-    const profile = loadCustomProfiles(root).find(candidate => candidate.name === profileName);
-    const cache = customBuildPath(root, profile);
+    const cache = path.join(profilePath, 'firmware');
     await mkdir(cache, { recursive: true });
     for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
     const loadBoards = async () => (await request.get('/api/hardware/boards')).json();
@@ -686,8 +695,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const customRoot = path.join(config, 'hardware');
     const customPackage = path.join(customRoot, profileName);
     await mkdir(customPackage, { recursive: true });
-    for (const name of ['profile.json', 'driver.cpp']) await copyFile(path.join(profilePath, name), path.join(customPackage, name));
-    const customBuild = customBuildPath(customRoot, profile);
+    await copyFile(path.join(profilePath, 'profile.json'), path.join(customPackage, 'profile.json'));
+    const customBuild = path.join(customPackage, 'firmware');
     await mkdir(customBuild, { recursive: true });
     for (const file of firmwareFiles) await writeFile(path.join(customBuild, file.name), Buffer.from([0xe9, 0x55]));
     await save('PUT', '/api/settings', { allowCustomHardware: true });
