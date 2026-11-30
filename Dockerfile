@@ -14,7 +14,7 @@ RUN set -eu; \
 COPY firmware/install-panel-libraries.sh /src/install-panel-libraries.sh
 RUN sh /src/install-panel-libraries.sh /opt/inkstack-libraries
 ENV INKSTACK_ARDUINO_LIBRARIES=/opt/inkstack-libraries
-COPY firmware/inkstack_ee04 /src/inkstack_ee04
+COPY --chown=node:node firmware/inkstack_ee04 /src/inkstack_ee04
 
 FROM firmware-toolchain AS firmware
 COPY firmware/build-ee04.sh /src/build-ee04.sh
@@ -41,7 +41,11 @@ COPY --from=backend /app/dist/hardware/customProfiles.js /app/dist/hardware/firm
 COPY package.json ./
 ENV HOME=/tmp
 USER node
-CMD ["node", "dist/hardware/firmwareBuilder.js"]
+ENTRYPOINT ["node", "dist/hardware/firmwareBuilder.js"]
+
+FROM firmware-builder AS firebeetle-firmware
+COPY --chown=node:node firmware/profiles/firebeetle-dual-spectra6 /packages/firebeetle-dual-spectra6
+RUN --network=none node dist/hardware/firmwareBuilder.js firebeetle-dual-spectra6
 
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
@@ -69,6 +73,7 @@ RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=firmware /out ./firmware
+COPY --from=firebeetle-firmware /packages ./bundled-hardware
 USER node
 EXPOSE 9305
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s \

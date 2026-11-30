@@ -10,6 +10,21 @@ export const firmwareFiles = [
   { name: 'application.bin', address: 0x10000 },
 ];
 
+export const fireBeetleBoardId = 'firebeetle-esp32-e';
+
+export const fireBeetleOutputs = [
+  { id: 'display-1', label: 'Display 1' },
+  { id: 'display-2', label: 'Display 2' },
+];
+
+export const fireBeetleFirmwareFiles = firmwareFiles.map(file =>
+  file.name === 'bootloader.bin' ? { ...file, address: 0x1000 } : file,
+);
+
+export const fireBeetleSignals = ['SCK', 'MOSI', 'CS', 'DC', 'RST', 'BUSY'] as const;
+const fireBeetleOutputGpios = [2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27];
+const fireBeetleInputOnlyGpios = [34, 35, 36, 39];
+
 const profileId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 const label = z.string().trim().min(1).max(120);
 const profileSchema = z.strictObject({
@@ -17,7 +32,7 @@ const profileSchema = z.strictObject({
   board: z.strictObject({
     id: profileId,
     name: label,
-    target: z.enum(['xiao-esp32-s3-plus', 'esp32-s3']),
+    target: z.enum(['xiao-esp32-s3-plus', 'esp32-s3', 'firebeetle-esp32-e']),
     psram: z.enum(['opi', 'qspi', 'disabled']),
   }),
   screen: z.strictObject({
@@ -30,6 +45,30 @@ const profileSchema = z.strictObject({
   pins: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,23}$/), z.number().int().min(0).max(48)).default({}),
   driver: z.enum(['seeed-spectra6', 'source']),
 }).superRefine((profile, context) => {
+  const fireBeetle = profile.board.target === fireBeetleBoardId;
+  if (fireBeetle !== (profile.board.id === fireBeetleBoardId)) {
+    context.addIssue({ code: 'custom', path: ['board', 'id'], message: 'Use the FireBeetle board ID with its matching build target' });
+  }
+  if (fireBeetle && (profile.board.psram !== 'disabled' || profile.driver !== 'source')) {
+    context.addIssue({ code: 'custom', path: ['board'], message: 'The FireBeetle ESP32-E uses a two-output source driver and has no PSRAM' });
+  }
+  if (fireBeetle) {
+    const assigned = new Map<number, string>();
+    for (const display of ['D1', 'D2']) {
+      for (const signal of fireBeetleSignals) {
+        const pin = display + '_' + signal;
+        const gpio = profile.pins[pin];
+        const valid = fireBeetleOutputGpios.includes(gpio) ||
+          (signal === 'BUSY' && fireBeetleInputOnlyGpios.includes(gpio));
+        const priorSignal = assigned.get(gpio);
+        const shareable = (signal === 'SCK' || signal === 'MOSI') && signal === priorSignal;
+        if (!valid || (priorSignal && !shareable)) {
+          context.addIssue({ code: 'custom', path: ['pins', pin], message: 'Choose an available FireBeetle GPIO for ' + pin });
+        }
+        assigned.set(gpio, signal);
+      }
+    }
+  }
   if (profile.board.target === 'xiao-esp32-s3-plus' && profile.board.psram === 'qspi') {
     context.addIssue({ code: 'custom', path: ['board', 'psram'], message: 'XIAO ESP32-S3 Plus uses OPI PSRAM' });
   }
@@ -53,6 +92,8 @@ export interface CustomProfile {
 
 // Change this when the shared firmware, its tools or the driver interface changes.
 const firmwareBuildVersion = 'inkstack-esp32s3-sleep-v2';
+// Change this when the FireBeetle-only build layout or driver interface changes.
+const fireBeetleBuildVersion = 'inkstack-firebeetle-v1';
 const firmwareMaxBytes = 4 * 1024 * 1024;
 
 function boundedFile(location: string, limit: number): Buffer {
@@ -86,9 +127,7 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
       if (!lstatSync(directory).isDirectory()) continue;
       const manifest = profileSchema.parse(JSON.parse(boundedFile(path.join(directory, 'profile.json'), 16 * 1024).toString('utf8')));
       const source = manifest.driver === 'source' ? boundedFile(path.join(directory, 'driver.cpp'), 128 * 1024) : null;
-      const hash = createHash('sha256').update(firmwareBuildVersion).update(JSON.stringify(manifest)).update('\0');
-      if (source) hash.update(source);
-      profiles.push({ name, manifest, source, version: hash.digest('hex') });
+      profiles.push({ name, manifest, source, version: profileVersion(manifest, source) });
     } catch (error) {
       invalid?.(name, error);
     }
@@ -96,12 +135,19 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
   return profiles;
 }
 
-export function customBuildPath(root: string, profile: CustomProfile) {
-  return path.join(root, profile.name, profile.version);
+function profileVersion(manifest: CustomManifest, source: Buffer | null) {
+  const hash = createHash('sha256').update(firmwareBuildVersion);
+  if (manifest.board.target === fireBeetleBoardId) hash.update('\0').update(fireBeetleBuildVersion);
+  hash.update(JSON.stringify(manifest)).update('\0');
+  if (source) hash.update(source);
+  return hash.digest('hex');
 }
 
-export function hasBuiltFirmware(root: string, profile: CustomProfile): boolean {
-  const directory = customBuildPath(root, profile);
+export function customBuildPath(root: string, profile: CustomProfile) {
+  return path.join(root, profile.name, 'firmware', profile.version);
+}
+
+export function hasBuiltFirmware(directory: string): boolean {
   try {
     if (!lstatSync(path.dirname(directory)).isDirectory() || !lstatSync(directory).isDirectory()) return false;
     return firmwareFiles.every(({ name }) => {
@@ -113,9 +159,8 @@ export function hasBuiltFirmware(root: string, profile: CustomProfile): boolean 
   }
 }
 
-export function customFirmwareFile(root: string, profile: CustomProfile, name: string): Buffer {
-  const directory = customBuildPath(root, profile);
-  if (realpathSync(directory) !== path.join(realpathSync(root), profile.name, profile.version)) {
+export function customFirmwareFile(root: string, directory: string, name: string): Buffer {
+  if (realpathSync(directory) !== path.join(realpathSync(root), path.relative(root, directory))) {
     throw new Error('Invalid firmware build path');
   }
   return boundedFile(path.join(directory, name), firmwareMaxBytes);

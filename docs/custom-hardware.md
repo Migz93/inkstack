@@ -1,67 +1,81 @@
 # Custom hardware profiles
 
-Inkstack ships its EE04 and GDEP073E01 firmware with the main image. An optional
-firmware builder compiles custom ESP32-S3 board and panel combinations with the
-same Inkstack Wi-Fi, image delivery, and sleep code.
+Inkstack ships firmware for the [EE04 with GooDisplay](ee04-setup.md) and the
+[FireBeetle with two Spectra 6 panels](firebeetle-setup.md). The optional
+firmware builder compiles other ESP32 and ESP32-S3 board and panel
+combinations with the same Wi-Fi, image delivery, and sleep code.
 
-## Build Firmware When Needed
+## Install a Package
 
-The base Compose file runs Inkstack with the bundled EE04 firmware. For
-custom profiles, the hardware override in this checkout still declares an
-optional `firmware-builder` service with its own restart policy. Use a
-temporary build and explicitly
-target `inkstack` when starting the runtime with that override so Compose
-starts only the app.
+Put the complete package directory under `/config/hardware`. With the
+Compose hardware override, use `./hardware-profiles` on the host or set
+`INKSTACK_HARDWARE_PROFILES` to a different directory. The runtime reads that
+one mount. The package and its contents must be readable by UID 1000.
 
-On a build machine with Docker, use the `firmware-builder` image target
-from the same source revision as the runtime. Prepare a directory containing
-only the profiles to build and a separate output directory writable by
-UID 1000. The following example uses absolute paths under the current
-directory and a unique test tag and container name. Substitute your own
-unused tag and name.
-
-```sh
-docker build --target firmware-builder -t inkstack-firmware:build-example .
-docker run -d --name inkstack-firmware-build-example --init \
-  --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges:true --pids-limit 128 --memory 2g \
-  --tmpfs /tmp:rw,exec,nosuid,nodev,size=1200m \
-  --mount "type=bind,src=$PWD/hardware-profiles,dst=/profiles,readonly" \
-  --mount "type=bind,src=$PWD/hardware-builds,dst=/builds" \
-  inkstack-firmware:build-example
-docker logs inkstack-firmware-build-example
+```text
+hardware/
+└── my-panel/
+    ├── profile.json
+    ├── driver.cpp               # for a source driver
+    └── firmware/
+        └── <build fingerprint>/
+            ├── application.bin
+            ├── bootloader.bin
+            ├── boot-app.bin
+            ├── partitions.bin
+            └── library licence files
 ```
 
-The builder polls until stopped. Wait for **Built firmware for …** for each
-new profile. Verify that each expected bundle contains non-empty
-`application.bin`, `bootloader.bin`, `boot-app.bin`, `partitions.bin` and
-the library licence files. Keep the build directory structure intact.
-Stop and remove the temporary container and image after verification.
+Create the host hardware directory, then start Inkstack with the Compose override.
 
 ```sh
-docker stop inkstack-firmware-build-example
-docker rm inkstack-firmware-build-example
-docker image rm inkstack-firmware:build-example
-```
-
-## Use a Compiled Profile
-
-Provide separate directories for profile sources and compiled firmware.
-Both must be readable by UID 1000. The hardware override uses
-`./hardware-profiles` and `./hardware-builds` by default. Set
-`INKSTACK_HARDWARE_PROFILES` and `INKSTACK_HARDWARE_BUILDS` to use other
-paths. Both directories must exist before starting Inkstack.
-
-```sh
+mkdir -p hardware-profiles
 docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d --build inkstack
 ```
 
-Inkstack mounts the profile and build directories read-only at
-`/config/hardware` and `/config/hardware-builds`. In **Settings → General →
-Custom Plugins**, enable **Allow custom hardware profiles** and save.
-Open **Hardware → Flash** and check that your board and panel appear in
-the wizard. Only use drivers and compiled firmware you trust. Driver code
-runs on the board and can access its Wi-Fi settings and pairing credential.
+In **Settings → General → Custom Plugins**, enable **Allow custom hardware
+profiles** and save. Open **Hardware → Flash** to choose the installed board
+and panel. Inkstack checks the package when opening Flash & Pair and offers
+only firmware matching the profile and driver. Use packages from sources you
+trust. The driver runs on the board and can access its Wi-Fi settings and
+pairing credential.
+
+For an earlier split installation, copy
+`hardware-builds/<package>/<build fingerprint>` into
+`hardware/<package>/firmware/<build fingerprint>` and keep the fingerprint
+directory name. Once the new package works, the legacy mount can be removed
+from your local Compose override. Inkstack still reads the earlier layout
+when its old directory is available. It prefers the package build if both
+are present.
+
+## Build a Package
+
+Maintainers can compile a profile with a builder from the same Inkstack
+revision as the runtime. Put `profile.json` and the optional `driver.cpp` in
+`hardware-profiles/my-panel`. Use a build workspace writable by UID 1000.
+
+```sh
+docker build --target firmware-builder -t inkstack-firmware:build-example .
+docker run --rm --init \
+  --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true --pids-limit 128 --memory 2g \
+  --tmpfs /tmp:rw,exec,nosuid,nodev,size=1200m \
+  --mount "type=bind,src=$PWD/hardware-profiles,dst=/packages" \
+  inkstack-firmware:build-example my-panel
+```
+
+The compiler exits after writing the binaries and licence files inside that
+package. Copy or archive the entire `my-panel` directory for installation.
+Remove the unused builder image after verifying the bundle.
+
+## FireBeetle Wiring Variants
+
+The [bundled FireBeetle profile](../firmware/profiles/firebeetle-dual-spectra6/profile.json)
+uses the two-panel wiring shown in Flash & Pair. For a different pin map,
+copy the source profile to a new directory, give the panel a new `screen.id`,
+and edit the `D1_*` and `D2_*` GPIO values under `pins`. Keep the FireBeetle
+board ID and target. Build and install the package, then select your custom
+panel profile. The built-in profile remains available with its original wiring.
 
 ## Create a Profile
 

@@ -30,6 +30,10 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [boards, setBoards] = useState<BoardProfile[]>([]);
   const [connection, setConnection] = useState<HardwareConnection | null>(null);
   const [wake, setWake] = useState(() => wakeIntervalForm(3600));
+  const [wakeMode, setWakeMode] = useState<'interval' | 'daily'>('interval');
+  const [dailyWake, setDailyWake] = useState(() => ({
+    time: '01:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  }));
   const [manualSelection, setManualSelection] = useState<HardwareSelection>();
   const [wizard, setWizard] = useState<{ connection: HardwareConnection | null; wakeIntervalSeconds: number }>();
   const [credential, setCredential] = useState('');
@@ -63,6 +67,10 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
       setBoards(profiles);
       setConnection(hardware);
       setWake(wakeIntervalForm(hardware?.wakeIntervalSeconds ?? 3600));
+      setWakeMode(hardware?.dailyWake ? 'daily' : 'interval');
+      setDailyWake(hardware?.dailyWake ?? {
+        time: '01:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      });
       setLoaded(true);
     }).catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
@@ -115,7 +123,10 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
   function openWizard() {
     clearManualSetup();
-    setWizard({ connection, wakeIntervalSeconds: setupWake });
+    void update(async () => {
+      setBoards(await api.getBoardProfiles());
+      setWizard({ connection, wakeIntervalSeconds: setupWake });
+    });
   }
 
   function closeWizard() {
@@ -129,7 +140,9 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
     setManualError('');
     setBusy(true);
     try {
-      const { credential } = await api.createDeviceCredential(deviceId, manualBoard.id, manualPanel.id, setupWake);
+      const { credential } = await api.createDeviceCredential(
+        deviceId, manualBoard.id, manualPanel.id, connection?.dailyWake ? undefined : setupWake,
+      );
       setCredential(credential);
       const paired = await api.getHardware(deviceId);
       receiveConnection(paired);
@@ -242,7 +255,39 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
           <section aria-label="Device settings" className="space-y-4 rounded-md border p-4">
             <h3 className="font-medium">Device settings</h3>
-            <div className="space-y-2">
+            {connection && <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="hardware-wake-mode">Wake schedule</Label>
+              <select id="hardware-wake-mode" value={wakeMode} disabled={controlsBusy}
+                className="rounded-md border bg-background p-2"
+                onChange={event => setWakeMode(event.target.value as 'interval' | 'daily')}>
+                <option value="interval">Fixed interval</option>
+                <option value="daily">Daily at a set time</option>
+              </select>
+            </div>}
+            {connection && wakeMode === 'daily' ? <div className="space-y-2">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="hardware-daily-time">Wake time</Label>
+                  <Input id="hardware-daily-time" type="time" value={dailyWake.time} disabled={controlsBusy}
+                    onChange={event => setDailyWake({ ...dailyWake, time: event.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="hardware-daily-zone">Time zone</Label>
+                  <Input id="hardware-daily-zone" value={dailyWake.timezone} disabled={controlsBusy}
+                    placeholder="Europe/London" maxLength={100}
+                    onChange={event => setDailyWake({ ...dailyWake, timezone: event.target.value })} />
+                </div>
+                <Button type="button" variant="outline"
+                  disabled={controlsBusy || !dailyWake.time || !dailyWake.timezone.trim() ||
+                    (dailyWake.time === connection.dailyWake?.time && dailyWake.timezone === connection.dailyWake?.timezone)}
+                  onClick={() => void update(async () => {
+                    const saved = await api.setHardwareDailyWake(deviceId, dailyWake);
+                    if (saved.dailyWake) setDailyWake(saved.dailyWake);
+                    receiveConnection(saved);
+                  })}>Save daily wake</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">The board picks up the schedule at its next check-in. Press Reset to apply it now.</p>
+            </div> : <div className="space-y-2">
               <Label htmlFor="hardware-wake-amount">Wake every</Label>
               <div className="flex flex-wrap items-center gap-2">
                 <Input id="hardware-wake-amount" type="number" min={1} max={30 * wakeUnits.days / wakeUnits[wake.unit]}
@@ -254,7 +299,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                   <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
                 </select>
                 {connection && <Button type="button" variant="outline"
-                  disabled={controlsBusy || !validWake || wakeSeconds === connection.wakeIntervalSeconds}
+                  disabled={controlsBusy || !validWake || (!connection.dailyWake && wakeSeconds === connection.wakeIntervalSeconds)}
                   onClick={() => void update(async () => receiveConnection(await api.setHardwareWakeInterval(deviceId, wakeSeconds)))}>
                   Save wake interval
                 </Button>}
@@ -263,7 +308,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                 {validWake ? 'The board sleeps between updates. Saved changes reach it at its next wake-up. Press Reset to wake it now.'
                   : 'Enter an interval between 1 minute and 30 days.'}
               </p>
-            </div>
+            </div>}
             {!connection && <p className="text-sm text-muted-foreground">Pair a board before assigning a screen.</p>}
             {connection && <>
               {!screens.length && <p className="text-sm">Create a screen for this device before assigning an image.</p>}

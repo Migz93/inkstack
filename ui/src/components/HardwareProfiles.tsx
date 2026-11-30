@@ -1,6 +1,17 @@
 import type { BoardProfile, HardwareConnection } from '../lib/api';
 import { Label } from './ui/label';
 
+const fireBeetlePinLabels: Record<number, string> = {
+  2: 'D9', 4: 'D12', 5: 'D8', 12: 'D13', 13: 'D7', 14: 'D6', 15: 'A4',
+  18: 'SCK', 19: 'MISO', 21: 'SDA', 22: 'SCL', 23: 'MOSI', 25: 'D2', 26: 'D3', 27: 'D4',
+  34: 'A2', 35: 'A3', 36: 'A0', 39: 'A1',
+};
+
+function fireBeetlePin(gpio: number) {
+  const label = fireBeetlePinLabels[gpio];
+  return 'GPIO ' + gpio + (label ? ' (' + label + ')' : '');
+}
+
 export type HardwareSelection = { boardId: string; panelId: string };
 
 export function initialHardwareSelection(boards: BoardProfile[], connection: HardwareConnection | null): HardwareSelection {
@@ -55,6 +66,15 @@ export function HardwareProfiles({ id, boards, selection, onChange, disabled }: 
           <div><dt className="text-muted-foreground">Physical panel</dt><dd>{panel.name} · {panel.width} × {panel.height} · {panel.connector}</dd></div>
         </dl>
         <p>{board.setup}</p>
+        {panel.wiring && <table className="w-full text-left">
+          <caption className="sr-only">FireBeetle signal wiring</caption>
+          <thead><tr><th scope="col">Signal</th><th scope="col">Display 1</th><th scope="col">Display 2</th></tr></thead>
+          <tbody>{panel.wiring.map(row => <tr key={row.signal} className="border-t">
+            <th scope="row" className="py-1 font-medium">{row.signal}</th>
+            <td>{fireBeetlePin(row.display1)}</td>
+            <td>{fireBeetlePin(row.display2)}</td>
+          </tr>)}</tbody>
+        </table>}
         {board.guideUrl && <a className="underline" href={board.guideUrl} target="_blank" rel="noreferrer">
           Board photos and wiring guide
         </a>}

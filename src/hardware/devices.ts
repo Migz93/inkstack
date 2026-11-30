@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from '../db/db.js';
-import { hardwareOutputs } from './outputs.js';
+import type { DailyWake } from './dailyWake.js';
+import { outputsForBoard } from './outputs.js';
 
 export type DownloadStatus = 'received' | 'displayed' | 'display_failed' | 'unavailable' | 'failed';
 
@@ -15,6 +16,8 @@ interface Hardware {
   batteryMv: number | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
+  dailyWakeTime: string | null;
+  dailyWakeTimezone: string | null;
 }
 
 interface Assignment {
@@ -27,7 +30,8 @@ interface Assignment {
 const hardwareProjection = `SELECT device_id AS deviceId, board_id AS boardId,
   screen_profile_id AS screenProfileId, last_seen_at AS lastSeenAt, firmware_version AS firmwareVersion, wifi_rssi AS wifiRssi,
   uptime_seconds AS uptimeSeconds, battery_mv AS batteryMv,
-  wake_interval_seconds AS wakeIntervalSeconds, next_wake_at AS nextWakeAt FROM hardware_devices`;
+  wake_interval_seconds AS wakeIntervalSeconds, next_wake_at AS nextWakeAt,
+  daily_wake_time AS dailyWakeTime, daily_wake_timezone AS dailyWakeTimezone FROM hardware_devices`;
 
 export function getHardware(deviceId: string) {
   const db = getDb();
@@ -38,7 +42,11 @@ export function getHardware(deviceId: string) {
     CASE WHEN screen_id IS NOT NULL THEN download_status END AS status,
     CASE WHEN screen_id IS NOT NULL THEN reported_at END AS reportedAt
     FROM hardware_outputs WHERE device_id = ?`).all(deviceId) as Assignment[];
-  return { ...hardware, assignments, outputs: hardwareOutputs };
+  const { dailyWakeTime, dailyWakeTimezone, ...connection } = hardware;
+  return {
+    ...connection, assignments, outputs: outputsForBoard(hardware.boardId),
+    dailyWake: dailyWakeTime && dailyWakeTimezone ? { time: dailyWakeTime, timezone: dailyWakeTimezone } : null,
+  };
 }
 
 function hash(token: string): string {
@@ -54,12 +62,17 @@ export function issueCredential(deviceId: string, boardId: string, screenProfile
       db.prepare('DELETE FROM hardware_outputs WHERE device_id = ?').run(deviceId);
     }
     const panel = screenProfileId ?? (saved?.boardId === boardId ? saved.screenProfileId : null);
-    db.prepare(`INSERT INTO hardware_devices (device_id, board_id, token_hash, screen_profile_id, wake_interval_seconds) VALUES (?, ?, ?, ?, ?)
+    const dailyWake = wakeIntervalSeconds === undefined ? saved?.dailyWake : null;
+    db.prepare(`INSERT INTO hardware_devices
+      (device_id, board_id, token_hash, screen_profile_id, wake_interval_seconds, daily_wake_time, daily_wake_timezone)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET board_id = excluded.board_id, token_hash = excluded.token_hash,
         screen_profile_id = excluded.screen_profile_id, wake_interval_seconds = excluded.wake_interval_seconds,
+        daily_wake_time = excluded.daily_wake_time, daily_wake_timezone = excluded.daily_wake_timezone,
         last_seen_at = NULL, firmware_version = NULL,
         wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL, next_wake_at = NULL`)
-      .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600);
+      .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600,
+        dailyWake?.time ?? null, dailyWake?.timezone ?? null);
     db.prepare('UPDATE hardware_outputs SET download_status = NULL, reported_at = NULL WHERE device_id = ?')
       .run(deviceId);
   })();
@@ -84,7 +97,13 @@ export function setAssignment(deviceId: string, outputId: string, screenId: stri
 }
 
 export function setWakeInterval(deviceId: string, seconds: number) {
-  getDb().prepare('UPDATE hardware_devices SET wake_interval_seconds = ? WHERE device_id = ?').run(seconds, deviceId);
+  getDb().prepare(`UPDATE hardware_devices SET wake_interval_seconds = ?,
+    daily_wake_time = NULL, daily_wake_timezone = NULL WHERE device_id = ?`).run(seconds, deviceId);
+}
+
+export function setDailyWake(deviceId: string, schedule: DailyWake) {
+  getDb().prepare(`UPDATE hardware_devices SET daily_wake_time = ?, daily_wake_timezone = ?
+    WHERE device_id = ?`).run(schedule.time, schedule.timezone, deviceId);
 }
 
 export function removeHardware(deviceId: string) {

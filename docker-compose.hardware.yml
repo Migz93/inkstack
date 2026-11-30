@@ -7,36 +7,3 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ${INKSTACK_HARDWARE_BUILDS:-./hardware-builds}
-        target: /config/hardware-builds
-        read_only: true
-        bind:
-          create_host_path: false
-
-  firmware-builder:
-    build:
-      context: .
-      target: firmware-builder
-    network_mode: none
-    read_only: true
-    init: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    pids_limit: 128
-    mem_limit: 2g
-    tmpfs:
-      - /tmp:rw,exec,nosuid,nodev,size=1200m
-    volumes:
-      - type: bind
-        source: ${INKSTACK_HARDWARE_PROFILES:-./hardware-profiles}
-        target: /profiles
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${INKSTACK_HARDWARE_BUILDS:-./hardware-builds}
-        target: /builds
-        bind:
-          create_host_path: false
-    restart: unless-stopped

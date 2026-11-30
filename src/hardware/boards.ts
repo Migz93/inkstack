@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { hardwareOutputs } from './outputs.js';
+import { hardwareOutputs, outputsForBoard } from './outputs.js';
 import { getSetting } from '../db/repos/settingsRepo.js';
 import { APP_DIR, CONFIG_DIR } from '../storage/paths.js';
-import { customFirmwareFile, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
+import { customBuildPath, customFirmwareFile, fireBeetleBoardId, fireBeetleFirmwareFiles, fireBeetleSignals, firmwareFiles, hasBuiltFirmware, loadCustomProfiles } from './customProfiles.js';
 
+const bundledDirectory = path.join(APP_DIR, 'bundled-hardware');
 const profileDirectory = path.join(CONFIG_DIR, 'hardware');
-const buildDirectory = path.join(CONFIG_DIR, 'hardware-builds');
+const legacyBuildDirectory = path.join(CONFIG_DIR, 'hardware-builds');
 
 interface HardwareScreen {
   id: string;
@@ -13,6 +14,7 @@ interface HardwareScreen {
   width: number;
   height: number;
   connector: string;
+  wiring?: { signal: string; display1: number; display2: number }[];
   flash: { chip: string; files: typeof firmwareFiles; version?: string };
 }
 
@@ -48,32 +50,47 @@ const builtInBoards: Board[] = [{
 
 function catalog() {
   const boards = builtInBoards.map(board => ({ ...board, screens: [...board.screens] }));
-  const custom = new Map<HardwareScreen, CustomProfile>();
-  if (getSetting('allowCustomHardware')) {
-    const targets = new Map<string, string>([['seeed-ee04', 'xiao-esp32-s3-plus']]);
-    for (const profile of loadCustomProfiles(profileDirectory)) {
+  const readPackageFile = new Map<HardwareScreen, (file: string) => Buffer>();
+  const targets = new Map<string, string>([['seeed-ee04', 'xiao-esp32-s3-plus']]);
+  const packageRoots = getSetting('allowCustomHardware') ? [bundledDirectory, profileDirectory] : [bundledDirectory];
+  for (const root of packageRoots) {
+    for (const profile of loadCustomProfiles(root)) {
       const { board, screen } = profile.manifest;
       const target = targets.get(board.id);
       if (target && target !== board.target) continue;
-      if (!hasBuiltFirmware(buildDirectory, profile)) continue;
+      const packagedBuild = { root, directory: customBuildPath(root, profile) };
+      const builds = [packagedBuild];
+      if (root === profileDirectory) {
+        builds.push({ root: legacyBuildDirectory, directory: path.join(legacyBuildDirectory, profile.name, profile.version) });
+      }
+      const build = builds.find(({ directory }) => hasBuiltFirmware(directory));
+      if (!build) continue;
 
+      const fireBeetle = board.target === fireBeetleBoardId;
+      const chip = fireBeetle ? 'ESP32' : 'ESP32-S3';
       let entry = boards.find(item => item.id === board.id);
       if (!entry) {
         entry = {
-          id: board.id, name: board.name, chip: 'ESP32-S3', screens: [],
-          outputs: hardwareOutputs,
-          setup: 'Disconnect power before connecting the display. Follow the wiring supplied with the hardware package.',
+          id: board.id, name: board.name, chip, screens: [],
+          outputs: outputsForBoard(board.id),
+          setup: fireBeetle
+            ? 'Disconnect USB and the battery before wiring. Connect board ground to both adapters. Check each adapter’s supply voltage and ribbon orientation against its markings and manual.'
+            : 'Disconnect power before connecting the display. Follow the wiring supplied with the hardware package.',
         };
         boards.push(entry);
         targets.set(board.id, board.target);
       }
       if (entry.screens.some(item => item.id === screen.id)) continue;
-      const option = { ...screen, flash: { chip: 'ESP32-S3', files: firmwareFiles, version: profile.version } };
+      const files = fireBeetle ? fireBeetleFirmwareFiles : firmwareFiles;
+      const wiring = fireBeetle ? fireBeetleSignals.map(signal => ({
+        signal, display1: profile.manifest.pins['D1_' + signal], display2: profile.manifest.pins['D2_' + signal],
+      })) : undefined;
+      const option = { ...screen, wiring, flash: { chip, files, version: profile.version } };
       entry.screens.push(option);
-      custom.set(option, profile);
+      readPackageFile.set(option, file => customFirmwareFile(build.root, build.directory, file));
     }
   }
-  return { boards, custom };
+  return { boards, readPackageFile };
 }
 
 export function getBoards() {
@@ -85,12 +102,12 @@ export function getBoard(id: string) {
 }
 
 export function resolveFirmware(boardId: string, screenId: string | undefined, file: string, version: unknown) {
-  const { boards, custom } = catalog();
+  const { boards, readPackageFile } = catalog();
   const board = boards.find(item => item.id === boardId);
   const screen = screenId ? board?.screens.find(item => item.id === screenId) : board?.screens[0];
   if (!board || !screen || !screen.flash.files.some(entry => entry.name === file) || screen.flash.version !== version) return null;
-  const profile = custom.get(screen);
-  return profile
-    ? { bytes: () => customFirmwareFile(buildDirectory, profile, file) }
+  const readFirmware = readPackageFile.get(screen);
+  return readFirmware
+    ? { bytes: () => readFirmware(file) }
     : { path: path.resolve(APP_DIR, 'firmware', board.id, screen.id, file) };
 }

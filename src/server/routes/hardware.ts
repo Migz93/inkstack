@@ -4,15 +4,28 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
 import { getScreenById } from '../../db/repos/screensRepo.js';
+import { dailyWakeDelay } from '../../hardware/dailyWake.js';
 import { getBoard, getBoards, resolveFirmware } from '../../hardware/boards.js';
 import { getHardwareSetupDefaults, getHardwareSetupPassword } from '../../hardware/setupDefaults.js';
 import { HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
 import {
-  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setWakeInterval,
+  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setDailyWake, setWakeInterval,
 } from '../../hardware/devices.js';
 import { getOutputPath } from '../../storage/paths.js';
 
 const wakeInterval = z.number().int().min(60).max(30 * 24 * 60 * 60).multipleOf(60);
+const dailyWake = z.strictObject({
+  time: z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/),
+  timezone: z.string().trim().min(1).max(100).transform((value, ctx) => {
+    try {
+      if (value.startsWith('+') || value.startsWith('-')) throw new RangeError('Expected a named time zone');
+      return new Intl.DateTimeFormat('en-GB', { timeZone: value }).resolvedOptions().timeZone;
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Choose a named time zone such as Europe/London.' });
+      return z.NEVER;
+    }
+  }),
+});
 const boardInput = z.object({ boardId: z.string(), screenId: z.string().optional(), wakeIntervalSeconds: wakeInterval.optional() });
 const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
 const checkInInput = z.object({
@@ -102,6 +115,14 @@ hardwareAdminRouter.put('/devices/:id/wake-interval', (req, res) => {
   res.json(getHardware(req.params.id));
 });
 
+hardwareAdminRouter.put('/devices/:id/daily-wake', (req, res) => {
+  if (!getHardware(req.params.id)) return res.status(404).json({ error: 'Set up a board first' });
+  const input = dailyWake.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: input.error.issues[0].message });
+  setDailyWake(req.params.id, input.data);
+  res.json(getHardware(req.params.id));
+});
+
 hardwareAdminRouter.put('/devices/:id/assignment', (req, res) => {
   const hardware = getHardware(req.params.id);
   if (!hardware) return res.status(404).json({ error: 'Set up a board first' });
@@ -144,7 +165,7 @@ firmwareRouter.post('/check-in', (req, res) => {
   const hardware = getHardware(device.deviceId)!;
   res.json({
     deviceId: device.deviceId,
-    wakeIntervalSeconds: hardware.wakeIntervalSeconds,
+    wakeIntervalSeconds: hardware.dailyWake ? dailyWakeDelay(hardware.dailyWake) : hardware.wakeIntervalSeconds,
     outputs: hardware.outputs.map(output => {
       const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;
       const screen = screenId ? getScreenById(screenId) : null;

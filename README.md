@@ -11,8 +11,9 @@ share the latest image with a display or another client.
 - **Calendar** combines iCal feeds in rolling or monthly views.
 - Each screen has its own dimensions, display rotation, optional six-colour
   output and replaceable PNG link.
-- Pair a Seeed EE04 and GooDisplay GDEP073E01 over USB to assign a screen,
-  set the board's wake interval and see whether the panel refreshed.
+- Flash and pair a Seeed EE04 with a GooDisplay panel or a FireBeetle 2 ESP32-E
+  with two Spectra 6 panels. Assign a screen to each output, set the wake
+  schedule and see whether it refreshed.
 
 ## Quick Start
 
@@ -31,8 +32,8 @@ Inkstack data in a named volume.
    Add screen**. Pick a template and dimensions, then assign sources and
    adjust the output in the screen editor.
 3. Select **Generate** on the screen card. Open its preview to view or copy the
-   image link. For an EE04, follow the USB setup guide to pair the board and
-   assign the screen.
+   image link. For a supported board, follow its USB setup guide to pair it
+   and assign the screen.
 
 ## Documentation
 
@@ -41,7 +42,8 @@ Inkstack data in a named volume.
 | [Screens and Sources](docs/screens-and-sources.md) | Screen setup, schedules, photos, weather and image links |
 | [Deployment](docs/deployment.md) | Docker storage, network access, backup and restore |
 | [EE04 USB Setup](docs/ee04-setup.md) | Flash & Pair, Wi-Fi, wake intervals and display status |
-| [Custom Hardware Profiles](docs/custom-hardware.md) | Building and using firmware for other ESP32-S3 board and panel combinations |
+| [FireBeetle USB Setup](docs/firebeetle-setup.md) | Flash & Pair and dual-panel wiring |
+| [Custom Hardware Profiles](docs/custom-hardware.md) | Building and using firmware for other ESP32 and ESP32-S3 board and panel combinations |
 | [Documentation Index](docs/README.md) | All guides and technical reference |
 | [Contributing](CONTRIBUTING.md) and [Testing](TESTING.md) | Development setup, checks and hardware verification |
 

@@ -622,14 +622,20 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert(!(await boards()).some(board => board.id === 'fixture-s3'));
     await save('PUT', '/api/settings', { allowCustomHardware: true });
     assert(!(await boards()).some(board => board.id === 'fixture-s3'));
-    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    const cache = customBuildPath(root, profile);
     await mkdir(cache, { recursive: true });
     const binary = Buffer.from([0xe9, 5, 2]);
     for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), binary);
+    const legacyCache = path.join(config, 'hardware-builds', profile.name, profile.version);
+    await mkdir(legacyCache, { recursive: true });
+    const legacyBinary = Buffer.from([0xe9, 4, 1]);
+    for (const file of firmwareFiles) await writeFile(path.join(legacyCache, file.name), legacyBinary);
     const exposed = (await boards()).find(board => board.id === 'fixture-s3').screens[0];
     assert.equal(exposed.flash.version, profile.version);
     assert.equal((await request.get(filePath)).status(), 404);
     assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), binary);
+    await rm(cache, { recursive: true });
+    assert.deepEqual(await (await request.get(filePath + '?version=' + profile.version)).body(), legacyBinary);
     const customDevice = await save('POST', '/api/devices', { name: 'Custom hardware test' });
     const hardwarePath = '/api/hardware/devices/' + customDevice.id;
     const { credential } = await save('POST', hardwarePath + '/credential', {
@@ -649,6 +655,91 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       data: { boardId: 'fixture-s3', screenId: 'fixture-panel' },
     })).status(), 400);
     await save('DELETE', '/api/devices/' + customDevice.id, {});
+  });
+
+  await t.test('bundled FireBeetle works with custom hardware disabled and reports two outputs', async () => {
+    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
+    const profileName = 'firebeetle-dual-spectra6';
+    const root = path.join(app, 'bundled-hardware');
+    const profilePath = path.join(root, profileName);
+    await mkdir(profilePath, { recursive: true });
+    for (const filename of ['profile.json', 'driver.cpp']) {
+      await copyFile(new URL('../firmware/profiles/' + profileName + '/' + filename, import.meta.url), path.join(profilePath, filename));
+    }
+    await page.getByRole('tab', { name: 'Hardware' }).click();
+    const flash = page.getByRole('button', { name: 'Flash', exact: true });
+    await page.waitForFunction(button => !button.disabled, await flash.elementHandle());
+    const profile = loadCustomProfiles(root).find(candidate => candidate.name === profileName);
+    const cache = customBuildPath(root, profile);
+    await mkdir(cache, { recursive: true });
+    for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
+    const loadBoards = async () => (await request.get('/api/hardware/boards')).json();
+    const board = (await loadBoards()).find(entry => entry.id === 'firebeetle-esp32-e');
+    const panel = board.screens[0];
+    assert.equal(panel.flash.chip, 'ESP32');
+    assert.equal(panel.flash.files.find(file => file.name === 'bootloader.bin').address, 0x1000);
+    assert.deepEqual(panel.wiring.find(row => row.signal === 'SCK'), { signal: 'SCK', display1: 18, display2: 19 });
+
+    const firmwareUrl = '/api/hardware/firmware/' + board.id + '/' + panel.id + '/application.bin?version=' + panel.flash.version;
+    assert.deepEqual(await (await request.get(firmwareUrl)).body(), Buffer.from([0xe9]));
+
+    const customRoot = path.join(config, 'hardware');
+    const customPackage = path.join(customRoot, profileName);
+    await mkdir(customPackage, { recursive: true });
+    for (const name of ['profile.json', 'driver.cpp']) await copyFile(path.join(profilePath, name), path.join(customPackage, name));
+    const customBuild = customBuildPath(customRoot, profile);
+    await mkdir(customBuild, { recursive: true });
+    for (const file of firmwareFiles) await writeFile(path.join(customBuild, file.name), Buffer.from([0xe9, 0x55]));
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    assert.equal((await loadBoards()).find(entry => entry.id === board.id).screens.length, 1);
+    assert.deepEqual(await (await request.get(firmwareUrl)).body(), Buffer.from([0xe9]));
+    await save('PUT', '/api/settings', { allowCustomHardware: false });
+
+    await flash.click();
+    const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
+    await wizard.getByRole('combobox', { name: 'Board', exact: true }).selectOption(board.id);
+    assert.equal(await wizard.getByRole('combobox', { name: 'Physical panel' }).inputValue(), panel.id);
+    await wizard.getByRole('table', { name: 'FireBeetle signal wiring' }).getByText('GPIO 18 (SCK)', { exact: true }).waitFor();
+    await wizard.getByRole('button', { name: 'Close', exact: true }).click();
+
+    const device = await save('POST', '/api/devices', { name: 'FireBeetle fixture' });
+    const hardwarePath = '/api/hardware/devices/' + device.id;
+    const screens = [];
+    for (const name of ['First panel', 'Second panel']) {
+      screens.push(await save('POST', '/api/devices/' + device.id + '/screens', {
+        name, templateId: 'calendar', width: 800, height: 480,
+      }));
+    }
+    const { credential } = await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
+    const ids = ['display-1', 'display-2'];
+    for (const [index, outputId] of ids.entries()) {
+      await save('PUT', hardwarePath + '/assignment', { outputId, screenId: screens[index].id });
+    }
+    const checkIn = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: board.id, firmwareVersion: '0.5.0-firebeetle-preview', results: [
+        { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
+        { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
+      ] },
+    });
+    assert.equal(checkIn.status(), 200);
+    assert.deepEqual((await checkIn.json()).outputs.map(output => [output.id, output.screen.id]),
+      ids.map((id, index) => [id, screens[index].id]));
+    const savedHardware = await (await request.get(hardwarePath)).json();
+    assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
+    assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
+    const dailyWake = { time: '01:00', timezone: 'Europe/London' };
+    await save('PUT', hardwarePath + '/daily-wake', dailyWake);
+    await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
+    assert.deepEqual((await (await request.get(hardwarePath)).json()).dailyWake, dailyWake);
+    await save('POST', hardwarePath + '/credential', {
+      boardId: board.id, screenId: panel.id, wakeIntervalSeconds: 1800,
+    });
+    const fixedWake = await (await request.get(hardwarePath)).json();
+    assert.equal(fixedWake.wakeIntervalSeconds, 1800);
+    assert.equal(fixedWake.dailyWake, null);
+
+    await save('DELETE', '/api/devices/' + device.id, {});
   });
 
   await t.test('board setup defaults are encrypted and omitted from settings responses', async () => {
@@ -1005,6 +1096,28 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const planned = sleeping.nextWakeAt;
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
     assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
+    await page.getByLabel('Wake schedule').selectOption('daily');
+    await page.getByLabel('Wake time').fill('01:00');
+    await page.getByLabel('Time zone').fill('Europe/London');
+    const [dailySave] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/daily-wake')),
+      page.getByRole('button', { name: 'Save daily wake' }).click(),
+    ]);
+    assert(dailySave.ok());
+    assert.deepEqual((await dailySave.json()).dailyWake, { time: '01:00', timezone: 'Europe/London' });
+    assert.equal((await request.put(hardwarePath + '/daily-wake', { data: { time: '01:00', timezone: 'Unknown/Zone' } })).status(), 400);
+    const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
+    const beforeDailyCheckIn = Date.now();
+    const dailyResponse = await (await post()).json();
+    assert(Math.abs(dailyResponse.wakeIntervalSeconds - dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, beforeDailyCheckIn)) <= 60);
+    await page.getByLabel('Wake schedule').selectOption('interval');
+    const [fixedSave] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
+      page.getByRole('button', { name: 'Save wake interval' }).click(),
+    ]);
+    assert.equal((await fixedSave.json()).dailyWake, null);
+    assert.equal((await (await post({ ...bench, sleepSeconds: 172800 })).json()).wakeIntervalSeconds, 172800);
+
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
     await page.getByRole('region', { name: 'Device connection' }).getByText('Offline', { exact: true }).waitFor();

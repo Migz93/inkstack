@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "board": {
+    "id": "firebeetle-esp32-e",
+    "name": "DFRobot FireBeetle 2 ESP32-E",
+    "target": "firebeetle-esp32-e",
+    "psram": "disabled"
+  },
+  "screen": {
+    "id": "waveshare-dual-spectra6",
+    "name": "2 × Waveshare 7.3-inch Spectra 6 (E)",
+    "width": 800,
+    "height": 480,
+    "connector": "Two SPI adapters"
+  },
+  "pins": {
+    "D1_SCK": 18,
+    "D1_MOSI": 23,
+    "D1_CS": 13,
+    "D1_DC": 14,
+    "D1_RST": 21,
+    "D1_BUSY": 4,
+    "D2_SCK": 19,
+    "D2_MOSI": 22,
+    "D2_CS": 15,
+    "D2_DC": 25,
+    "D2_RST": 26,
+    "D2_BUSY": 17
+  },
+  "driver": "source"
+}

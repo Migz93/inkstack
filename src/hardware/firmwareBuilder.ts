@@ -2,25 +2,23 @@ import { execFile } from 'node:child_process';
 import { chmod, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { customBuildPath, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
+import { customBuildPath, fireBeetleBoardId, fireBeetleOutputs, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
 
 const exec = promisify(execFile);
-const input = '/profiles';
-const output = '/builds';
+const packages = '/packages';
 const sketch = '/src/inkstack_ee04';
 const libraries = '/opt/inkstack-libraries';
 const bootApp = '/opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin';
-const failed = new Map<string, number>();
-const reportedInvalid = new Set<string>();
 
 async function compile(profile: CustomProfile) {
   const { board, screen, pins } = profile.manifest;
+  const fireBeetle = board.target === fireBeetleBoardId;
+  const outputs = fireBeetle ? fireBeetleOutputs.map(output => output.id) : ['display'];
   const temporary = await mkdtemp('/tmp/inkstack-hardware-');
   const source = path.join(temporary, 'inkstack_ee04');
   const binaries = path.join(temporary, 'output');
-  const destination = customBuildPath(output, profile);
+  const destination = customBuildPath(packages, profile);
   const parent = path.dirname(destination);
   let pending: string | undefined;
   try {
@@ -28,21 +26,41 @@ async function compile(profile: CustomProfile) {
     await writeFile(path.join(source, 'BoardProfile.h'), [
       '#pragma once',
       'constexpr char BOARD_ID[] = "' + board.id + '";',
-      'constexpr const char *BOARD_OUTPUTS[] = { "display" };',
+      'constexpr const char *BOARD_OUTPUTS[] = { ' + outputs.map(id => JSON.stringify(id)).join(', ') + ' };',
+      ...(fireBeetle ? ['#define INKSTACK_FILE_PANEL'] : []),
       ...Object.entries(pins).map(([key, gpio]) => 'constexpr int GPIO_' + key + ' = ' + gpio + ';'),
       '',
     ].join('\n'));
     const panelHeader = ['#pragma once', '#include <Arduino.h>',
       'constexpr int PANEL_WIDTH = ' + screen.width + ';',
       'constexpr int PANEL_HEIGHT = ' + screen.height + ';',
-      'bool refreshPanel(uint8_t *png, int size, bool lowBattery);', ''].join('\n');
+      'bool refreshPanel(uint8_t *png, int size, bool lowBattery);',
+      ...(fireBeetle ? [
+        'bool refreshPanelFile(const char *filename, size_t output, bool lowBattery);',
+      ] : []), ''].join('\n');
     await writeFile(path.join(source, 'Panel.h'), panelHeader);
     if (profile.source) await writeFile(path.join(source, 'DisplayDriver.cpp'), profile.source);
+    if (fireBeetle) {
+      // Retain Arduino's 4 MiB partition offsets. Reserve its filesystem for image scratch space.
+      await writeFile(path.join(source, 'partitions.csv'), [
+        '# Name, Type, SubType, Offset, Size',
+        'nvs,data,nvs,0x9000,0x5000',
+        'otadata,data,ota,0xe000,0x2000',
+        'app0,app,ota_0,0x10000,0x140000',
+        'app1,app,ota_1,0x150000,0x140000',
+        'inktmp,data,littlefs,0x290000,0x160000',
+        'coredump,data,coredump,0x3f0000,0x10000',
+        '',
+      ].join('\n'));
+    }
 
     const psram = board.psram === 'qspi' ? 'enabled' : board.psram;
-    const fqbn = board.target === 'xiao-esp32-s3-plus'
-      ? 'esp32:esp32:XIAO_ESP32S3_Plus:PSRAM=' + psram
-      : 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PSRAM=' + psram;
+    const targets = {
+      'xiao-esp32-s3-plus': 'esp32:esp32:XIAO_ESP32S3_Plus:PSRAM=' + psram,
+      'esp32-s3': 'esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PSRAM=' + psram,
+      'firebeetle-esp32-e': 'esp32:esp32:firebeetle32',
+    };
+    const fqbn = targets[board.target];
     await exec('arduino-cli', ['compile', '--fqbn', fqbn, '--jobs', '2',
       '--library', path.join(libraries, 'Seeed_GFX2'), '--library', path.join(libraries, 'PNGdec'),
       '--build-property', 'compiler.cpp.extra_flags=-DPNG_MAX_BUFFERED_PIXELS=16384',
@@ -51,7 +69,7 @@ async function compile(profile: CustomProfile) {
 
     await mkdir(parent, { recursive: true });
     if (!lstatSync(parent).isDirectory()) throw new Error('Invalid build directory');
-    if (hasBuiltFirmware(output, profile)) return;
+    if (hasBuiltFirmware(destination)) return;
     pending = await mkdtemp(path.join(parent, '.build-'));
     for (const { name } of firmwareFiles) {
       const file = name === 'boot-app.bin' ? bootApp : path.join(binaries, 'inkstack_ee04.ino.' +
@@ -63,7 +81,12 @@ async function compile(profile: CustomProfile) {
       await copyFile(path.join(libraries, library, 'LICENSE'), path.join(pending, library + '-LICENSE.txt'));
     }
     await chmod(pending, 0o755);
-    await rename(pending, destination);
+    try {
+      await rename(pending, destination);
+    } catch (error) {
+      if (hasBuiltFirmware(destination)) return;
+      throw error;
+    }
     pending = undefined;
     console.log('Built firmware for ' + profile.name);
   } finally {
@@ -72,26 +95,27 @@ async function compile(profile: CustomProfile) {
   }
 }
 
-for (;;) {
-  const invalidNames = new Set<string>();
-  const profiles = loadCustomProfiles(input, (name, error) => {
-    invalidNames.add(name);
-    if (!reportedInvalid.has(name)) console.error('Invalid hardware package ' + name + ':', error);
-  });
-  reportedInvalid.clear();
-  for (const name of invalidNames) reportedInvalid.add(name);
-
-  for (const profile of profiles) {
-    if (hasBuiltFirmware(output, profile) || Date.now() < (failed.get(profile.version) ?? 0)) continue;
-    try {
-      console.log('Building firmware for ' + profile.name);
+const [name, extra] = process.argv.slice(2);
+if (!name || extra !== undefined || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
+  console.error('Usage: firmware-builder <profile-directory-name>');
+  process.exitCode = 2;
+} else {
+  try {
+    const profile = loadCustomProfiles(packages, (invalidName, error) => {
+      if (invalidName === name) throw error;
+    }).find(candidate => candidate.name === name);
+    if (!profile) throw new Error('No profile directory named ' + name + ' in ' + packages);
+    const destination = customBuildPath(packages, profile);
+    if (hasBuiltFirmware(destination)) {
+      console.log('Firmware already built for ' + name);
+    } else {
+      console.log('Building firmware for ' + name);
       await compile(profile);
-      failed.delete(profile.version);
-    } catch (error) {
-      failed.set(profile.version, Date.now() + 5 * 60_000);
-      const details = (error as { stderr?: string }).stderr;
-      console.error('Could not build firmware for ' + profile.name, details?.slice(-4000) || String(error));
     }
+    console.log('Firmware bundle: ' + destination);
+  } catch (error) {
+    const details = (error as { stderr?: string }).stderr;
+    console.error('Could not build firmware for ' + name, details?.slice(-4000) || String(error));
+    process.exitCode = 1;
   }
-  await setTimeout(10_000);
 }

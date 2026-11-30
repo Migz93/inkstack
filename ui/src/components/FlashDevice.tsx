@@ -203,7 +203,9 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
         const previous = await api.getHardware(deviceId);
         checkInTarget.current = { lastSeenAt: previous?.lastSeenAt ?? null, useSavedSettings: false };
         if (!credential.current) {
-          credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id, wakeIntervalSeconds)).credential;
+          credential.current = (await api.createDeviceCredential(
+            deviceId, board.id, screen.id, previous?.dailyWake ? undefined : wakeIntervalSeconds,
+          )).credential;
           onConnection(await api.getHardware(deviceId));
         }
         return credential.current;
@@ -352,7 +354,8 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
             ) : (
               <form onSubmit={submit} className="space-y-3">
                 <div className="space-y-1 text-sm text-muted-foreground">
-                  <p>Connect the board with a USB data cable. Attach its Wi-Fi antenna and use a 2.4 GHz network.</p>
+                  <p>Connect the board with a USB data cable and use a 2.4 GHz network.
+                    {board?.id === 'seeed-ee04' && ' Attach its Wi-Fi antenna.'}</p>
                   {completedFlash ? <p>Firmware is already installed. Select the board’s current USB port to update Wi-Fi.</p>
                     : <p>Keep the cable connected while writing firmware.{alreadyPaired && ' Provisioning may replace this device’s pairing.'}</p>}
                 </div>
@@ -370,6 +373,8 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
             ))}
             {error && <div role="alert" className="space-y-2 text-sm text-destructive">
               <p>{error}</p>
+              {step === 'flash' && stage === 'setup' && !completedFlash && board?.id === 'firebeetle-esp32-e' &&
+                <p>If the flasher cannot connect to the bootloader, connect D5 (GPIO0) to GND, press RST and retry. Remove the jumper once the chip is detected.</p>}
               {step === 'flash' && stage === 'setup' && completedFlash && <p>Close other serial monitors. Press Reset once, wait for USB to reconnect, then retry using the current port. You do not need to flash again.</p>}
             </div>}
             {step === 'flash' && (

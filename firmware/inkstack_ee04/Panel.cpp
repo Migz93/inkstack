@@ -2,12 +2,26 @@
 
 #include <PNGdec.h>
 #include "DisplayDriver.h"
+#include "BoardProfile.h"
+
+#ifdef INKSTACK_FILE_PANEL
+#include <LittleFS.h>
+#endif
+
+#ifdef INKSTACK_FILE_PANEL
+void selectDisplayOutput(size_t output);
+void cancelDisplay();
+#endif
 
 namespace {
 
 PNG decoder;
 uint16_t row[PANEL_WIDTH];
+#ifdef INKSTACK_FILE_PANEL
+File imageFile;
+#else
 bool initialized = false;
+#endif
 
 struct DrawState {
   bool lowBattery;
@@ -44,21 +58,67 @@ int drawLine(PNGDRAW *line) {
   return 1;
 }
 
-}  // namespace
-
-bool refreshPanel(uint8_t *png, int size, bool lowBattery) {
-  // Inkstack publishes non-interlaced, 8-bit PNGs. Check the IHDR before decoding.
+bool validHeader(const uint8_t *png) {
+  // Inkstack publishes non-interlaced, 8-bit PNGs.
   static constexpr uint8_t HEADER[] = {
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R',
     0, 0, PANEL_WIDTH >> 8, PANEL_WIDTH & 255, 0, 0, PANEL_HEIGHT >> 8, PANEL_HEIGHT & 255, 8,
   };
-  if (size < 33 || memcmp(png, HEADER, sizeof(HEADER)) != 0 || png[28] != 0 ||
-      decoder.openRAM(png, size, drawLine) != PNG_SUCCESS) return false;
+  return memcmp(png, HEADER, sizeof(HEADER)) == 0 && png[28] == 0;
+}
 
-  if (!initialized) initialized = beginDisplay();
+bool decodeRows(bool lowBattery) {
   DrawState state{lowBattery};
-  const bool decoded = initialized && decoder.decode(&state, PNG_CHECK_CRC) == PNG_SUCCESS &&
-                       state.lines == PANEL_HEIGHT;
+  return decoder.decode(&state, PNG_CHECK_CRC) == PNG_SUCCESS && state.lines == PANEL_HEIGHT;
+}
+
+#ifdef INKSTACK_FILE_PANEL
+void *openImage(const char *filename, int32_t *size) {
+  imageFile = LittleFS.open(filename, FILE_READ);
+  if (!imageFile) return nullptr;
+  *size = imageFile.size();
+  return &imageFile;
+}
+
+void closeImage(void *handle) {
+  static_cast<File *>(handle)->close();
+}
+
+int32_t readImage(PNGFILE *file, uint8_t *buffer, int32_t length) {
+  return static_cast<File *>(file->fHandle)->read(buffer, length);
+}
+
+int32_t seekImage(PNGFILE *file, int32_t position) {
+  return static_cast<File *>(file->fHandle)->seek(position) ? position : -1;
+}
+#endif
+
+}  // namespace
+
+#ifdef INKSTACK_FILE_PANEL
+bool refreshPanelFile(const char *filename, size_t output, bool lowBattery) {
+  uint8_t header[33];
+  auto file = LittleFS.open(filename, FILE_READ);
+  if (!file || file.read(header, sizeof(header)) != sizeof(header) || !validHeader(header)) return false;
+  file.close();
+  if (decoder.open(filename, openImage, closeImage, readImage, seekImage, drawLine) != PNG_SUCCESS) {
+    if (imageFile) imageFile.close();
+    return false;
+  }
+
+  selectDisplayOutput(output);
+  const bool decoded = beginDisplay() && decodeRows(lowBattery);
+  decoder.close();
+  if (decoded) return finishDisplay();
+  cancelDisplay();
+  return false;
+}
+#else
+bool refreshPanel(uint8_t *png, int size, bool lowBattery) {
+  if (size < 33 || !validHeader(png) || decoder.openRAM(png, size, drawLine) != PNG_SUCCESS) return false;
+  if (!initialized) initialized = beginDisplay();
+  const bool decoded = initialized && decodeRows(lowBattery);
   decoder.close();
   return decoded && finishDisplay();
 }
+#endif
