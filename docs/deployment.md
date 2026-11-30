@@ -28,11 +28,12 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
   Compose files, active profiles, environment file paths and overrides. Use a
   deployment-local override for the tested image. Verify the effective service
   resolves to that exact image and recreate with pulls and builds disabled.
+- Before stopping live, verify the recorded prior image ID resolves locally.
+  Keep that image available until replacement passes verification.
 - Assess schema changes and record how to recover with a compatible image or
   [data backup](#backup-and-restore). Obtain the owner's decision if recovery
   is unverified or a restore is needed.
-- Preserve deployment-specific labels. Follow the local runbook for any host
-  backup integration.
+- Record the expected deployment labels from the live container and any owner-approved changes. Follow the local runbook for host backup integration.
 - Recreate only the rebuild under its live name using the recorded settings.
   Preserve its persistent mounts and keep the original Inkstack service
   separate. Verify the image ID, Docker and HTTP health, admin access, and the
