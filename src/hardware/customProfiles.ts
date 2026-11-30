@@ -92,6 +92,8 @@ export interface CustomProfile {
 
 // Change this when the shared firmware, its tools or the driver interface changes.
 const firmwareBuildVersion = 'inkstack-esp32s3-sleep-v2';
+// Change this when the FireBeetle-only build layout or driver interface changes.
+const fireBeetleBuildVersion = 'inkstack-firebeetle-v1';
 const firmwareMaxBytes = 4 * 1024 * 1024;
 
 function boundedFile(location: string, limit: number): Buffer {
@@ -125,7 +127,9 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
       if (!lstatSync(directory).isDirectory()) continue;
       const manifest = profileSchema.parse(JSON.parse(boundedFile(path.join(directory, 'profile.json'), 16 * 1024).toString('utf8')));
       const source = manifest.driver === 'source' ? boundedFile(path.join(directory, 'driver.cpp'), 128 * 1024) : null;
-      const hash = createHash('sha256').update(manifest.board.target === fireBeetleBoardId ? 'inkstack-firebeetle-v1' : firmwareBuildVersion).update(JSON.stringify(manifest)).update('\0');
+      const hash = createHash('sha256').update(firmwareBuildVersion);
+      if (manifest.board.target === fireBeetleBoardId) hash.update('\0').update(fireBeetleBuildVersion);
+      hash.update(JSON.stringify(manifest)).update('\0');
       if (source) hash.update(source);
       profiles.push({ name, manifest, source, version: hash.digest('hex') });
     } catch (error) {
