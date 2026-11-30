@@ -25,9 +25,9 @@ export const fireBeetleSignals = ['SCK', 'MOSI', 'CS', 'DC', 'RST', 'BUSY'] as c
 const fireBeetleOutputGpios = [2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27];
 const fireBeetleInputOnlyGpios = [34, 35, 36, 39];
 
-const profileId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
+export const profileId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 const label = z.string().trim().min(1).max(120);
-const profileSchema = z.strictObject({
+export const profileSchema = z.strictObject({
   version: z.literal(1),
   board: z.strictObject({
     id: profileId,
@@ -127,16 +127,20 @@ export function loadCustomProfiles(root: string, invalid?: (name: string, error:
       if (!lstatSync(directory).isDirectory()) continue;
       const manifest = profileSchema.parse(JSON.parse(boundedFile(path.join(directory, 'profile.json'), 16 * 1024).toString('utf8')));
       const source = manifest.driver === 'source' ? boundedFile(path.join(directory, 'driver.cpp'), 128 * 1024) : null;
-      const hash = createHash('sha256').update(firmwareBuildVersion);
-      if (manifest.board.target === fireBeetleBoardId) hash.update('\0').update(fireBeetleBuildVersion);
-      hash.update(JSON.stringify(manifest)).update('\0');
-      if (source) hash.update(source);
-      profiles.push({ name, manifest, source, version: hash.digest('hex') });
+      profiles.push({ name, manifest, source, version: profileVersion(manifest, source) });
     } catch (error) {
       invalid?.(name, error);
     }
   }
   return profiles;
+}
+
+export function profileVersion(manifest: CustomManifest, source: Buffer | null) {
+  const hash = createHash('sha256').update(firmwareBuildVersion);
+  if (manifest.board.target === fireBeetleBoardId) hash.update('\0').update(fireBeetleBuildVersion);
+  hash.update(JSON.stringify(manifest)).update('\0');
+  if (source) hash.update(source);
+  return hash.digest('hex');
 }
 
 export function customBuildPath(root: string, profile: CustomProfile) {

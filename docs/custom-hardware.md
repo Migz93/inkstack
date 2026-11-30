@@ -1,8 +1,32 @@
 # Custom hardware profiles
 
 Inkstack ships its EE04 and GDEP073E01 firmware with the main image. An optional
-firmware builder compiles custom ESP32-S3 board and panel combinations with the
+firmware builder compiles custom ESP32 and ESP32-S3 board and panel combinations with the
 same Inkstack Wi-Fi, image delivery, and sleep code.
+
+## Edit GPIO Wiring in Inkstack
+
+Enable **Allow custom hardware profiles** under **Settings → General → Custom
+Plugins**. Open a device and choose **Hardware → Flash → Build custom wiring**.
+Pick the bundled FireBeetle template or an installed source-driver profile
+with named GPIOs. Each profile uses the same board, panel dimensions and driver
+as its template. Choose a new ID and adjust the signal pin numbers.
+
+Enter the directories on the Docker host that Inkstack reads as
+\`/config/hardware\` and \`/config/hardware-builds\`. For the standard override,
+the defaults match the directories beside the Compose file. For a direct
+\`/config\` bind, use the \`hardware\` and \`hardware-builds\` directories inside
+that bind's host path. The profile directory must be writable by the terminal
+user and the build directory by UID 1000.
+
+Select **Generate Docker command** and copy the whole command into a Linux
+shell in the matching Inkstack checkout. The command carries the profile JSON
+and driver source, builds the local compiler image, and runs one container. It
+installs the profile after the expected build succeeds. An identical command
+can be retried and an existing profile with different contents is preserved.
+You can build on another Linux Docker host and copy both directory trees
+back into place. Use **Check for compiled firmware** in Flash & Pair
+to select the matching profile before continuing.
 
 ## Build Firmware When Needed
 
@@ -71,7 +95,7 @@ supply and logic voltage, and ribbon orientation against the physical
 hardware. The profile records the signal wiring only. Verify both panels on
 the bench before relying on the preview for unattended operation.
 
-For a wiring variant, copy the profile to a new directory, give the panel a
+For a wiring variant, use the GPIO editor above or copy the profile to a new directory, give the panel a
 new `screen.id`, and edit the `D1_*` and `D2_*` GPIO values under `pins`.
 Keep the FireBeetle board ID and target. Rebuild and select the new panel
 profile to flash the changed wiring. The FireBeetle firmware refreshes one

@@ -4,6 +4,8 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getDeviceById } from '../../db/repos/devicesRepo.js';
 import { getScreenById } from '../../db/repos/screensRepo.js';
+import { getSetting } from '../../db/repos/settingsRepo.js';
+import { createBuildPlan, wiringTemplates, wiringPlanInput } from '../../hardware/profilePlans.js';
 import { getBoard, getBoards, resolveFirmware } from '../../hardware/boards.js';
 import { getHardwareSetupDefaults, getHardwareSetupPassword } from '../../hardware/setupDefaults.js';
 import { HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
@@ -39,6 +41,23 @@ hardwareAdminRouter.use((_req, res, next) => {
 });
 
 hardwareAdminRouter.get('/boards', (_req, res) => res.json(getBoards()));
+hardwareAdminRouter.get('/wiring-templates', (_req, res) => {
+  const enabled = Boolean(getSetting('allowCustomHardware'));
+  res.json({
+    enabled,
+    templates: enabled ? wiringTemplates().map(({ id, profile: { manifest } }) => ({
+      id, board: manifest.board.name, panel: manifest.screen.name, pins: manifest.pins,
+    })) : [],
+  });
+});
+hardwareAdminRouter.post('/wiring-build-plan', (req, res) => {
+  if (!getSetting('allowCustomHardware')) return res.status(403).json({ error: 'Enable custom hardware profiles in Settings first.' });
+  const input = wiringPlanInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: input.error.issues[0].message });
+  const plan = createBuildPlan(input.data);
+  if ('error' in plan) return res.status(400).json(plan);
+  res.json(plan);
+});
 hardwareAdminRouter.get('/setup-defaults', (_req, res) => res.json(getHardwareSetupDefaults()));
 hardwareAdminRouter.post('/setup-defaults/password', (req, res) => {
   const ssid = z.string().min(1).max(32).safeParse(req.body?.ssid);

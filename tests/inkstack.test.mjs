@@ -72,6 +72,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
     symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
+    symlink(path.join(workspace, 'firmware/profiles'), path.join(app, 'hardware-templates')),
     symlink(path.join(workspace, 'migrations'), path.join(app, 'migrations')),
     symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
   ]);
@@ -739,6 +740,60 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(wrongNetwork.status(), 409);
     assert(!JSON.stringify(await wrongNetwork.json()).includes('fixture password'));
     await page.goto(returnTo);
+  });
+
+  await t.test('Flash & Pair edits pins, generates a command and selects the exact resulting build', async () => {
+    const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
+    await page.getByRole('tab', { name: 'Hardware' }).click();
+    const flash = page.getByRole('button', { name: 'Flash', exact: true });
+    await flash.click();
+    const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
+    const editor = wizard.getByText('Build custom wiring', { exact: true });
+    await editor.click();
+    await wizard.getByText(/save Allow custom hardware profiles/).waitFor();
+    const planPath = '/api/hardware/wiring-build-plan';
+    assert.equal((await request.post(planPath, { data: {} })).status(), 403);
+    await editor.click();
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    await editor.click();
+    const pins = wizard.getByLabel('Display 1 CS', { exact: true });
+    assert.equal(await pins.inputValue(), '13');
+    await wizard.getByLabel('Profile name').fill('Different panel wiring');
+    await wizard.getByLabel('Profile ID').fill('different-panel-wiring');
+    await pins.fill('18');
+    const generate = wizard.getByRole('button', { name: 'Generate Docker command' });
+    await generate.click();
+    await wizard.getByRole('alert').getByText(/Choose an available FireBeetle GPIO/).waitFor();
+    await pins.fill('16');
+    const planResponse = page.waitForResponse(response => response.url().endsWith(planPath) && response.ok());
+    await generate.click();
+    const { command, version } = await (await planResponse).json();
+    assert.equal(await wizard.getByLabel('Docker build command').inputValue(), command);
+    assert.match(command, /"D1_CS": 16/);
+    assert.match(command, /docker run --rm/);
+    const check = wizard.getByRole('button', { name: 'Check for compiled firmware' });
+    await check.click();
+    await wizard.getByText(/This build is not available yet/).waitFor();
+
+    const profileRoot = path.join(config, 'hardware');
+    const packagePath = path.join(profileRoot, 'different-panel-wiring');
+    await mkdir(packagePath);
+    const json = command.split("<<'INKSTACK_PROFILE'\n")[1].split('\nINKSTACK_PROFILE')[0];
+    const driver = command.split("<<'INKSTACK_DRIVER'\n")[1].split('\nINKSTACK_DRIVER')[0];
+    await writeFile(path.join(packagePath, 'profile.json'), json);
+    await writeFile(path.join(packagePath, 'driver.cpp'), Buffer.from(driver, 'base64'));
+    const profile = loadCustomProfiles(profileRoot).find(candidate => candidate.name === 'different-panel-wiring');
+    assert.equal(profile.version, version);
+    const cache = customBuildPath(path.join(config, 'hardware-builds'), profile);
+    await mkdir(cache, { recursive: true });
+    for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
+    await check.click();
+    await wizard.getByText('Firmware is ready and selected in Flash & Pair.').waitFor();
+    assert.equal(await wizard.getByRole('combobox', { name: 'Board', exact: true }).inputValue(), 'firebeetle-esp32-e');
+    assert.equal(await wizard.getByRole('combobox', { name: 'Physical panel', exact: true }).inputValue(), 'different-panel-wiring');
+    await wizard.getByRole('table', { name: 'FireBeetle signal wiring' }).getByText('GPIO 16', { exact: true }).waitFor();
+    await wizard.getByRole('button', { name: 'Close', exact: true }).click();
+    await save('PUT', '/api/settings', { allowCustomHardware: false });
   });
 
   await t.test('EE04 checks in, fetches its assigned PNG and reports the result', async () => {
