@@ -64,6 +64,12 @@ docker stop inkstack-smoke-example
 docker rm inkstack-smoke-example
 ```
 
+## Docker cleanup after validation
+
+Follow [Docker cleanup at task closeout](AGENTS.md#docker-cleanup-at-task-closeout) for the smoke image and any disposable Samba fixture containers, images, volumes and network created for the run. The smoke container's `/config` is tmpfs. Preserve the original service, the rebuild's persistent data and the retained legacy development home.
+
+For [custom firmware builds](docs/custom-hardware.md#build-firmware-when-needed), record the temporary builder container and image tag and any separately tagged compile image. Keep the profile sources and required compiled output. Stop and remove the temporary builder after the outputs are verified, then remove its unused task images. Include Arduino toolchain and download layers in the builder cache review.
+
 ## Physical EE04 Validation
 
 The simulation covers the wizard and server, including a lost USB

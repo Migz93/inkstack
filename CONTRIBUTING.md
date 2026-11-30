@@ -34,7 +34,7 @@ for the host launcher and setup.
 
 Stop preview processes and check for concurrent use before running
 `python3 .devcontainer/manage.py down`. This removes the devcontainer and
-its two disposable dependency volumes.
+its two disposable dependency volumes. Follow [Docker cleanup at task closeout](AGENTS.md#docker-cleanup-at-task-closeout) for generated devcontainer images and builder cache. Preserve the retained legacy development home under its owner-release rule.
 
 ## Testing and Documentation
 
