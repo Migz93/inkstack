@@ -13,9 +13,9 @@ with named GPIOs. Each profile uses the same board, panel dimensions and driver
 as its template. Choose a new ID and adjust the signal pin numbers.
 
 Enter the directories on the Docker host that Inkstack reads as
-\`/config/hardware\` and \`/config/hardware-builds\`. For the standard override,
+`/config/hardware` and `/config/hardware-builds`. For the standard override,
 the defaults match the directories beside the Compose file. For a direct
-\`/config\` bind, use the \`hardware\` and \`hardware-builds\` directories inside
+`/config` bind, use the `hardware` and `hardware-builds` directories inside
 that bind's host path. The profile directory must be writable by the terminal
 user and the build directory by UID 1000.
 
@@ -95,8 +95,8 @@ supply and logic voltage, and ribbon orientation against the physical
 hardware. The profile records the signal wiring only. Verify both panels on
 the bench before relying on the preview for unattended operation.
 
-For a wiring variant, use the GPIO editor above or copy the profile to a new directory, give the panel a
-new `screen.id`, and edit the `D1_*` and `D2_*` GPIO values under `pins`.
+For a wiring variant, use the GPIO editor above. To edit the files manually,
+copy the profile to a new directory, give the panel a new `screen.id`, and edit the `D1_*` and `D2_*` GPIO values under `pins`.
 Keep the FireBeetle board ID and target. Rebuild and select the new panel
 profile to flash the changed wiring. The FireBeetle firmware refreshes one
 panel at a time and stages each changed PNG in a dedicated flash filesystem.
