@@ -1,8 +1,9 @@
 # Custom hardware profiles
 
-Inkstack ships its EE04 and GDEP073E01 firmware with the main image. An optional
-firmware builder compiles custom ESP32 and ESP32-S3 board and panel combinations with the
-same Inkstack Wi-Fi, image delivery, and sleep code.
+Inkstack ships firmware for the [EE04 with GooDisplay](ee04-setup.md) and the
+[FireBeetle with two Spectra 6 panels](firebeetle-setup.md). The optional
+firmware builder compiles other ESP32 and ESP32-S3 board and panel
+combinations with the same Wi-Fi, image delivery, and sleep code.
 
 ## Install a Package
 
@@ -66,33 +67,14 @@ The compiler exits after writing the binaries and licence files inside that
 package. Copy or archive the entire `my-panel` directory for installation.
 Remove the unused builder image after verifying the bundle.
 
-## FireBeetle 2 ESP32-E with two Spectra 6 panels
+## FireBeetle Wiring Variants
 
-The [preview profile](../firmware/profiles/firebeetle-dual-spectra6/profile.json)
-uses two 800 × 480 Waveshare-compatible panels and the recorded wiring from
-the original Inkstack firmware. Copy the complete
-`firmware/profiles/firebeetle-dual-spectra6` directory into
-`hardware-profiles` and use `firebeetle-dual-spectra6` as the build argument.
-In Flash & Pair, select **DFRobot FireBeetle 2 ESP32-E** to see the two
-signal maps, including each GPIO and its board label where available.
-
-Before reconnecting power, verify the adapter's power and ground terminals,
-supply and logic voltage, and ribbon orientation against the physical
-hardware. The profile records the signal wiring only. Verify both panels on
-the bench before relying on the preview for unattended operation.
-
-For a wiring variant, copy the source profile to a new directory, give the
-panel a new `screen.id`, and edit the `D1_*` and `D2_*` GPIO values under
-`pins`. Keep the FireBeetle board ID and target. Build a new package and
-select the new panel profile to flash the changed wiring. The FireBeetle firmware refreshes one
-panel at a time and stages each changed PNG in a dedicated flash filesystem.
-Flashing this profile reserves the board's standard filesystem partition for
-that scratch space. Back up any data stored in that partition before flashing.
-
-After pairing, assign separate Inkstack screens to **Display 1** and
-**Display 2**. Generate distinguishable 800 × 480 images, verify both
-refreshes and their individual status, then wait for a scheduled wake and
-check that a changed image updates only the assigned panel.
+The [bundled FireBeetle profile](../firmware/profiles/firebeetle-dual-spectra6/profile.json)
+uses the two-panel wiring shown in Flash & Pair. For a different pin map,
+copy the source profile to a new directory, give the panel a new `screen.id`,
+and edit the `D1_*` and `D2_*` GPIO values under `pins`. Keep the FireBeetle
+board ID and target. Build and install the package, then select your custom
+panel profile. The built-in profile remains available with its original wiring.
 
 ## Create a Profile
 

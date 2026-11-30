@@ -43,6 +43,10 @@ ENV HOME=/tmp
 USER node
 ENTRYPOINT ["node", "dist/hardware/firmwareBuilder.js"]
 
+FROM firmware-builder AS firebeetle-firmware
+COPY --chown=node:node firmware/profiles/firebeetle-dual-spectra6 /packages/firebeetle-dual-spectra6
+RUN --network=none node dist/hardware/firmwareBuilder.js firebeetle-dual-spectra6
+
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
 COPY ui/package*.json ./
@@ -69,6 +73,7 @@ RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=firmware /out ./firmware
+COPY --from=firebeetle-firmware /packages ./bundled-hardware
 USER node
 EXPOSE 9305
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s \

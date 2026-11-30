@@ -657,16 +657,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await save('DELETE', '/api/devices/' + customDevice.id, {});
   });
 
-  await t.test('FireBeetle advertises its flash layout and reports two independent outputs', async () => {
+  await t.test('bundled FireBeetle works with custom hardware disabled and reports two outputs', async () => {
     const { loadCustomProfiles, customBuildPath, firmwareFiles } = await import('../dist/hardware/customProfiles.js');
     const profileName = 'firebeetle-dual-spectra6';
-    const root = path.join(config, 'hardware');
+    const root = path.join(app, 'bundled-hardware');
     const profilePath = path.join(root, profileName);
     await mkdir(profilePath, { recursive: true });
     for (const filename of ['profile.json', 'driver.cpp']) {
       await copyFile(new URL('../firmware/profiles/' + profileName + '/' + filename, import.meta.url), path.join(profilePath, filename));
     }
-    await save('PUT', '/api/settings', { allowCustomHardware: true });
     await page.getByRole('tab', { name: 'Hardware' }).click();
     const flash = page.getByRole('button', { name: 'Flash', exact: true });
     await page.waitForFunction(button => !button.disabled, await flash.elementHandle());
@@ -674,12 +673,27 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const cache = customBuildPath(root, profile);
     await mkdir(cache, { recursive: true });
     for (const file of firmwareFiles) await writeFile(path.join(cache, file.name), Buffer.from([0xe9]));
-    const boards = await (await request.get('/api/hardware/boards')).json();
-    const board = boards.find(entry => entry.id === 'firebeetle-esp32-e');
+    const loadBoards = async () => (await request.get('/api/hardware/boards')).json();
+    const board = (await loadBoards()).find(entry => entry.id === 'firebeetle-esp32-e');
     const panel = board.screens[0];
     assert.equal(panel.flash.chip, 'ESP32');
     assert.equal(panel.flash.files.find(file => file.name === 'bootloader.bin').address, 0x1000);
     assert.deepEqual(panel.wiring.find(row => row.signal === 'SCK'), { signal: 'SCK', display1: 18, display2: 19 });
+
+    const firmwareUrl = '/api/hardware/firmware/' + board.id + '/' + panel.id + '/application.bin?version=' + panel.flash.version;
+    assert.deepEqual(await (await request.get(firmwareUrl)).body(), Buffer.from([0xe9]));
+
+    const customRoot = path.join(config, 'hardware');
+    const customPackage = path.join(customRoot, profileName);
+    await mkdir(customPackage, { recursive: true });
+    for (const name of ['profile.json', 'driver.cpp']) await copyFile(path.join(profilePath, name), path.join(customPackage, name));
+    const customBuild = customBuildPath(customRoot, profile);
+    await mkdir(customBuild, { recursive: true });
+    for (const file of firmwareFiles) await writeFile(path.join(customBuild, file.name), Buffer.from([0xe9, 0x55]));
+    await save('PUT', '/api/settings', { allowCustomHardware: true });
+    assert.equal((await loadBoards()).find(entry => entry.id === board.id).screens.length, 1);
+    assert.deepEqual(await (await request.get(firmwareUrl)).body(), Buffer.from([0xe9]));
+    await save('PUT', '/api/settings', { allowCustomHardware: false });
 
     await flash.click();
     const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
@@ -701,7 +715,6 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     for (const [index, outputId] of ids.entries()) {
       await save('PUT', hardwarePath + '/assignment', { outputId, screenId: screens[index].id });
     }
-    await save('PUT', '/api/settings', { allowCustomHardware: false });
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
       data: { boardId: board.id, firmwareVersion: '0.5.0-firebeetle-preview', results: [
