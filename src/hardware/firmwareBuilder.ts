@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { chmod, copyFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { customBuildPath, firmwareFiles, hasBuiltFirmware, loadCustomProfiles, type CustomProfile } from './customProfiles.js';
 
@@ -12,8 +11,6 @@ const output = '/builds';
 const sketch = '/src/inkstack_ee04';
 const libraries = '/opt/inkstack-libraries';
 const bootApp = '/opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin';
-const failed = new Map<string, number>();
-const reportedInvalid = new Set<string>();
 
 async function compile(profile: CustomProfile) {
   const { board, screen, pins } = profile.manifest;
@@ -63,7 +60,12 @@ async function compile(profile: CustomProfile) {
       await copyFile(path.join(libraries, library, 'LICENSE'), path.join(pending, library + '-LICENSE.txt'));
     }
     await chmod(pending, 0o755);
-    await rename(pending, destination);
+    try {
+      await rename(pending, destination);
+    } catch (error) {
+      if (hasBuiltFirmware(output, profile)) return;
+      throw error;
+    }
     pending = undefined;
     console.log('Built firmware for ' + profile.name);
   } finally {
@@ -72,26 +74,26 @@ async function compile(profile: CustomProfile) {
   }
 }
 
-for (;;) {
-  const invalidNames = new Set<string>();
-  const profiles = loadCustomProfiles(input, (name, error) => {
-    invalidNames.add(name);
-    if (!reportedInvalid.has(name)) console.error('Invalid hardware package ' + name + ':', error);
-  });
-  reportedInvalid.clear();
-  for (const name of invalidNames) reportedInvalid.add(name);
-
-  for (const profile of profiles) {
-    if (hasBuiltFirmware(output, profile) || Date.now() < (failed.get(profile.version) ?? 0)) continue;
-    try {
-      console.log('Building firmware for ' + profile.name);
+const [name, extra] = process.argv.slice(2);
+if (!name || extra !== undefined || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
+  console.error('Usage: firmware-builder <profile-directory-name>');
+  process.exitCode = 2;
+} else {
+  try {
+    const profile = loadCustomProfiles(input, (invalidName, error) => {
+      if (invalidName === name) throw error;
+    }).find(candidate => candidate.name === name);
+    if (!profile) throw new Error('No profile directory named ' + name + ' in ' + input);
+    if (hasBuiltFirmware(output, profile)) {
+      console.log('Firmware already built for ' + name);
+    } else {
+      console.log('Building firmware for ' + name);
       await compile(profile);
-      failed.delete(profile.version);
-    } catch (error) {
-      failed.set(profile.version, Date.now() + 5 * 60_000);
-      const details = (error as { stderr?: string }).stderr;
-      console.error('Could not build firmware for ' + profile.name, details?.slice(-4000) || String(error));
     }
+    console.log('Firmware bundle: ' + customBuildPath(output, profile));
+  } catch (error) {
+    const details = (error as { stderr?: string }).stderr;
+    console.error('Could not build firmware for ' + name, details?.slice(-4000) || String(error));
+    process.exitCode = 1;
   }
-  await setTimeout(10_000);
 }

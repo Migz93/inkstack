@@ -6,41 +6,34 @@ same Inkstack Wi-Fi, image delivery, and sleep code.
 
 ## Build Firmware When Needed
 
-The base Compose file runs Inkstack with the bundled EE04 firmware. For
-custom profiles, the hardware override in this checkout still declares an
-optional `firmware-builder` service with its own restart policy. Use a
-temporary build and explicitly
-target `inkstack` when starting the runtime with that override so Compose
-starts only the app.
+Run the compiler on any Docker build machine. Use a builder from the same
+Inkstack revision as the runtime so the profile fingerprint and firmware
+protocol match. The commands below build the image from that revision locally.
+The runtime Compose override mounts the profile and output directories.
 
-On a build machine with Docker, use the `firmware-builder` image target
-from the same source revision as the runtime. Prepare a directory containing
-only the profiles to build and a separate output directory writable by
-UID 1000. The following example uses absolute paths under the current
-directory and a unique test tag and container name. Substitute your own
-unused tag and name.
+Place the profile in `hardware-profiles/my-panel/` and create an empty
+`hardware-builds` directory writable by UID 1000. Pass the profile directory
+name as the last argument.
 
 ```sh
 docker build --target firmware-builder -t inkstack-firmware:build-example .
-docker run -d --name inkstack-firmware-build-example --init \
+docker run --rm --init \
   --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true --pids-limit 128 --memory 2g \
   --tmpfs /tmp:rw,exec,nosuid,nodev,size=1200m \
   --mount "type=bind,src=$PWD/hardware-profiles,dst=/profiles,readonly" \
   --mount "type=bind,src=$PWD/hardware-builds,dst=/builds" \
-  inkstack-firmware:build-example
-docker logs inkstack-firmware-build-example
+  inkstack-firmware:build-example my-panel
 ```
 
-The builder polls until stopped. Wait for **Built firmware for …** for each
-new profile. Verify that each expected bundle contains non-empty
-`application.bin`, `bootloader.bin`, `boot-app.bin`, `partitions.bin` and
-the library licence files. Keep the build directory structure intact.
-Stop and remove the temporary container and image after verification.
+The builder compiles one profile, prints the bundle path and exits. A nonzero
+exit indicates failure. Check that the bundle contains non-empty
+`application.bin`, `bootloader.bin`, `boot-app.bin`, `partitions.bin` and the
+library licences. For builds on another machine, copy the profile directory and
+the matching build directory to the Inkstack host, preserving both directory
+structures. Remove the unused image after verifying the bundle.
 
 ```sh
-docker stop inkstack-firmware-build-example
-docker rm inkstack-firmware-build-example
 docker image rm inkstack-firmware:build-example
 ```
 

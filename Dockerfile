@@ -41,7 +41,7 @@ COPY --from=backend /app/dist/hardware/customProfiles.js /app/dist/hardware/firm
 COPY package.json ./
 ENV HOME=/tmp
 USER node
-CMD ["node", "dist/hardware/firmwareBuilder.js"]
+ENTRYPOINT ["node", "dist/hardware/firmwareBuilder.js"]
 
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
