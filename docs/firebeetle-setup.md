@@ -29,5 +29,5 @@ time. Flashing can repurpose the standard filesystem partition. Back up
 any existing data in that partition before installing the firmware.
 
 Check the board labels against the [DFRobot pinout](https://wiki.dfrobot.com/dfr0654/#pinout).
-For different GPIOs, use separately compiled firmware and a profile that lists
-your wiring. [Custom hardware profiles](custom-hardware.md#create-a-profile)
+For different GPIOs, compile firmware for your wiring and list the pins in your
+[custom hardware profile](custom-hardware.md#create-a-profile).
