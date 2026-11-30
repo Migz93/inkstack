@@ -28,6 +28,6 @@ The firmware uses a scratch filesystem to process one panel image at a
 time. Flashing can repurpose the standard filesystem partition. Back up
 any existing data in that partition before installing the firmware.
 
-See the [DFRobot pinout](https://wiki.dfrobot.com/dfr0654/#pinout) for the
-board labels and the [custom hardware guide](custom-hardware.md#firebeetle-wiring-variants)
-if you are using different GPIOs.
+Check the board labels against the [DFRobot pinout](https://wiki.dfrobot.com/dfr0654/#pinout).
+For different GPIOs, use separately compiled firmware and a profile that lists
+your wiring. [Custom hardware profiles](custom-hardware.md#create-a-profile)
