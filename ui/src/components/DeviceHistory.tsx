@@ -2,7 +2,6 @@ import { useEffect, useId, useState } from 'react';
 import { api, type HistoryPage, type Screen } from '../lib/api';
 import { ImagePreviewDialog } from './ImagePreviewDialog';
 import { Button } from './ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 const statusColors = {
@@ -97,34 +96,31 @@ export function DeviceHistory({ deviceId, screens }: { deviceId: string; screens
   const pageCount = history ? Math.ceil(history.total / history.pageSize) : 0;
 
   return (
-    <Card>
-      <CardHeader className="pb-3"><CardTitle>Generation history</CardTitle></CardHeader>
-      <CardContent aria-busy={loading}>
-        {error && (
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <p role="alert" className="text-sm text-destructive">{error}</p>
-            <Button size="sm" variant="outline" onClick={() => changePage(page)}>Retry</Button>
+    <div aria-busy={loading}>
+      {error && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+          <Button size="sm" variant="outline" onClick={() => changePage(page)}>Retry</Button>
+        </div>
+      )}
+      {loading && !history && <p role="status" className="text-sm text-muted-foreground">Loading history…</p>}
+      {history?.total === 0 && <p className="text-sm text-muted-foreground">No generation runs yet.</p>}
+      {!!history?.runs.length && (
+        <ul aria-label="Generation runs" className="divide-y">
+          {history.runs.map(run => <HistoryRow key={run.id} deviceId={deviceId} run={run} screenNames={screenNames} />)}
+        </ul>
+      )}
+      {history && pageCount > 1 && (
+        <nav aria-label="History pagination" className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <p role="status" className="text-sm text-muted-foreground">Page {history.page} of {pageCount}</p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={loading || history.page === 1}
+              onClick={() => changePage(history.page - 1)}>Previous</Button>
+            <Button size="sm" variant="outline" disabled={loading || history.page === pageCount}
+              onClick={() => changePage(history.page + 1)}>Next</Button>
           </div>
-        )}
-        {loading && !history && <p role="status" className="text-sm text-muted-foreground">Loading history…</p>}
-        {history?.total === 0 && <p className="text-sm text-muted-foreground">No generation runs yet.</p>}
-        {!!history?.runs.length && (
-          <ul aria-label="Generation runs" className="divide-y">
-            {history.runs.map(run => <HistoryRow key={run.id} deviceId={deviceId} run={run} screenNames={screenNames} />)}
-          </ul>
-        )}
-        {history && pageCount > 1 && (
-          <nav aria-label="History pagination" className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <p role="status" className="text-sm text-muted-foreground">Page {history.page} of {pageCount}</p>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={loading || history.page === 1}
-                onClick={() => changePage(history.page - 1)}>Previous</Button>
-              <Button size="sm" variant="outline" disabled={loading || history.page === pageCount}
-                onClick={() => changePage(history.page + 1)}>Next</Button>
-            </div>
-          </nav>
-        )}
-      </CardContent>
-    </Card>
+        </nav>
+      )}
+    </div>
   );
 }

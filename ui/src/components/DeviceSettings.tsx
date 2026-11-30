@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { api, type Device } from '../lib/api';
 import { FontPicker } from './FontPicker';
 import { Button } from './ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 
@@ -40,34 +39,29 @@ export function DeviceSettings({ device, fonts, onSaved }: Props) {
   }
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Device settings</CardTitle></CardHeader>
-      <CardContent>
-        <form onSubmit={save} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="device-name">Device name</Label>
-            <Input id="device-name" required value={name} onChange={event => setName(event.target.value)} />
-          </div>
-          <FontPicker id="device-font" label="Default font" fonts={fonts} value={font} disabled={saving} onChange={setFont} />
-          <div className="space-y-2">
-            <Label htmlFor="device-schedule">Generation schedule</Label>
-            <select id="device-schedule" className="block rounded-md border bg-background p-2"
-              value={schedule} onChange={event => setSchedule(event.target.value === 'override' ? 'override' : 'global')}>
-              <option value="global">Use global schedule</option>
-              <option value="override">Set a device schedule</option>
-            </select>
-          </div>
-          {schedule === 'override' && (
-            <div className="space-y-2">
-              <Label htmlFor="device-cron">Cron expression</Label>
-              <Input id="device-cron" required placeholder="0 */6 * * *" value={cron}
-                onChange={event => setCron(event.target.value)} />
-            </div>
-          )}
-          {error && <p role="alert" className="text-destructive">{error}</p>}
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save device settings'}</Button>
-        </form>
-      </CardContent>
-    </Card>
+    <form onSubmit={save} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="device-name">Device name</Label>
+        <Input id="device-name" required value={name} onChange={event => setName(event.target.value)} />
+      </div>
+      <FontPicker id="device-font" label="Default font" fonts={fonts} value={font} disabled={saving} onChange={setFont} />
+      <div className="space-y-2">
+        <Label htmlFor="device-schedule">Generation schedule</Label>
+        <select id="device-schedule" className="block rounded-md border bg-background p-2"
+          value={schedule} onChange={event => setSchedule(event.target.value === 'override' ? 'override' : 'global')}>
+          <option value="global">Use global schedule</option>
+          <option value="override">Set a device schedule</option>
+        </select>
+      </div>
+      {schedule === 'override' && (
+        <div className="space-y-2">
+          <Label htmlFor="device-cron">Cron expression</Label>
+          <Input id="device-cron" required placeholder="0 */6 * * *" value={cron}
+            onChange={event => setCron(event.target.value)} />
+        </div>
+      )}
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save device settings'}</Button>
+    </form>
   );
 }

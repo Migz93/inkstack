@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
 import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Label } from './ui/label';
 import { Input } from './ui/input';
 
@@ -145,13 +144,12 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   });
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Hardware</CardTitle></CardHeader>
+    <>
       {confirmationDialog}
       {wizard && <FlashDevice deviceId={deviceId} boards={boards} connection={wizard.connection}
         wakeIntervalSeconds={wizard.wakeIntervalSeconds} onConnection={receiveConnection}
         onClose={() => setWizard(undefined)} restoreFocus={restoreWizardFocus} />}
-      <CardContent className="space-y-5">
+      <div className="space-y-5">
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {!loaded && !error && <p>Loading hardware settings…</p>}
         {loaded && <>
@@ -294,7 +292,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
             </details>
           </details>
         </>}
-      </CardContent>
-    </Card>
+      </div>
+    </>
   );
 }

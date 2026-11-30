@@ -264,6 +264,22 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     config: { url: 'http://127.0.0.1:' + calendar.address().port + '/calendar.ics' },
   });
   await page.goto('/devices/' + device.id);
+  async function assertDeviceTabLayout(tabName, title) {
+    const tab = page.getByRole('tabpanel', { name: tabName });
+    const header = tab.locator(':scope > header');
+    const panel = tab.locator(':scope > .bg-card');
+    await header.getByRole('heading', { name: title, level: 2, exact: true }).waitFor();
+    const headerBounds = await header.boundingBox();
+    const panelBounds = await panel.boundingBox();
+    assert(headerBounds && panelBounds);
+    assert(headerBounds.y + headerBounds.height < panelBounds.y);
+    assert.equal(headerBounds.x, panelBounds.x);
+    return { header, panel };
+  }
+
+  const emptyScreensTab = await assertDeviceTabLayout('Screens', 'Screens');
+  await emptyScreensTab.panel.getByText('Add a screen to choose what this device will display.').waitFor();
+  assert(await emptyScreensTab.header.getByRole('button', { name: 'Add screen' }).isVisible());
   const addScreen = page.getByRole('button', { name: 'Add screen', exact: true });
   const addScreenDialog = page.getByRole('dialog', { name: 'Add screen' });
   await addScreen.click();
@@ -386,6 +402,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const thirdScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Weather', width: 400, height: 240, templateId: 'hub',
   });
+  await page.reload();
+  const screensTab = await assertDeviceTabLayout('Screens', 'Screens');
+  assert(await screensTab.header.getByRole('button', { name: 'Generate all screens' }).isVisible());
+  for (const listed of [screen, secondScreen, thirdScreen]) {
+    await screensTab.panel.locator('#screen-' + listed.id + '.bg-card').waitFor();
+  }
   const secondDevice = await save('POST', '/api/devices', { name: 'Office display' });
   await save('POST', '/api/devices/' + secondDevice.id + '/screens', {
     name: 'Office clock', width: 400, height: 240, templateId: 'hub',
@@ -690,6 +712,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
     assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
     await page.getByRole('tab', { name: 'Hardware' }).click();
+    const hardwareTab = await assertDeviceTabLayout('Hardware', 'Hardware');
+    await hardwareTab.panel.getByRole('button', { name: 'Set up board' }).waitFor();
     await setupBoard.waitFor();
     assert.equal(await page.getByRole('button', { name: 'Set up Wi-Fi' }).count(), 0);
     await page.getByLabel('Wake interval unit').selectOption('days');
@@ -1016,7 +1040,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   });
 
   await page.getByRole('tab', { name: 'Settings' }).click();
-  await page.getByLabel('Device name').fill('Renamed display');
+  const settingsTab = await assertDeviceTabLayout('Settings', 'Device settings');
+  await settingsTab.panel.getByLabel('Device name').fill('Renamed display');
   await page.getByLabel('Generation schedule').selectOption('override');
   await page.getByLabel('Cron expression').fill('0 5 * * *');
   await page.getByRole('button', { name: 'Save device settings' }).click();
@@ -1048,6 +1073,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert(lastHistoryPage.runs.every(run => run.screenIds.length === 0));
 
   await page.getByRole('tab', { name: 'History' }).click();
+  const historyTab = await assertDeviceTabLayout('History', 'Generation history');
+  await historyTab.panel.getByRole('list', { name: 'Generation runs' }).waitFor();
   const pagination = page.getByRole('navigation', { name: 'History pagination' });
   await pagination.getByText(`Page 1 of ${pages}`).waitFor();
   assert(await pagination.getByRole('button', { name: 'Previous' }).isDisabled());

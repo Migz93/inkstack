@@ -1,6 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { AddScreenDialog } from '../components/AddScreenDialog';
 import { useConfirmation } from '../components/ConfirmDialog';
@@ -16,6 +16,24 @@ import { api, type Device, type Screen, type Source, type TemplatePlugin } from 
 
 const tabs = [{ id: 'screens', label: 'Screens' }, { id: 'hardware', label: 'Hardware' },
   { id: 'history', label: 'History' }, { id: 'settings', label: 'Settings' }];
+
+function DeviceTabPanel({ value, title, titleRef, actions, children }: {
+  value: string;
+  title: string;
+  titleRef?: Ref<HTMLHeadingElement>;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Tabs.Content value={value} className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-lg font-semibold">{title}</h2>
+        {actions}
+      </header>
+      <Card className="min-w-0 p-4 sm:p-6">{children}</Card>
+    </Tabs.Content>
+  );
+}
 
 export function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -130,23 +148,19 @@ function DeviceDetail({ id }: { id: string }) {
                 </Tabs.Trigger>
               ))}
             </Tabs.List>
-            <Tabs.Content value="screens" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 ref={screensHeading} tabIndex={-1} className="text-lg font-semibold">Screens</h2>
-                <div className="flex flex-wrap gap-2">
-                  {!!screens.length && <Button variant="outline" className="gap-2" disabled={!!working}
-                    onClick={() => void mutate('all', () => api.generateDevice(id), 'Screen images generated.')}>
-                    <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
-                    {working === 'all' ? 'Generating…' : 'Generate all screens'}
-                  </Button>}
-                  <AddScreenDialog deviceId={id} templates={templates} disabled={!!working} onCreated={openNewScreen} />
-                </div>
+            <DeviceTabPanel value="screens" title="Screens" titleRef={screensHeading} actions={
+              <div className="flex flex-wrap gap-2">
+                {!!screens.length && <Button variant="outline" className="gap-2" disabled={!!working}
+                  onClick={() => void mutate('all', () => api.generateDevice(id), 'Screen images generated.')}>
+                  <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
+                  {working === 'all' ? 'Generating…' : 'Generate all screens'}
+                </Button>}
+                <AddScreenDialog deviceId={id} templates={templates} disabled={!!working} onCreated={openNewScreen} />
               </div>
-
-              {!screens.length && <Card className="p-6 text-sm text-muted-foreground">
+            }>
+              {!screens.length ? <p className="text-sm text-muted-foreground">
                 Add a screen to choose what this device will display.
-              </Card>}
-              <div className="grid gap-4 lg:grid-cols-2">
+              </p> : <div className="grid gap-4 lg:grid-cols-2">
                 {screens.map(screen => (
                   <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
                     <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
@@ -189,11 +203,17 @@ function DeviceDetail({ id }: { id: string }) {
                     </div>
                   </Card>
                 ))}
-              </div>
-            </Tabs.Content>
-            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} screens={screens} /></Tabs.Content>
-            <Tabs.Content value="history"><DeviceHistory deviceId={id} screens={screens} /></Tabs.Content>
-            <Tabs.Content value="settings"><DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} /></Tabs.Content>
+              </div>}
+            </DeviceTabPanel>
+            <DeviceTabPanel value="hardware" title="Hardware">
+              <DeviceHardware deviceId={id} screens={screens} />
+            </DeviceTabPanel>
+            <DeviceTabPanel value="history" title="Generation history">
+              <DeviceHistory deviceId={id} screens={screens} />
+            </DeviceTabPanel>
+            <DeviceTabPanel value="settings" title="Device settings">
+              <DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} />
+            </DeviceTabPanel>
           </Tabs.Root>
           {activeScreen && <ScreenEditor key={activeScreen.id} screen={activeScreen} templates={templates} sources={data.sources}
             fonts={data.fonts} deviceFont={device.defaultFontFamily} onClose={() => setEditing(undefined)} onUpdated={loadData} />}
