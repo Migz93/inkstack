@@ -203,7 +203,9 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
         const previous = await api.getHardware(deviceId);
         checkInTarget.current = { lastSeenAt: previous?.lastSeenAt ?? null, useSavedSettings: false };
         if (!credential.current) {
-          credential.current = (await api.createDeviceCredential(deviceId, board.id, screen.id, wakeIntervalSeconds)).credential;
+          credential.current = (await api.createDeviceCredential(
+            deviceId, board.id, screen.id, previous?.dailyWake ? undefined : wakeIntervalSeconds,
+          )).credential;
           onConnection(await api.getHardware(deviceId));
         }
         return credential.current;

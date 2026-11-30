@@ -140,7 +140,9 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
     setManualError('');
     setBusy(true);
     try {
-      const { credential } = await api.createDeviceCredential(deviceId, manualBoard.id, manualPanel.id, setupWake);
+      const { credential } = await api.createDeviceCredential(
+        deviceId, manualBoard.id, manualPanel.id, connection?.dailyWake ? undefined : setupWake,
+      );
       setCredential(credential);
       const paired = await api.getHardware(deviceId);
       receiveConnection(paired);

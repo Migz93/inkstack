@@ -62,12 +62,17 @@ export function issueCredential(deviceId: string, boardId: string, screenProfile
       db.prepare('DELETE FROM hardware_outputs WHERE device_id = ?').run(deviceId);
     }
     const panel = screenProfileId ?? (saved?.boardId === boardId ? saved.screenProfileId : null);
-    db.prepare(`INSERT INTO hardware_devices (device_id, board_id, token_hash, screen_profile_id, wake_interval_seconds) VALUES (?, ?, ?, ?, ?)
+    const dailyWake = wakeIntervalSeconds === undefined ? saved?.dailyWake : null;
+    db.prepare(`INSERT INTO hardware_devices
+      (device_id, board_id, token_hash, screen_profile_id, wake_interval_seconds, daily_wake_time, daily_wake_timezone)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET board_id = excluded.board_id, token_hash = excluded.token_hash,
         screen_profile_id = excluded.screen_profile_id, wake_interval_seconds = excluded.wake_interval_seconds,
+        daily_wake_time = excluded.daily_wake_time, daily_wake_timezone = excluded.daily_wake_timezone,
         last_seen_at = NULL, firmware_version = NULL,
         wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL, next_wake_at = NULL`)
-      .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600);
+      .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600,
+        dailyWake?.time ?? null, dailyWake?.timezone ?? null);
     db.prepare('UPDATE hardware_outputs SET download_status = NULL, reported_at = NULL WHERE device_id = ?')
       .run(deviceId);
   })();

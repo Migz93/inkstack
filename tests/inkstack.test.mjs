@@ -728,6 +728,17 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const savedHardware = await (await request.get(hardwarePath)).json();
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
+    const dailyWake = { time: '01:00', timezone: 'Europe/London' };
+    await save('PUT', hardwarePath + '/daily-wake', dailyWake);
+    await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
+    assert.deepEqual((await (await request.get(hardwarePath)).json()).dailyWake, dailyWake);
+    await save('POST', hardwarePath + '/credential', {
+      boardId: board.id, screenId: panel.id, wakeIntervalSeconds: 1800,
+    });
+    const fixedWake = await (await request.get(hardwarePath)).json();
+    assert.equal(fixedWake.wakeIntervalSeconds, 1800);
+    assert.equal(fixedWake.dailyWake, null);
+
     await save('DELETE', '/api/devices/' + device.id, {});
   });
 

@@ -8,7 +8,7 @@
 | [Deployment](deployment.md) | Installing with Docker, configuring network access, backing up or restoring Inkstack |
 | [EE04 USB Setup](ee04-setup.md) | Flashing, pairing, configuring or troubleshooting the EE04 and GooDisplay panel |
 | [FireBeetle USB Setup](firebeetle-setup.md) | Flashing, pairing and dual-panel wiring |
-| [Custom Hardware Profiles](custom-hardware.md) | Building and installing firmware for an additional ESP32-S3 board or panel |
+| [Custom Hardware Profiles](custom-hardware.md) | Building and installing firmware for other ESP32 and ESP32-S3 board and panel combinations |
 | [Security](../SECURITY.md) | Reporting a security issue or checking what access a link or plugin grants |
 
 ## Developing Inkstack
