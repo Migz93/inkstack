@@ -1072,6 +1072,28 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const planned = sleeping.nextWakeAt;
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
     assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
+    await page.getByLabel('Wake schedule').selectOption('daily');
+    await page.getByLabel('Wake time').fill('01:00');
+    await page.getByLabel('Time zone').fill('Europe/London');
+    const [dailySave] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/daily-wake')),
+      page.getByRole('button', { name: 'Save daily wake' }).click(),
+    ]);
+    assert(dailySave.ok());
+    assert.deepEqual((await dailySave.json()).dailyWake, { time: '01:00', timezone: 'Europe/London' });
+    assert.equal((await request.put(hardwarePath + '/daily-wake', { data: { time: '01:00', timezone: 'Unknown/Zone' } })).status(), 400);
+    const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
+    const beforeDailyCheckIn = Date.now();
+    const dailyResponse = await (await post()).json();
+    assert(Math.abs(dailyResponse.wakeIntervalSeconds - dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, beforeDailyCheckIn)) <= 60);
+    await page.getByLabel('Wake schedule').selectOption('interval');
+    const [fixedSave] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
+      page.getByRole('button', { name: 'Save wake interval' }).click(),
+    ]);
+    assert.equal((await fixedSave.json()).dailyWake, null);
+    assert.equal((await (await post({ ...bench, sleepSeconds: 172800 })).json()).wakeIntervalSeconds, 172800);
+
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
     await page.getByRole('region', { name: 'Device connection' }).getByText('Offline', { exact: true }).waitFor();

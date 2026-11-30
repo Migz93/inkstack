@@ -53,6 +53,15 @@ successful check-in. Press Reset to wake the board sooner. Each interval
 starts when the board enters deep sleep. When Wi-Fi is unavailable, the
 board sleeps using its saved interval and the panel keeps the last picture.
 
+To target a time of day, choose **Wake schedule → Daily at a set time** on
+a paired board. Enter a wake time and a named time zone such as
+**Europe/London**, then save. Press Reset to apply the new time immediately,
+or let the board pick it up at its next scheduled check-in. Inkstack sends
+a delay in whole minutes until the next local occurrence. Allow time for
+the current refresh before the board starts sleeping. Inkstack uses the
+first occurrence of a repeated time and moves a missing time forward by
+the daylight-saving gap.
+
 For an upside-down installation, see [display rotation and image links](screens-and-sources.md#generation-and-image-links).
 
 ## Battery Voltage and Display Updates

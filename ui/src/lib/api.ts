@@ -49,6 +49,10 @@ export const api = {
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/wake-interval', {
       method: 'PUT', body: JSON.stringify({ wakeIntervalSeconds }),
     }),
+  setHardwareDailyWake: (id: string, schedule: { time: string; timezone: string }) =>
+    fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/daily-wake', {
+      method: 'PUT', body: JSON.stringify(schedule),
+    }),
   setHardwareAssignment: (id: string, outputId: string, screenId: string | null) =>
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/assignment', {
       method: 'PUT', body: JSON.stringify({ outputId, screenId }),
@@ -310,6 +314,7 @@ export interface HardwareConnection {
   screenProfileId: string | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
+  dailyWake: { time: string; timezone: string } | null;
   outputs: { id: string; label: string }[];
   lastSeenAt: string | null;
   firmwareVersion: string | null;
