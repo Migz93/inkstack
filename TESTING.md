@@ -1,6 +1,9 @@
 # Testing
 
-From the development container, run:
+## Commands
+
+Run these commands in the Inkstack development container as `node`. GitHub
+CI runs the same checks for pushes to and pull requests targeting `develop`.
 
 ```sh
 npm run lint
@@ -12,19 +15,69 @@ npm test
 python3 -m unittest discover -s .devcontainer -p test_manage.py
 ```
 
-The integration test uses disposable storage and a local calendar. It exercises
-admin setup, PNG delivery, source assignment and failure, link replacement,
-template changes, scheduling, history, fonts, and custom plugin enablement.
-The EE04 simulation checks browser flashing orchestration with a mock flasher,
-USB provisioning, assignments, PNG downloads, telemetry, and credential
-rotation. It also covers lost USB acknowledgements, private diagnostic output, offline status and recovery after status polling fails. USB unit tests cover silent firmware, rejected settings and releasing the port. Flashing a physical board still requires a hardware test.
-Provider tests exercise the built-ins using local files or mocked responses.
-Set `INKSTACK_TEST_SMB_HOST` to the hostname of the disposable Samba fixture
-from `tests/fixtures/smb/Dockerfile` on an isolated Docker network to enable the
-authenticated SMB browser and generation test. The fixture uses synthetic
-credentials and requires SMB2 or later with signing.
-Template tests exercise Hub settings and all Calendar views.
+Build the backend and UI before running the Node tests. The devcontainer
+launcher installs Chromium Headless Shell for the render and browser tests.
 
-For a Docker smoke test, build a uniquely tagged image and use a fresh volume or
-tmpfs for `/config`. Confirm the app runs as `node`, becomes healthy, and serves
-the setup page, then remove the test container and its disposable storage.
+## Test Coverage
+
+| Suite | Coverage |
+|---|---|
+| [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, generation and scheduling, image links, history, fonts, plugins and credential handling |
+| [EE04 simulation](tests/inkstack.test.mjs) | Browser wizard with a mock flasher, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry and unpairing |
+| [USB](tests/usb-firmware.test.mjs) and [status](tests/hardware-status.test.mjs) | Serial timeouts, acknowledgements, port release, diagnostic redaction and connection status |
+| [Providers](tests/providers.test.mjs) and [templates](tests/templates.test.mjs) | Local fixtures and mocked external data, plus Chromium rendering of Hub and Calendar |
+| [Development launcher](.devcontainer/test_manage.py) | Container lifecycle and ownership safeguards |
+
+To enable the authenticated SMB test, build the disposable Samba fixture
+from [its Dockerfile](tests/fixtures/smb/Dockerfile). Run the app tests
+on an isolated Docker network that can reach the fixture and set
+`INKSTACK_TEST_SMB_HOST` to its hostname. Use the synthetic fixture account.
+The fixture enforces SMB 2 or later with signing. The test is skipped
+when the variable is unset.
+
+## Docker Smoke Test
+
+On the Docker host, choose an unused local port and unique image tag and
+container name. The example uses host port 19305 and disposable `/config`
+storage.
+
+```sh
+docker build -t inkstack:smoke-example .
+docker run -d --name inkstack-smoke-example --publish 127.0.0.1:19305:9305 \
+  --tmpfs /config:rw,uid=1000,gid=1000,mode=0700 inkstack:smoke-example
+```
+
+Once the container reports healthy, check the application and runtime user:
+
+```sh
+docker inspect --format '{{.State.Health.Status}}' inkstack-smoke-example
+curl -fsS http://127.0.0.1:19305/health
+curl -fsS http://127.0.0.1:19305/setup >/dev/null
+docker exec inkstack-smoke-example sh -c 'test "$(id -u)" = 1000'
+```
+
+Open `http://localhost:19305/setup` to confirm that the admin setup page
+renders. Stop and remove the test container, which also discards its tmpfs.
+
+```sh
+docker stop inkstack-smoke-example
+docker rm inkstack-smoke-example
+```
+
+## Physical EE04 Validation
+
+The simulation covers the wizard and server, including a lost USB
+acknowledgement and status-poll recovery. To confirm a change to firmware
+or provisioning on hardware, use an approved test board and a separate
+Inkstack instance. Follow [EE04 USB Setup](docs/ee04-setup.md) and check:
+
+1. Flash over USB and verify a fresh Wi-Fi check-in from the board's network.
+2. Assign an 800 × 480 screen, generate an image and confirm both the panel
+   refresh and the **Image displayed** report.
+3. Save a short test wake interval. Confirm the board picks it up on check-in,
+   sleeps and wakes by itself, then restore the intended interval.
+
+The **EE04 firmware** GitHub workflow builds the bundled firmware on matching
+`develop` changes or manual dispatch. A compiled bundle confirms the toolchain
+build. The board check covers USB, network reachability, panel refresh and
+timed wake.

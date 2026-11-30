@@ -1,35 +1,55 @@
 # Deployment
 
-Inkstack listens on container port 9305. Map that port to a free port on the
-host. Use a fresh Docker volume mounted at `/config` for a new installation.
-The runtime process runs as `node`. For a bind mount, ensure the mounted
-directory is writable by UID and GID 1000.
+## Docker
 
-The config volume contains the SQLite database, current images, history, fonts,
-and custom plugins. Use a different volume for every instance. When serving an
-existing site behind a reverse proxy, forward both the UI and API under one
-origin.
+Run `docker compose up --build -d` from the checkout. Compose maps host port
+9305 to container port 9305 and mounts a named volume at `/config`. To use a
+different host port, change the left side of the port mapping.
 
-Back up a consistent SQLite snapshot. It contains encrypted source credentials,
-the encrypted board setup Wi-Fi password, and the credentials key. Treat the
-snapshot as sensitive.
-A backup made after this upgrade restores the credentials with the database.
+The runtime process runs as `node` (UID and GID 1000). If you replace the
+named volume with a bind mount, give that user write access to the directory.
+Use separate configuration storage for each Inkstack instance.
 
-An older backup with encrypted SMB passwords needs its original
-`.smb-credentials-key` file alongside SQLite on the first start. Inkstack
-imports the matching key into SQLite and leaves the old file available for
-recovery. The file must be mode `0600` and owned by the runtime user.
-If the file is missing or does not match, restore the original and restart.
-Keep older backups and their matching legacy keys together in private storage.
+## Network Access
 
-For a backup with plaintext SMB passwords or pending legacy SMB cleanup,
-first use a migration-capable image such as revision `9cc6e22` in a separate
-restore directory. Verify that the SMB conversion and cleanup finished,
-then start this release with the converted database and its matching key.
+Keep Inkstack on a trusted network. When using a reverse proxy, serve the
+UI, API, and image paths on the same origin. Use HTTPS for the admin UI
+when it crosses an untrusted network. Image links grant access to anyone
+who holds the URL and can reach Inkstack.
 
-Before rolling back to a release that predates database-backed source
-encryption, restore a matching database snapshot from before the upgrade
-and supply its legacy SMB key if it contains encrypted SMB passwords.
+Use the network address reachable from the board for **Board’s Inkstack
+address**. It can differ from the browser address. For the bundled board,
+use a local HTTP endpoint on a trusted network. See [EE04 USB Setup](ee04-setup.md).
 
-Screen image URLs are share links. Limit access to the intended network or
-clients, and use HTTPS for the UI when access crosses an untrusted network.
+## Backup and Restore
+
+Back up `/config`, including a consistent snapshot of `inkstack.db`. Stop
+Inkstack while copying the directory, or use SQLite's backup mechanism for
+the database. The database holds settings, device and source configuration,
+image-link tokens, encrypted built-in source credentials and the encrypted
+board setup Wi-Fi password. It also holds the credentials key. Keep the
+backup private.
+
+Include `output/`, `history/`, `fonts/`, and custom providers and templates
+if you want to restore the images and assets as well. Back up any external
+bind mounts used for local photos or [custom hardware](custom-hardware.md)
+separately. Restore the data with the runtime permissions above, then
+verify the health endpoint, admin sign-in, and a render using a restored
+source.
+
+### Older SMB credential backups
+
+- **Encrypted with a key file.** Restore the original
+  `.smb-credentials-key` alongside SQLite before the first start. Make it
+  mode `0600` and give ownership to the runtime user. Inkstack imports the
+  matching key into SQLite and leaves the key file available for recovery.
+  If the key is missing or mismatched, restore the original and restart.
+  Keep older backups and their matching keys together in private storage.
+- **Plaintext passwords or pending legacy SMB cleanup.** First restore the
+  backup to an isolated directory and start a migration-capable image
+  such as one built from revision `9cc6e22`. Verify the SMB conversion and
+  cleanup before starting the current version against that restored data.
+  Supply its matching key file when moving to the current version.
+- **Rollback before database-backed source encryption.** Restore the
+  matching pre-upgrade database snapshot and its legacy SMB key if that
+  snapshot contains encrypted SMB passwords.

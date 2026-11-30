@@ -4,30 +4,66 @@ Inkstack ships its EE04 and GDEP073E01 firmware with the main image. An optional
 firmware builder compiles custom ESP32-S3 board and panel combinations with the
 same Inkstack Wi-Fi, image delivery, and sleep code.
 
-## Enable profile builds
+## Build Firmware When Needed
 
-Create a profile directory and a build cache directory that the builder's
-container user (UID 1000) can write. Profiles only need to be readable. The following
-commands use the default paths in a Compose checkout:
+The base Compose file runs Inkstack with the bundled EE04 firmware. For
+custom profiles, the hardware override in this checkout still declares an
+optional `firmware-builder` service with its own restart policy. Use a
+temporary build and explicitly
+target `inkstack` when starting the runtime with that override so Compose
+starts only the app.
+
+On a build machine with Docker, use the `firmware-builder` image target
+from the same source revision as the runtime. Prepare a directory containing
+only the profiles to build and a separate output directory writable by
+UID 1000. The following example uses absolute paths under the current
+directory and a unique test tag and container name. Substitute your own
+unused tag and name.
 
 ```sh
-mkdir -p hardware-profiles hardware-builds
-docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d --build
+docker build --target firmware-builder -t inkstack-firmware:build-example .
+docker run -d --name inkstack-firmware-build-example --init \
+  --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true --pids-limit 128 --memory 2g \
+  --tmpfs /tmp:rw,exec,nosuid,nodev,size=1200m \
+  --mount "type=bind,src=$PWD/hardware-profiles,dst=/profiles,readonly" \
+  --mount "type=bind,src=$PWD/hardware-builds,dst=/builds" \
+  inkstack-firmware:build-example
+docker logs inkstack-firmware-build-example
 ```
 
-Set `INKSTACK_HARDWARE_PROFILES` and `INKSTACK_HARDWARE_BUILDS` before running Compose
-to use different host paths. The override mounts these as `/config/hardware` and
-`/config/hardware-builds` in Inkstack. The builder has access to the profiles and
-cache, runs with a read-only root filesystem, and has no network access. The
-first image build installs the pinned toolchain and libraries.
+The builder polls until stopped. Wait for **Built firmware for …** for each
+new profile. Verify that each expected bundle contains non-empty
+`application.bin`, `bootloader.bin`, `boot-app.bin`, `partitions.bin` and
+the library licence files. Keep the build directory structure intact.
+Stop and remove the temporary container and image after verification.
 
-In Inkstack, open **Settings → General → Custom Plugins**, enable **Allow custom
-hardware profiles**, and save. Valid profiles appear in the **Flash & Pair** wizard after the builder finishes. Use `docker compose -f docker-compose.yml -f docker-compose.hardware.yml
-logs firmware-builder` to check build errors. Only install driver source you
-trust. The driver's compiled code runs on the board, which has access to its
-Wi-Fi settings and pairing credential.
+```sh
+docker stop inkstack-firmware-build-example
+docker rm inkstack-firmware-build-example
+docker image rm inkstack-firmware:build-example
+```
 
-## Create a profile
+## Use a Compiled Profile
+
+Provide separate directories for profile sources and compiled firmware.
+Both must be readable by UID 1000. The hardware override uses
+`./hardware-profiles` and `./hardware-builds` by default. Set
+`INKSTACK_HARDWARE_PROFILES` and `INKSTACK_HARDWARE_BUILDS` to use other
+paths. Both directories must exist before starting Inkstack.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d --build inkstack
+```
+
+Inkstack mounts the profile and build directories read-only at
+`/config/hardware` and `/config/hardware-builds`. In **Settings → General →
+Custom Plugins**, enable **Allow custom hardware profiles** and save.
+Open **Hardware → Flash** and check that your board and panel appear in
+the wizard. Only use drivers and compiled firmware you trust. Driver code
+runs on the board and can access its Wi-Fi settings and pairing credential.
+
+## Create a Profile
 
 Add a directory with a unique lowercase ID under the profiles directory. For
 example, `hardware-profiles/my-panel/profile.json` can contain:
@@ -84,6 +120,7 @@ bundled C++ adapter. Set the board ID to `seeed-ee04`, target to
 to add a profile alongside the shipped panel.
 
 Builds are cached by the normalized JSON, driver source, and firmware build
-version. Changing the profile or driver triggers a new build. Paired boards keep checking
-in while a profile rebuilds or custom flashing is disabled. Open **Hardware → Flash** and choose the board
-and physical panel in the wizard to install a new build.
+version. Rebuild after changing the profile or driver. Existing
+paired boards can keep checking in while a profile rebuilds or custom
+flashing is disabled. Open **Hardware → Flash** and choose the board
+and physical panel to install the new build.

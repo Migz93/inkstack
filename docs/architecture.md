@@ -8,16 +8,29 @@ replacing the latest PNG.
 
 Generation is serial for each device. The application publishes a screen image
 after rendering and optional image processing both succeed. Files are replaced
-atomically, so the screen URL keeps serving the previous image if a run fails.
+atomically. A failed render keeps that screen's previous PNG. A device
+run can still publish its other screens when one fails.
 
-## Generation history
+## Scheduling
+
+The scheduler runs enabled devices on the global cron or their per-device
+override using the app time zone. Optional startup generation runs all enabled
+devices. Manual generation and scheduled generation use the same per-device
+queue.
+
+## Generation History
 
 The run history tracks generation results and retains the generated PNGs.
 Each new archive records the output rotation for its images. History uses
 that setting to orient the preview, and **Open original PNG** opens the retained
 output file. Older archives without a recorded orientation display as stored.
 
-## Template editor layout
+After generation, Inkstack prunes archive directories that exceed the
+age or count limits configured in Settings. The defaults are 30 days
+and 100 archives per device. Database run records remain visible after
+their archived images expire.
+
+## Template Editor Layout
 
 Templates can add an optional `editorSections` array to their manifest.
 Sections appear in the listed order. Each section has an `id`, a `label`,
@@ -42,7 +55,7 @@ A setting can specify `showWhen` conditions. All conditions must match:
 These rules control visibility in the editor. Hiding a setting preserves its
 value. Existing templates can omit this metadata.
 
-## Device integration
+## Device Integration
 
 The firmware API uses a credential scoped to one Inkstack device. The server
 stores a digest of the credential. A board profile advertises named physical
@@ -56,9 +69,3 @@ browser USB flashing and provisioning. The board fetches the current PNG,
 updates the panel, reports the result, and sleeps until its next configured
 wake. See the [setup guide](ee04-setup.md). The optional [hardware
 builder](custom-hardware.md) compiles additional profiles against the same firmware.
-
-## Future features
-
-- Display presets for resolution, palette, and orientation.
-- Screen duplication with source assignments and template settings.
-- Track the last displayed image across deep sleep to avoid unchanged refreshes.
