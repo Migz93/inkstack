@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 #include <esp_sleep.h>
+#include <esp_system.h>
 #include <memory>
 
 #include "BoardProfile.h"
@@ -11,7 +12,7 @@
 
 namespace {
 
-constexpr char FIRMWARE_VERSION[] = "0.4.0-sleep";
+constexpr char FIRMWARE_VERSION[] = "0.5.0-battery";
 constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
 constexpr uint32_t USB_SETUP_WINDOW_MS = 90000;
@@ -43,8 +44,45 @@ uint32_t wifiAttemptStarted = 0;
 uint32_t usbWindowStarted = 0;
 uint32_t usbWindowLength = 0;
 bool attemptedUpdate = false;
-String displayedPath;
-String displayedETag;
+// RTC memory survives timer wakes without writing to flash on each refresh.
+struct DisplayedImage {
+  char screenId[37];
+  char etag[67];  // Quoted SHA-256 from the firmware image endpoint, plus NUL.
+  bool lowBattery;
+};
+
+RTC_DATA_ATTR DisplayedImage displayedImages[OUTPUT_COUNT] = {};
+RTC_DATA_ATTR bool lowBattery = false;
+uint16_t batteryMv = 0;
+
+void forgetDisplayedImages() {
+  for (auto &image : displayedImages) image = {};
+}
+
+void sampleBattery() {
+#ifdef INKSTACK_HAS_BATTERY_ADC
+  constexpr int SAMPLE_COUNT = 8;
+  constexpr uint16_t LOW_BATTERY_MV = 3500;
+  constexpr uint16_t RECOVERED_BATTERY_MV = 3650;
+
+  analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
+  pinMode(BATTERY_ADC_ENABLE_PIN, OUTPUT);
+  digitalWrite(BATTERY_ADC_ENABLE_PIN, HIGH);
+  delay(10);
+  uint32_t total = 0;
+  for (int i = 0; i < SAMPLE_COUNT; ++i) {
+    total += analogReadMilliVolts(BATTERY_ADC_PIN);
+    delay(2);
+  }
+  digitalWrite(BATTERY_ADC_ENABLE_PIN, LOW);
+
+  const uint32_t measuredMv = total * 2 / SAMPLE_COUNT;
+  // Empty or unstable battery rails can read outside the cell's operating range.
+  if (measuredMv < 2700 || measuredMv > 4350) return;
+  batteryMv = measuredMv;
+  lowBattery = batteryMv < (lowBattery ? RECOVERED_BATTERY_MV : LOW_BATTERY_MV);
+#endif
+}
 
 class PngSink : public Stream {
  public:
@@ -132,8 +170,7 @@ void configureFromUsb(const String &json) {
   settings = candidate;
   configured = true;
   for (auto &report : reports) report = {};
-  displayedPath = "";
-  displayedETag = "";
+  forgetDisplayedImages();
   WiFi.disconnect();
   connectWifi();
   Serial.println("INKSTACK_SAVED");
@@ -168,20 +205,26 @@ bool beginRequest(HTTPClient &http, WiFiClient &client, const String &path) {
   return true;
 }
 
-const char *downloadImage(const String &path) {
+const char *downloadImage(size_t output, const String &screenId, const String &path) {
+  const DisplayedImage previous = displayedImages[output];
+  displayedImages[output] = {};
   WiFiClient client;
   HTTPClient http;
   if (!beginRequest(http, client, path)) return "failed";
   const char *headers[] = { "ETag" };
   http.collectHeaders(headers, 1);
-  const bool cached = displayedPath == path && !displayedETag.isEmpty();
-  if (cached) http.addHeader("If-None-Match", displayedETag);
+  const bool cached = screenId == previous.screenId && previous.etag[0] &&
+                      lowBattery == previous.lowBattery;
+  if (cached) http.addHeader("If-None-Match", previous.etag);
   const int status = http.GET();
   const int expected = http.getSize();
   const String etag = http.header("ETag");
   if (status != HTTP_CODE_OK || expected < 1 || expected > static_cast<int>(MAX_IMAGE_BYTES)) {
     http.end();
-    if (status == HTTP_CODE_NOT_MODIFIED && cached) return "displayed";
+    if (status == HTTP_CODE_NOT_MODIFIED && cached) {
+      displayedImages[output] = previous;
+      return "displayed";
+    }
     return status == HTTP_CODE_NOT_FOUND ? "unavailable" : "failed";
   }
 
@@ -197,12 +240,14 @@ const char *downloadImage(const String &path) {
   const int copied = http.writeToStream(&sink);
   http.end();
   if (!sink.complete(copied)) return "failed";
-  displayedPath = "";
-  displayedETag = "";
-  if (!refreshPanel(png.get(), copied)) return "display_failed";
+  if (!refreshPanel(png.get(), copied, lowBattery)) return "display_failed";
 
-  displayedPath = path;
-  displayedETag = etag;
+  auto &displayed = displayedImages[output];
+  if (etag.length() == sizeof(displayed.etag) - 1 && etag[0] == '"' && etag[65] == '"') {
+    screenId.toCharArray(displayed.screenId, sizeof(displayed.screenId));
+    etag.toCharArray(displayed.etag, sizeof(displayed.etag));
+    displayed.lowBattery = lowBattery;
+  }
   return "displayed";
 }
 
@@ -217,6 +262,7 @@ bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
   checkIn["firmwareVersion"] = FIRMWARE_VERSION;
   checkIn["wifiRssi"] = WiFi.RSSI();
   checkIn["uptimeSeconds"] = millis() / 1000;
+  if (batteryMv) checkIn["batteryMv"] = batteryMv;
   if (sleepSeconds) checkIn["sleepSeconds"] = sleepSeconds;
   JsonArray results = checkIn["results"].to<JsonArray>();
   for (size_t i = 0; i < OUTPUT_COUNT; ++i) {
@@ -265,11 +311,12 @@ void checkIn() {
       const String expectedPath = String("/api/firmware/v1/outputs/") + BOARD_OUTPUTS[i] + "/" + screenId + ".png";
       if (screenId.length() == 36 && imagePath == expectedPath) {
         const bool compatible = output["screen"]["width"] == PANEL_WIDTH && output["screen"]["height"] == PANEL_HEIGHT;
-        reports[i] = { screenId, compatible ? downloadImage(imagePath) : "display_failed" };
+        reports[i] = { screenId, compatible ? downloadImage(i, screenId, imagePath) : "display_failed" };
         Serial.printf("%s image: %s\n", BOARD_OUTPUTS[i], reports[i].status);
       }
       break;
     }
+    if (!reports[i].status || strcmp(reports[i].status, "display_failed") == 0) displayedImages[i] = {};
   }
 }
 
@@ -278,6 +325,11 @@ void checkIn() {
 void setup() {
   Serial.begin(115200);
   command.reserve(MAX_COMMAND);
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP || esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
+    forgetDisplayedImages();
+    lowBattery = false;
+  }
+  sampleBattery();
   if (!storage.begin("inkstack")) {
     Serial.println("Could not open configuration storage.");
     return;

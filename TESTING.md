@@ -76,6 +76,13 @@ Inkstack instance. Follow [EE04 USB Setup](docs/ee04-setup.md) and check:
    refresh and the **Image displayed** report.
 3. Save a short test wake interval. Confirm the board picks it up on check-in,
    sleeps and wakes by itself, then restore the intended interval.
+4. With the published image unchanged, confirm that a timed wake checks in
+   without a visible refresh. Change the generated image and check that it
+   refreshes once. Reset the board and verify that a full refresh is attempted.
+5. With USB unplugged and a battery attached, compare the Hardware tab's
+   voltage to a meter. When testing at low voltage, confirm the board draws
+   the warning over an unchanged image and clears it after charging. Check
+   that the shared PNG stays free of the icon.
 
 The **EE04 firmware** GitHub workflow builds the bundled firmware on matching
 `develop` changes or manual dispatch. A compiled bundle confirms the toolchain

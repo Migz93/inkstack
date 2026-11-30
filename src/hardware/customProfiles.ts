@@ -52,7 +52,7 @@ export interface CustomProfile {
 }
 
 // Change this when the shared firmware, its tools or the driver interface changes.
-const firmwareBuildVersion = 'inkstack-esp32s3-sleep-v1';
+const firmwareBuildVersion = 'inkstack-esp32s3-sleep-v2';
 const firmwareMaxBytes = 4 * 1024 * 1024;
 
 function boundedFile(location: string, limit: number): Buffer {

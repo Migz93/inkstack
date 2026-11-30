@@ -946,6 +946,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const image = await request.get(outputUrl, { headers });
     assert.equal(image.status(), 200);
     assert.deepEqual(await image.body(), png);
+    const unchanged = await request.get(outputUrl, { headers: { ...headers, 'If-None-Match': image.headers().etag } });
+    assert.equal(unchanged.status(), 304);
+    assert.equal((await unchanged.body()).length, 0);
 
     await save('PUT', '/api/screens/' + screen.id, { flipOutput: true });
     const rotatedImage = await request.get(outputUrl, { headers: { ...headers, 'If-None-Match': image.headers().etag } });
@@ -994,9 +997,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert(wakeSave.ok());
     const wake = await post();
     assert.equal((await wake.json()).wakeIntervalSeconds, 172800);
-    assert.equal((await post({ ...bench, sleepSeconds: 172800 })).status(), 200);
+    assert.equal((await post({ ...bench, batteryMv: 3480, sleepSeconds: 172800 })).status(), 200);
     await page.getByRole('region', { name: 'Device connection' }).getByText('Sleeping', { exact: true }).waitFor();
-    const planned = (await (await request.get(hardwarePath)).json()).nextWakeAt;
+    await page.getByText('3.48 V', { exact: true }).waitFor();
+    const sleeping = await (await request.get(hardwarePath)).json();
+    assert.equal(sleeping.batteryMv, 3480);
+    const planned = sleeping.nextWakeAt;
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
     assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };

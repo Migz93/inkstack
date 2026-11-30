@@ -55,6 +55,22 @@ board sleeps using its saved interval and the panel keeps the last picture.
 
 For an upside-down installation, see [display rotation and image links](screens-and-sources.md#generation-and-image-links).
 
+## Battery Voltage and Display Updates
+
+With the bundled EE04 firmware, **Hardware → Board → Battery voltage** shows
+the last voltage reported by the board when it has a usable reading. Use this
+as an estimate, especially with USB connected.
+
+Below about 3.50 V, the board draws a low-battery icon in the panel's lower-right
+corner in its native orientation. At 3.65 V or above it clears the icon. The
+board adds the icon at refresh time. Inkstack's preview, image links and
+archives keep the original PNG.
+
+On a timed wake, the board checks in and skips the download and panel refresh
+when the PNG and warning state are unchanged. A reset or a failed image
+update clears the remembered image so the next update tries a full refresh.
+Changing the warning state also forces a panel refresh.
+
 ## Connection Status and Diagnostics
 
 The Hardware tab shows connection status separately from image delivery:

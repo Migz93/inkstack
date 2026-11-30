@@ -35,7 +35,7 @@ async function compile(profile: CustomProfile) {
     const panelHeader = ['#pragma once', '#include <Arduino.h>',
       'constexpr int PANEL_WIDTH = ' + screen.width + ';',
       'constexpr int PANEL_HEIGHT = ' + screen.height + ';',
-      'bool refreshPanel(uint8_t *png, int size);', ''].join('\n');
+      'bool refreshPanel(uint8_t *png, int size, bool lowBattery);', ''].join('\n');
     await writeFile(path.join(source, 'Panel.h'), panelHeader);
     if (profile.source) await writeFile(path.join(source, 'DisplayDriver.cpp'), profile.source);
 
