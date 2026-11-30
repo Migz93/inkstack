@@ -266,8 +266,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.goto('/devices/' + device.id);
   async function assertDeviceTabLayout(tabName, title) {
     const tab = page.getByRole('tabpanel', { name: tabName });
-    const header = tab.locator(':scope > header');
-    const panel = tab.locator(':scope > .bg-card');
+    const header = tab.locator(':scope > div > header');
+    const panel = tab.locator(':scope > div > .bg-card');
     await header.getByRole('heading', { name: title, level: 2, exact: true }).waitFor();
     const headerBounds = await header.boundingBox();
     const panelBounds = await panel.boundingBox();
@@ -697,9 +697,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const checkInPath = '/api/firmware/v1/check-in';
 
     const wizard = page.getByRole('dialog', { name: 'Flash & Pair' });
-    const boardActions = page.getByText('Board actions', { exact: true });
-    const flash = page.getByRole('button', { name: 'Flash & Pair' });
-    const setupBoard = page.getByRole('button', { name: 'Set up board' });
+    const flash = page.getByRole('button', { name: 'Flash', exact: true });
     const next = wizard.getByRole('button', { name: 'Continue' });
 
     async function openFlashWifi() {
@@ -713,8 +711,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await request.post(checkInPath, { data: bench })).status(), 401);
     await page.getByRole('tab', { name: 'Hardware' }).click();
     const hardwareTab = await assertDeviceTabLayout('Hardware', 'Hardware');
-    await hardwareTab.panel.getByRole('button', { name: 'Set up board' }).waitFor();
-    await setupBoard.waitFor();
+    await hardwareTab.header.getByRole('button', { name: 'Flash', exact: true }).waitFor();
+    assert.equal(await hardwareTab.panel.getByText('Board actions', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Unpair board', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Set up Wi-Fi' }).count(), 0);
     await page.getByLabel('Wake interval unit').selectOption('days');
     await page.getByLabel('Wake every').fill('1');
@@ -724,11 +723,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
         value: { requestPort: async () => { throw new DOMException('No selection', 'NotFoundError'); } },
       });
     });
-    await setupBoard.click();
-    await wizard.getByLabel('Board', { exact: true }).selectOption(boardId);
-    await wizard.getByText('Display connection guide', { exact: true }).click();
-    await wizard.getByText(/800 × 480 · 50-pin FPC/).waitFor();
-    await wizard.getByLabel('Physical panel', { exact: true }).selectOption('gdep073e01');
+    await flash.click();
+    await wizard.getByRole('combobox', { name: 'Board', exact: true }).selectOption(boardId);
+    await wizard.getByRole('combobox', { name: 'Physical panel', exact: true }).selectOption('gdep073e01');
+    const guide = wizard.getByRole('region', { name: 'Display connection guide' });
+    await guide.getByText(/800 × 480 · 50-pin FPC/).waitFor();
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 700 });
+    assert(await guide.evaluate(region => [...region.querySelectorAll('dd')].every(name => name.scrollWidth <= name.clientWidth)));
+    await page.setViewportSize(desktop);
     await next.click();
     await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
     assert.equal(await wizard.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
@@ -748,7 +751,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await request.post(hardwarePath + '/credential', { data: { boardId, screenId: 'unknown' } })).status(), 400);
     await wizard.getByRole('button', { name: 'Close' }).click();
     await wizard.waitFor({ state: 'hidden' });
-    await setupBoard.click();
+    await flash.click();
     await next.click();
     await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
     assert(await wizard.getByLabel('Use saved Wi-Fi password').isChecked());
@@ -822,11 +825,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.match(diagnostics, /New board check-in received/);
     await wizard.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('region', { name: 'Device connection' }).getByText('Online', { exact: true }).waitFor();
-    await page.waitForFunction(() => document.activeElement?.textContent === 'Board actions');
-    assert.equal(await flash.isVisible(), false);
+    await page.waitForFunction(button => document.activeElement === button, await flash.elementHandle());
+    assert(await flash.isVisible());
     await page.getByLabel('Display assignment').waitFor();
     await page.getByLabel('Wake every').waitFor();
-    await boardActions.click();
 
     const beforeReflash = await (await request.get(hardwarePath)).json();
     await page.route('**' + hardwarePath, route => route.fulfill({ json: beforeReflash }));
@@ -1016,21 +1018,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const cleared = await (await request.get(hardwarePath)).json();
     assert.equal(cleared.assignments[0].status, null);
 
-    await page.getByText('Manual USB setup', { exact: true }).click();
-    await page.getByRole('button', { name: 'Replace setup credential' }).click();
+    await flash.click();
+    await wizard.getByText('Manual USB setup', { exact: true }).click();
+    await wizard.getByRole('button', { name: 'Replace setup credential' }).click();
     const credentialDialog = page.getByRole('alertdialog', { name: 'Replace setup credential' });
     await credentialDialog.getByRole('button', { name: 'Replace credential' }).click();
     await credentialDialog.waitFor({ state: 'hidden' });
     await page.getByLabel('USB setup command').waitFor();
     assert.equal((await post()).status(), 401);
-    const unpair = page.getByRole('button', { name: 'Unpair board' });
+    const unpair = wizard.getByRole('button', { name: 'Unpair board' });
     await unpair.click();
     const unpairDialog = page.getByRole('alertdialog', { name: 'Unpair board' });
     await unpairDialog.getByRole('button', { name: 'Cancel' }).click();
     await unpairDialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(button => document.activeElement === button, await unpair.elementHandle());
     await unpair.click();
     await unpairDialog.getByRole('button', { name: 'Unpair board' }).click();
     await unpairDialog.waitFor({ state: 'hidden' });
+    await wizard.waitFor({ state: 'hidden' });
+    await page.waitForFunction(button => document.activeElement === button, await flash.elementHandle());
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     await save('DELETE', '/api/devices/' + other.id, {});
     const defaults = await (await request.get('/api/hardware/setup-defaults')).json();

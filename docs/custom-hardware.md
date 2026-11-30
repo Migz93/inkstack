@@ -85,6 +85,5 @@ to add a profile alongside the shipped panel.
 
 Builds are cached by the normalized JSON, driver source, and firmware build
 version. Changing the profile or driver triggers a new build. Paired boards keep checking
-in while a profile rebuilds or custom flashing is disabled. Open **Hardware →
-Board actions → Flash & Pair** and choose the board and physical panel to
-install a new build on hardware.
+in while a profile rebuilds or custom flashing is disabled. Open **Hardware → Flash** and choose the board
+and physical panel in the wizard to install a new build.

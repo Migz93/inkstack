@@ -1,7 +1,9 @@
+import { Zap } from 'lucide-react';
+import { DeviceTabLayout } from './DeviceTabLayout';
 import { useConfirmation } from './ConfirmDialog';
 import { FlashDevice } from './FlashDevice';
 import { HardwareProfiles, initialHardwareSelection, type HardwareSelection } from './HardwareProfiles';
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
 import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
@@ -31,15 +33,14 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [manualSelection, setManualSelection] = useState<HardwareSelection>();
   const [wizard, setWizard] = useState<{ connection: HardwareConnection | null; wakeIntervalSeconds: number }>();
   const [credential, setCredential] = useState('');
+  const [manualError, setManualError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [pollError, setPollError] = useState(false);
   const [now, setNow] = useState(Date.now);
   const controlsBusy = busy || !!wizard;
-  const setupButton = useRef<HTMLButtonElement>(null);
   const wizardTrigger = useRef<HTMLButtonElement>(null);
-  const actionsSummary = useRef<HTMLElement>(null);
   const credentialButton = useRef<HTMLButtonElement>(null);
   const { requestConfirmation, confirmationDialog } = useConfirmation();
   const receiveConnection = useCallback((value: HardwareConnection | null) => {
@@ -106,34 +107,42 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const manualPanel = manualBoard?.screens.find(panel => panel.id === selection.panelId);
   const setupWake = connection?.wakeIntervalSeconds ?? wakeSeconds;
 
-  function openWizard(event: MouseEvent<HTMLButtonElement>) {
-    wizardTrigger.current = event.currentTarget;
+  function clearManualSetup() {
     setCredential('');
+    setManualError('');
+    setManualSelection(undefined);
+  }
+
+  function openWizard() {
+    clearManualSetup();
     setWizard({ connection, wakeIntervalSeconds: setupWake });
   }
 
-  function restoreWizardFocus() {
-    if (wizardTrigger.current?.isConnected) wizardTrigger.current.focus();
-    else (setupButton.current ?? actionsSummary.current)?.focus();
+  function closeWizard() {
+    clearManualSetup();
+    setWizard(undefined);
   }
 
-  function createCredential() {
+  async function createCredential() {
     if (!manualBoard || !manualPanel) return;
-    return update(async () => {
-      setCredential('');
+    setCredential('');
+    setManualError('');
+    setBusy(true);
+    try {
       const { credential } = await api.createDeviceCredential(deviceId, manualBoard.id, manualPanel.id, setupWake);
       setCredential(credential);
-      receiveConnection(await api.getHardware(deviceId));
-    });
+      const paired = await api.getHardware(deviceId);
+      receiveConnection(paired);
+      setWizard(current => current && { ...current, connection: paired });
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function unpairBoard() {
-    return update(async () => {
-      await api.removeHardware(deviceId);
-      setCredential('');
-      setManualSelection(undefined);
-      receiveConnection(null);
-    });
+  async function unpairBoard() {
+    await api.removeHardware(deviceId);
+    receiveConnection(null);
+    closeWizard();
   }
 
   const status = pollError ? 'Status unavailable'
@@ -144,11 +153,60 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   });
 
   return (
-    <>
-      {confirmationDialog}
+    <DeviceTabLayout title="Hardware" actions={
+      <Button ref={wizardTrigger} variant="outline" className="gap-2" onClick={openWizard} aria-haspopup="dialog"
+        disabled={!loaded || controlsBusy || (!connection && (!validWake || !boards.length))}>
+        <Zap size={15} aria-hidden /> Flash
+      </Button>
+    }>
       {wizard && <FlashDevice deviceId={deviceId} boards={boards} connection={wizard.connection}
         wakeIntervalSeconds={wizard.wakeIntervalSeconds} onConnection={receiveConnection}
-        onClose={() => setWizard(undefined)} restoreFocus={restoreWizardFocus} />}
+        onClose={closeWizard} restoreFocus={() => wizardTrigger.current?.focus()} boardActionBusy={busy} boardActions={
+          <div className="space-y-4 border-t pt-4">
+            {confirmationDialog}
+            <details className="space-y-3" onToggle={event => {
+              if (!event.currentTarget.open) clearManualSetup();
+            }}>
+              <summary className="cursor-pointer text-sm font-medium">Manual USB setup</summary>
+              <p className="text-sm text-muted-foreground">Pair an already flashed board using its serial monitor.</p>
+              <HardwareProfiles id="manual-hardware" boards={boards} selection={selection} disabled={busy}
+                onChange={value => { setManualSelection(value); setCredential(''); }} />
+              {manualError && <p role="alert" className="text-sm text-destructive">{manualError}</p>}
+              <Button ref={credentialButton} disabled={busy || !manualPanel || (!connection && !validWake)}
+                aria-haspopup={connection ? 'dialog' : undefined} onClick={() => {
+                  if (!connection) {
+                    void createCredential().catch(error => setManualError(error instanceof Error ? error.message : 'Could not create a setup credential.'));
+                    return;
+                  }
+                  requestConfirmation({
+                    title: 'Replace setup credential',
+                    description: 'The previously configured board will lose access.',
+                    confirmLabel: 'Replace credential',
+                    onConfirm: createCredential,
+                    restoreFocus: () => credentialButton.current?.focus(),
+                  });
+                }}>{connection ? 'Replace setup credential' : 'Create setup credential'}</Button>
+              {credential && <div className="space-y-2">
+                <Label htmlFor="device-provisioning">USB setup command</Label>
+                <p className="text-sm text-muted-foreground">Copy this one-time display of the credential. Fill in the Wi-Fi fields locally, then send the JSON line to the flashed board’s serial monitor at 115200 baud.</p>
+                <textarea id="device-provisioning" readOnly value={provisionCommand} rows={3}
+                  className="w-full rounded-md border bg-background p-2 font-mono text-sm" onFocus={event => event.target.select()} />
+              </div>}
+            </details>
+            {connection && <Button variant="outline" className="text-destructive hover:bg-destructive/10" disabled={busy}
+              aria-haspopup="dialog" onClick={event => {
+                const trigger = event.currentTarget;
+                requestConfirmation({
+                  title: 'Unpair board',
+                  description: 'This will revoke the board’s credential and stop it from checking in.',
+                  confirmLabel: 'Unpair board',
+                  destructive: true,
+                  onConfirm: unpairBoard,
+                  restoreFocus: () => (trigger.isConnected ? trigger : wizardTrigger.current)?.focus(),
+                });
+              }}>Unpair board</Button>}
+          </div>
+        } />}
       <div className="space-y-5">
         {error && <p role="alert" className="text-destructive">{error}</p>}
         {!loaded && !error && <p>Loading hardware settings…</p>}
@@ -179,10 +237,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               </dd></div>}
               {connection.uptimeSeconds !== null && <div><dt className="text-muted-foreground">Uptime at check-in</dt><dd>{formatUptime(connection.uptimeSeconds)}</dd></div>}
               {connection.batteryMv !== null && <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{(connection.batteryMv / 1000).toFixed(2)} V</dd></div>}
-            </dl> : <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">Pair a board to send images to its display.</p>
-              <Button ref={setupButton} onClick={openWizard} aria-haspopup="dialog" disabled={controlsBusy || !validWake || !boards.length}>Set up board</Button>
-            </div>}
+            </dl> : <p className="text-sm text-muted-foreground">Pair a board to send images to its display.</p>}
           </section>
 
           <section aria-label="Device settings" className="space-y-4 rounded-md border p-4">
@@ -241,58 +296,8 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               })}
             </>}
           </section>
-
-          <details className="space-y-3 rounded-md border p-4"
-            onToggle={event => {
-              if (!event.currentTarget.open) {
-                setCredential('');
-                setManualSelection(undefined);
-              }
-            }}>
-            <summary ref={actionsSummary} className="cursor-pointer font-medium">Board actions</summary>
-            <div className="flex flex-wrap gap-2">
-              {connection && <Button onClick={openWizard} aria-haspopup="dialog" disabled={controlsBusy || !boards.length}>Flash &amp; Pair</Button>}
-              {connection && <Button variant="outline" disabled={controlsBusy} aria-haspopup="dialog" onClick={event => {
-                const trigger = event.currentTarget;
-                requestConfirmation({
-                  title: 'Unpair board',
-                  description: 'This will revoke the board’s credential and stop it from checking in.',
-                  confirmLabel: 'Unpair board',
-                  destructive: true,
-                  onConfirm: unpairBoard,
-                  restoreFocus: () => (trigger.isConnected ? trigger : setupButton.current)?.focus(),
-                });
-              }}>Unpair board</Button>}
-            </div>
-            <details className="space-y-3">
-              <summary className="cursor-pointer text-sm font-medium">Manual USB setup</summary>
-              <p className="text-sm text-muted-foreground">Pair an already flashed board using its serial monitor.</p>
-              <HardwareProfiles id="manual-hardware" boards={boards} selection={selection} disabled={controlsBusy}
-                onChange={value => { setManualSelection(value); setCredential(''); }} />
-              <Button ref={credentialButton} disabled={controlsBusy || !manualPanel || (!connection && !validWake)}
-                aria-haspopup={connection ? 'dialog' : undefined} onClick={() => {
-                  if (!connection) {
-                    void createCredential();
-                    return;
-                  }
-                  requestConfirmation({
-                    title: 'Replace setup credential',
-                    description: 'The previously configured board will lose access.',
-                    confirmLabel: 'Replace credential',
-                    onConfirm: createCredential,
-                    restoreFocus: () => credentialButton.current?.focus(),
-                  });
-                }}>{connection ? 'Replace setup credential' : 'Create setup credential'}</Button>
-              {credential && <div className="space-y-2">
-                <Label htmlFor="device-provisioning">USB setup command</Label>
-                <p className="text-sm text-muted-foreground">Copy this one-time display of the credential. Fill in the Wi-Fi fields locally, then send the JSON line to the flashed board’s serial monitor at 115200 baud.</p>
-                <textarea id="device-provisioning" readOnly value={provisionCommand} rows={3}
-                  className="w-full rounded-md border bg-background p-2 font-mono text-sm" onFocus={event => event.target.select()} />
-              </div>}
-            </details>
-          </details>
         </>}
       </div>
-    </>
+    </DeviceTabLayout>
   );
 }

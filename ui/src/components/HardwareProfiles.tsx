@@ -23,7 +23,7 @@ export function HardwareProfiles({ id, boards, selection, onChange, disabled }: 
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2">
         <div className="min-w-0 space-y-2">
           <Label htmlFor={id + '-board'}>Board</Label>
           <select id={id + '-board'} value={selection.boardId} disabled={disabled || !boards.length}
@@ -48,14 +48,17 @@ export function HardwareProfiles({ id, boards, selection, onChange, disabled }: 
           </select>
         </div>}
       </div>
-      {board && panel && <details className="space-y-2 rounded-md border p-3">
-        <summary className="cursor-pointer text-sm font-medium">Display connection guide</summary>
-        <p className="text-sm">{board.chip} · {panel.width} × {panel.height} · {panel.connector}</p>
-        <p className="text-sm">{board.setup}</p>
-        {board.guideUrl && <a className="text-sm underline" href={board.guideUrl} target="_blank" rel="noreferrer">
+      {board && panel && <section aria-label="Display connection guide" className="space-y-2 rounded-md border p-3 text-sm">
+        <h4 className="font-medium">Display connection guide</h4>
+        <dl className="grid gap-2 break-words md:grid-cols-2">
+          <div><dt className="text-muted-foreground">Board</dt><dd>{board.name} · {board.chip}</dd></div>
+          <div><dt className="text-muted-foreground">Physical panel</dt><dd>{panel.name} · {panel.width} × {panel.height} · {panel.connector}</dd></div>
+        </dl>
+        <p>{board.setup}</p>
+        {board.guideUrl && <a className="underline" href={board.guideUrl} target="_blank" rel="noreferrer">
           Board photos and wiring guide
         </a>}
-      </details>}
+      </section>}
     </div>
   );
 }

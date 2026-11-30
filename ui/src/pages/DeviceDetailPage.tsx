@@ -1,12 +1,13 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { ChevronRight, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { AddScreenDialog } from '../components/AddScreenDialog';
 import { useConfirmation } from '../components/ConfirmDialog';
 import { DeviceHardware } from '../components/DeviceHardware';
 import { DeviceHistory } from '../components/DeviceHistory';
 import { DeviceSettings } from '../components/DeviceSettings';
+import { DeviceTabLayout } from '../components/DeviceTabLayout';
 import { useGenerationNotice } from '../components/GenerationNotice';
 import { ScreenEditor } from '../components/ScreenEditor';
 import { ScreenImagePreview } from '../components/ScreenPreview';
@@ -16,24 +17,6 @@ import { api, type Device, type Screen, type Source, type TemplatePlugin } from 
 
 const tabs = [{ id: 'screens', label: 'Screens' }, { id: 'hardware', label: 'Hardware' },
   { id: 'history', label: 'History' }, { id: 'settings', label: 'Settings' }];
-
-function DeviceTabPanel({ value, title, titleRef, actions, children }: {
-  value: string;
-  title: string;
-  titleRef?: Ref<HTMLHeadingElement>;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Tabs.Content value={value} className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-lg font-semibold">{title}</h2>
-        {actions}
-      </header>
-      <Card className="min-w-0 p-4 sm:p-6">{children}</Card>
-    </Tabs.Content>
-  );
-}
 
 export function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -148,72 +131,72 @@ function DeviceDetail({ id }: { id: string }) {
                 </Tabs.Trigger>
               ))}
             </Tabs.List>
-            <DeviceTabPanel value="screens" title="Screens" titleRef={screensHeading} actions={
-              <div className="flex flex-wrap gap-2">
-                {!!screens.length && <Button variant="outline" className="gap-2" disabled={!!working}
-                  onClick={() => void mutate('all', () => api.generateDevice(id), 'Screen images generated.')}>
-                  <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
-                  {working === 'all' ? 'Generating…' : 'Generate all screens'}
-                </Button>}
-                <AddScreenDialog deviceId={id} templates={templates} disabled={!!working} onCreated={openNewScreen} />
-              </div>
-            }>
-              {!screens.length ? <p className="text-sm text-muted-foreground">
-                Add a screen to choose what this device will display.
-              </p> : <div className="grid gap-4 lg:grid-cols-2">
-                {screens.map(screen => (
-                  <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
-                    <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
-                    <div className="flex flex-wrap items-center gap-3 px-1">
-                      <div className="min-w-0 flex-1 basis-28">
-                        <h3 className="max-w-full text-base font-semibold">
-                          <button type="button" id={`edit-screen-${screen.id}`}
-                            className="inline-flex max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:min-h-11 pointer-coarse:min-h-11"
-                            aria-haspopup="dialog" aria-description="Edit screen" onClick={() => setEditing(screen.id)}>
-                            <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{screen.name}</span>
-                          </button>
-                        </h3>
-                        <p className="text-xs text-muted-foreground">
-                          {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
-                        </p>
+            <Tabs.Content value="screens">
+              <DeviceTabLayout title="Screens" titleRef={screensHeading} actions={
+                <div className="flex flex-wrap gap-2">
+                  {!!screens.length && <Button variant="outline" className="gap-2" disabled={!!working}
+                    onClick={() => void mutate('all', () => api.generateDevice(id), 'Screen images generated.')}>
+                    <RefreshCw size={15} aria-hidden className={working === 'all' ? 'animate-spin' : ''} />
+                    {working === 'all' ? 'Generating…' : 'Generate all screens'}
+                  </Button>}
+                  <AddScreenDialog deviceId={id} templates={templates} disabled={!!working} onCreated={openNewScreen} />
+                </div>
+              }>
+                {!screens.length ? <p className="text-sm text-muted-foreground">
+                  Add a screen to choose what this device will display.
+                </p> : <div className="grid gap-4 lg:grid-cols-2">
+                  {screens.map(screen => (
+                    <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
+                      <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
+                      <div className="flex flex-wrap items-center gap-3 px-1">
+                        <div className="min-w-0 flex-1 basis-28">
+                          <h3 className="max-w-full text-base font-semibold">
+                            <button type="button" id={`edit-screen-${screen.id}`}
+                              className="inline-flex max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+                              aria-haspopup="dialog" aria-description="Edit screen" onClick={() => setEditing(screen.id)}>
+                              <span className="min-w-0 break-words underline decoration-muted-foreground underline-offset-4">{screen.name}</span>
+                            </button>
+                          </h3>
+                          <p className="text-xs text-muted-foreground">
+                            {screen.width} × {screen.height} · {templates.find(template => template.id === screen.templateId)?.name ?? screen.templateId}
+                          </p>
+                        </div>
+                        <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
+                          <Button size="sm" variant="outline" className="gap-2" disabled={!!working}
+                            aria-label={`${working === screen.id ? 'Generating' : 'Generate'} screen: ${screen.name}`}
+                            onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id), `Generated “${screen.name}”.`)}>
+                            <RefreshCw size={14} aria-hidden className={working === screen.id ? 'animate-spin' : undefined} />
+                            {working === screen.id ? 'Generating…' : 'Generate'}
+                          </Button>
+                          <Button size="sm" variant="outline" className="gap-2 text-destructive hover:bg-destructive/10"
+                            aria-label={`Delete screen: ${screen.name}`} aria-haspopup="dialog" disabled={!!working}
+                            onClick={event => {
+                              const trigger = event.currentTarget;
+                              requestConfirmation({
+                                title: 'Delete screen',
+                                description: `Delete “${screen.name}” and its generated image?`,
+                                confirmLabel: 'Delete screen',
+                                destructive: true,
+                                onConfirm: () => mutate('delete', () => api.deleteScreen(screen.id)),
+                                restoreFocus: () => (trigger.isConnected ? trigger : screensHeading.current)?.focus(),
+                              });
+                            }}>
+                            <Trash2 size={14} aria-hidden /> Delete
+                          </Button>
+                        </div>
                       </div>
-                      <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
-                        <Button size="sm" variant="outline" className="gap-2" disabled={!!working}
-                          aria-label={`${working === screen.id ? 'Generating' : 'Generate'} screen: ${screen.name}`}
-                          onClick={() => void mutate(screen.id, () => api.generateScreen(screen.id), `Generated “${screen.name}”.`)}>
-                          <RefreshCw size={14} aria-hidden className={working === screen.id ? 'animate-spin' : undefined} />
-                          {working === screen.id ? 'Generating…' : 'Generate'}
-                        </Button>
-                        <Button size="sm" variant="outline" className="gap-2 text-destructive hover:bg-destructive/10"
-                          aria-label={`Delete screen: ${screen.name}`} aria-haspopup="dialog" disabled={!!working}
-                          onClick={event => {
-                            const trigger = event.currentTarget;
-                            requestConfirmation({
-                              title: 'Delete screen',
-                              description: `Delete “${screen.name}” and its generated image?`,
-                              confirmLabel: 'Delete screen',
-                              destructive: true,
-                              onConfirm: () => mutate('delete', () => api.deleteScreen(screen.id)),
-                              restoreFocus: () => (trigger.isConnected ? trigger : screensHeading.current)?.focus(),
-                            });
-                          }}>
-                          <Trash2 size={14} aria-hidden /> Delete
-                        </Button>
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>}
-            </DeviceTabPanel>
-            <DeviceTabPanel value="hardware" title="Hardware">
-              <DeviceHardware deviceId={id} screens={screens} />
-            </DeviceTabPanel>
-            <DeviceTabPanel value="history" title="Generation history">
-              <DeviceHistory deviceId={id} screens={screens} />
-            </DeviceTabPanel>
-            <DeviceTabPanel value="settings" title="Device settings">
-              <DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} />
-            </DeviceTabPanel>
+                    </Card>
+                  ))}
+                </div>}
+              </DeviceTabLayout>
+            </Tabs.Content>
+            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} screens={screens} /></Tabs.Content>
+            <Tabs.Content value="history">
+              <DeviceTabLayout title="Generation history"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
+            </Tabs.Content>
+            <Tabs.Content value="settings">
+              <DeviceTabLayout title="Device settings"><DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} /></DeviceTabLayout>
+            </Tabs.Content>
           </Tabs.Root>
           {activeScreen && <ScreenEditor key={activeScreen.id} screen={activeScreen} templates={templates} sources={data.sources}
             fonts={data.fonts} deviceFont={device.defaultFontFamily} onClose={() => setEditing(undefined)} onUpdated={loadData} />}

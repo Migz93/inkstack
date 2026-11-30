@@ -17,9 +17,8 @@ when entering a different password.
 
 1. Open Inkstack in desktop Chrome or Edge over HTTPS or through localhost.
    Connect the EE04 to the computer running the browser with a USB data cable.
-2. Open the Inkstack device and select **Hardware**. Click **Set up board** if
-   this is its first pairing. For a paired device, open **Board actions → Flash & Pair**.
-   Choose the **Seeed XIAO ePaper Display Board EE04** and **GooDisplay GDEP073E01**
+2. Open the Inkstack device and select **Hardware → Flash**.
+   In **Flash & Pair**, choose the **Seeed XIAO ePaper Display Board EE04** and **GooDisplay GDEP073E01**
    in the wizard, then review the Wi-Fi defaults or enter the details for this board.
 3. Attach the Wi-Fi antenna and use a 2.4 GHz network. Click **Select USB board
    and flash** and choose its serial port. Inkstack installs the firmware,
@@ -116,8 +115,8 @@ sh firmware/build-ee04.sh /tmp/inkstack-ee04
 
 ### Pair and check in
 
-1. In Inkstack, open a device and select **Hardware → Board actions → Manual USB
-   setup**. Select the EE04 and its physical panel, and create a setup credential.
+1. In Inkstack, open a device and select **Hardware → Flash**. Expand **Manual
+   USB setup**, select the EE04 and its physical panel, and create a setup credential.
 2. Copy the JSON line from Inkstack. On your computer, fill in the Wi-Fi
    network name and password. Set `server` to the reachable Inkstack HTTP
    address on your trusted local network.
@@ -130,8 +129,8 @@ sh firmware/build-ee04.sh /tmp/inkstack-ee04
    on its next check-in.
 
 Use **Replace setup credential** to revoke the previous credential and pair
-the board again. **Unpair board** removes the hardware registration and its
-assignment.
+the board again. **Unpair board** in the Flash & Pair wizard removes the
+hardware registration and its assignment.
 
 [Seeed EE04 wiring guide](https://wiki.seeedstudio.com/epaper_ee04/#supported-epaper) ·
 [Custom hardware profiles](custom-hardware.md)

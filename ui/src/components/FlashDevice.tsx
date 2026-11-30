@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, type BoardProfile, type HardwareConnection } from '../lib/api';
 import { flashFirmware, getSerial, provisionFirmware, UsbBoardMismatchError, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
 import { boardServerAddress, MAX_WIFI_PASSWORD_BYTES, MAX_WIFI_SSID_BYTES, wifiByteLength } from '../../../src/types/hardwareNetwork';
@@ -32,7 +32,7 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   return { ssid, password, server: address };
 }
 
-export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus }: {
+export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus, boardActions, boardActionBusy }: {
   deviceId: string;
   boards: BoardProfile[];
   connection: HardwareConnection | null;
@@ -40,6 +40,8 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
   onConnection: (connection: HardwareConnection | null) => void;
   onClose: () => void;
   restoreFocus: () => void;
+  boardActions: ReactNode;
+  boardActionBusy: boolean;
 }) {
   const [selection, setSelection] = useState(() => initialHardwareSelection(boards, connection));
   const [step, setStep] = useState<WizardStep>('hardware');
@@ -250,7 +252,7 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
   }
 
   const supported = window.isSecureContext && !!getSerial();
-  const canClose = !busy || stage === 'verifying';
+  const canClose = !boardActionBusy && (!busy || stage === 'verifying');
   const stepNumber = { hardware: 1, wifi: 2, flash: 3 }[step];
   const stepTitle = step === 'hardware' ? 'Choose your hardware'
     : step === 'wifi' ? 'Review Wi-Fi settings'
@@ -273,7 +275,7 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
           onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
           onEscapeKeyDown={event => { if (!canClose) event.preventDefault(); }}
           onInteractOutside={event => event.preventDefault()}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
             <Dialog.Title className="text-lg font-semibold">Flash &amp; Pair</Dialog.Title>
             <Dialog.Close asChild>
@@ -287,12 +289,13 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
               <h3 ref={stepHeading} tabIndex={-1} className="font-semibold">{stepTitle}</h3>
             </div>
             {step === 'hardware' && <>
-              <HardwareProfiles id="flash-hardware" boards={boards} selection={selection} onChange={setSelection} />
+              <HardwareProfiles id="flash-hardware" boards={boards} selection={selection} onChange={setSelection} disabled={boardActionBusy} />
               {!supported && <div role="status" className="space-y-2 text-sm">
                 <p>Open Inkstack over HTTPS or localhost in desktop Chrome or Edge to use USB flashing.</p>
                 <p className="text-muted-foreground">An HTTP-only server can be accessed through an SSH tunnel to localhost. See the <a className="underline" href="https://github.com/Migz93/inkstack/blob/develop/docs/ee04-setup.md" target="_blank" rel="noreferrer">setup guide</a>.</p>
               </div>}
-              <Button type="button" disabled={!supported || !screen} onClick={() => setStep('wifi')}>Continue</Button>
+              <Button type="button" disabled={!supported || !screen || boardActionBusy} onClick={() => setStep('wifi')}>Continue</Button>
+              {boardActions}
             </>}
             {step === 'wifi' && <form onSubmit={reviewWifi} className="space-y-4">
               {defaultsLoading && <p role="status" className="text-sm">Loading board setup defaults…</p>}
