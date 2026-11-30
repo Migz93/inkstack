@@ -154,7 +154,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
   return (
     <DeviceTabLayout title="Hardware" actions={
-      <Button ref={wizardTrigger} variant="outline" className="gap-2" onClick={openWizard} aria-haspopup="dialog"
+      <Button ref={wizardTrigger} type="button" className="gap-2" onClick={openWizard} aria-haspopup="dialog"
         disabled={!loaded || controlsBusy || (!connection && (!validWake || !boards.length))}>
         <Zap size={15} aria-hidden /> Flash
       </Button>
