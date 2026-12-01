@@ -17,15 +17,17 @@
 namespace {
 
 #ifdef INKSTACK_FILE_PANEL
-constexpr char FIRMWARE_VERSION[] = "0.5.0-firebeetle-preview";
+constexpr char FIRMWARE_VERSION[] = "0.6.0-firebeetle-preview";
 #else
-constexpr char FIRMWARE_VERSION[] = "0.5.0-battery";
+constexpr char FIRMWARE_VERSION[] = "0.6.0-battery";
 #endif
 constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
 constexpr uint32_t USB_SETUP_WINDOW_MS = 90000;
 constexpr uint32_t RESET_USB_GRACE_MS = 8000;
 constexpr size_t MAX_COMMAND = 1024;
+// Arduino-ESP32's NetworkManager reserves one of its 32 bytes for NUL.
+constexpr size_t MAX_HOSTNAME_LENGTH = 31;
 #ifdef INKSTACK_FILE_PANEL
 constexpr size_t MAX_IMAGE_BYTES = 1024 * 1024;
 constexpr char IMAGE_FILE[] = "/inkstack-display.png";
@@ -39,6 +41,7 @@ struct Settings {
   String ssid;
   String password;
   String token;
+  String hostname;
 };
 
 struct Report {
@@ -134,9 +137,28 @@ bool isToken(const String &token) {
   return true;
 }
 
-bool readSettings(const String &json, Settings &candidate) {
-  JsonDocument document;
-  if (deserializeJson(document, json)) return false;
+bool hostnameCharacter(char character) {
+  return (character >= '0' && character <= '9') ||
+         (character >= 'a' && character <= 'z') ||
+         (character >= 'A' && character <= 'Z');
+}
+
+bool validHostname(const char *value, size_t length) {
+  if (!value || length < 1 || length > MAX_HOSTNAME_LENGTH ||
+      !hostnameCharacter(value[0]) || !hostnameCharacter(value[length - 1])) return false;
+  for (size_t i = 1; i + 1 < length; ++i) {
+    if (!hostnameCharacter(value[i]) && value[i] != '-') return false;
+  }
+  return true;
+}
+
+bool readSettings(const JsonDocument &document, Settings &candidate) {
+  const JsonVariantConst hostname = document["hostname"];
+  if (!hostname.isNull()) {
+    const JsonString name = hostname.as<JsonString>();
+    if (!validHostname(name.c_str(), name.size())) return false;
+    candidate.hostname = name.c_str();
+  }
   candidate.server = document["server"] | "";
   candidate.ssid = document["ssid"] | "";
   candidate.password = document["password"] | "";
@@ -160,7 +182,37 @@ void updateWakeInterval(uint32_t seconds) {
   }
 }
 
+bool storeConfig(const JsonDocument &document) {
+  if (document.overflowed()) return false;
+  const size_t length = measureJson(document);
+  String json;
+  // Preserve the last bootable configuration if the full JSON will not fit.
+  return json.reserve(length) && serializeJson(document, json) == length &&
+         storage.putString("config", json.c_str()) == length;
+}
+
+void saveRequestedHostname(const JsonDocument &assignments) {
+  const JsonString name = assignments["hostname"].as<JsonString>();
+  if (!validHostname(name.c_str(), name.size()) || settings.hostname == name.c_str()) return;
+
+  JsonDocument config;
+  if (deserializeJson(config, storage.getString("config"))) return;
+  config["hostname"] = name.c_str();
+  if (storeConfig(config)) {
+    settings.hostname = name.c_str();
+    Serial.println("Hostname saved for the next Wi-Fi connection.");
+  } else {
+    Serial.println("Could not save hostname. Inkstack can retry at check-in.");
+  }
+}
+
 void connectWifi() {
+  char defaultHostname[sizeof("inkstack-123456")];
+  snprintf(defaultHostname, sizeof(defaultHostname), "inkstack-%06lx",
+           static_cast<unsigned long>((ESP.getEfuseMac() >> 24) & 0xffffff));
+  if (!WiFi.setHostname(settings.hostname.isEmpty() ? defaultHostname : settings.hostname.c_str())) {
+    Serial.println("Could not set the Wi-Fi hostname.");
+  }
   WiFi.mode(WIFI_STA);
   WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
   wifiAttemptStarted = millis();
@@ -168,25 +220,30 @@ void connectWifi() {
 }
 
 void configureFromUsb(const String &json) {
+  JsonDocument supplied;
   Settings candidate;
-  if (!readSettings(json, candidate)) {
+  if (deserializeJson(supplied, json) || !readSettings(supplied, candidate)) {
     Serial.println("INKSTACK_CONFIG_ERROR");
-    Serial.println("Invalid setup JSON. Expected server, ssid, password and token.");
+    Serial.println("Invalid setup JSON. Check the server, Wi-Fi, token and optional hostname.");
     return;
   }
-  if (storage.putString("config", json) == 0) {
+  if (candidate.hostname.isEmpty() && !settings.hostname.isEmpty()) {
+    candidate.hostname = settings.hostname;
+    supplied["hostname"] = candidate.hostname;
+  }
+  if (!storeConfig(supplied)) {
     Serial.println("INKSTACK_CONFIG_ERROR");
     Serial.println("Could not save configuration.");
     return;
   }
-  JsonDocument supplied;
-  if (!deserializeJson(supplied, json)) updateWakeInterval(supplied["wakeIntervalSeconds"] | uint32_t{0});
+  updateWakeInterval(supplied["wakeIntervalSeconds"] | uint32_t{0});
   usbWindowLength = 0;
   settings = candidate;
   configured = true;
   for (auto &report : reports) report = {};
   forgetDisplayedImages();
-  WiFi.disconnect();
+  // Turn off the previous station before applying a new DHCP hostname.
+  WiFi.mode(WIFI_OFF);
   connectWifi();
   Serial.println("INKSTACK_SAVED");
   Serial.println("Configuration saved. Connecting to Wi-Fi.");
@@ -296,6 +353,8 @@ bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
   JsonDocument checkIn;
   checkIn["boardId"] = BOARD_ID;
   checkIn["firmwareVersion"] = FIRMWARE_VERSION;
+  const char *hostname = WiFi.STA.getHostname();
+  if (hostname && validHostname(hostname, strlen(hostname))) checkIn["hostname"] = hostname;
   checkIn["wifiRssi"] = WiFi.RSSI();
   checkIn["uptimeSeconds"] = millis() / 1000;
   if (batteryMv) checkIn["batteryMv"] = batteryMv;
@@ -329,6 +388,8 @@ bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
     Serial.println("Inkstack returned an invalid screen assignment.");
     return false;
   }
+  // Keep the current connection for image delivery and the sleep report.
+  saveRequestedHostname(assignments);
   return true;
 }
 
@@ -370,7 +431,8 @@ void setup() {
     Serial.println("Could not open configuration storage.");
     return;
   }
-  configured = readSettings(storage.getString("config"), settings);
+  JsonDocument config;
+  configured = !deserializeJson(config, storage.getString("config")) && readSettings(config, settings);
   const uint32_t savedWakeInterval = storage.getUInt("wake-seconds", DEFAULT_WAKE_SECONDS);
   if (validWakeInterval(savedWakeInterval)) wakeIntervalSeconds = savedWakeInterval;
   if (configured) {

@@ -45,6 +45,10 @@ export const api = {
     fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
       method: 'POST', body: JSON.stringify({ boardId, screenId, wakeIntervalSeconds }),
     }),
+  setHardwareHostname: (id: string, hostname: string) =>
+    fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/hostname', {
+      method: 'PUT', body: JSON.stringify({ hostname }),
+    }),
   setHardwareWakeInterval: (id: string, wakeIntervalSeconds: number) =>
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/wake-interval', {
       method: 'PUT', body: JSON.stringify({ wakeIntervalSeconds }),
@@ -318,6 +322,8 @@ export interface HardwareConnection {
   outputs: { id: string; label: string }[];
   lastSeenAt: string | null;
   firmwareVersion: string | null;
+  hostname: string | null;
+  requestedHostname: string | null;
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;

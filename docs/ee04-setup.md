@@ -27,7 +27,10 @@ different password for the same network, clear **Use saved Wi-Fi password**.
 3. Select **Continue**, review the Wi-Fi details, then select **Continue**
    again. For **Board’s Inkstack address**, use the local HTTP address
    reachable from the board's network. If the board uses a separate VLAN,
-   allow it to reach Inkstack's host and port.
+   allow it to reach Inkstack's host and port. Inkstack suggests a **Board
+   hostname** from the device name. Change it if needed, or leave it blank
+   to keep the board's saved name. With no saved name the board uses
+   `inkstack-<device suffix>`.
 4. Click **Select USB board and flash** and choose the board's serial
    port. Keep the cable connected while Inkstack installs firmware and
    sends the Wi-Fi settings over USB. Wait for a fresh Wi-Fi check-in.
@@ -36,6 +39,23 @@ To change a paired board's network later, open **Flash & Pair** with the
 new details. Opening a new setup starts the flash flow. If you need to
 retry Wi-Fi after a completed firmware write, stay in the wizard and
 follow the connection checks below.
+
+## Change the Network Hostname
+
+On a paired board running hostname-capable firmware, open **Hardware →
+Device settings → Network hostname** and select **Save hostname**. The board
+saves the name on its next successful check-in and uses it the next time it
+connects to Wi-Fi. After that check-in you can press Reset to apply it sooner.
+Inkstack shows the last reported hostname under **Board**.
+
+Use up to 31 ASCII letters, numbers or hyphens, starting and ending with a
+letter or number. This is the name the board sends to the router over DHCP.
+The router may retain an older entry until it refreshes the lease or client
+list. The board does not advertise a `.local` name over mDNS.
+
+In Manual USB setup you can add an optional `"hostname"` field to the JSON
+before sending it. Leaving it out keeps the board's saved name or uses its
+default hostname.
 
 ## Display Assignment and Wake Interval
 

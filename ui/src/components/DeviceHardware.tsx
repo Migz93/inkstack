@@ -9,6 +9,7 @@ import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Input } from './ui/input';
+import { BOARD_HOSTNAME_HELP, BOARD_HOSTNAME_PATTERN, MAX_BOARD_HOSTNAME_LENGTH } from '../../../src/types/hardwareNetwork';
 
 const downloadLabels = {
   received: 'PNG received',
@@ -26,7 +27,7 @@ function wakeIntervalForm(seconds: number): { amount: string; unit: WakeUnit } {
   return { amount: String(seconds / wakeUnits[unit]), unit };
 }
 
-export function DeviceHardware({ deviceId, screens }: { deviceId: string; screens: Screen[] }) {
+export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: string; deviceName: string; screens: Screen[] }) {
   const [boards, setBoards] = useState<BoardProfile[]>([]);
   const [connection, setConnection] = useState<HardwareConnection | null>(null);
   const [wake, setWake] = useState(() => wakeIntervalForm(3600));
@@ -34,6 +35,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const [dailyWake, setDailyWake] = useState(() => ({
     time: '01:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   }));
+  const [hostnameDraft, setHostnameDraft] = useState<string>();
   const [manualSelection, setManualSelection] = useState<HardwareSelection>();
   const [wizard, setWizard] = useState<{ connection: HardwareConnection | null; wakeIntervalSeconds: number }>();
   const [credential, setCredential] = useState('');
@@ -58,6 +60,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
     setLoaded(false);
     setCredential('');
     setManualSelection(undefined);
+    setHostnameDraft(undefined);
     setWizard(undefined);
     setConnection(null);
     setError('');
@@ -114,6 +117,9 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
   const manualBoard = boards.find(profile => profile.id === selection.boardId);
   const manualPanel = manualBoard?.screens.find(panel => panel.id === selection.panelId);
   const setupWake = connection?.wakeIntervalSeconds ?? wakeSeconds;
+  const savedHostname = connection?.requestedHostname ?? connection?.hostname ?? '';
+  const hostname = hostnameDraft ?? savedHostname;
+  const hostnamePending = connection?.requestedHostname && connection.requestedHostname !== connection.hostname;
 
   function clearManualSetup() {
     setCredential('');
@@ -172,7 +178,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
         <Zap size={15} aria-hidden /> Flash
       </Button>
     }>
-      {wizard && <FlashDevice deviceId={deviceId} boards={boards} connection={wizard.connection}
+      {wizard && <FlashDevice deviceId={deviceId} deviceName={deviceName} boards={boards} connection={wizard.connection}
         wakeIntervalSeconds={wizard.wakeIntervalSeconds} onConnection={receiveConnection}
         onClose={closeWizard} restoreFocus={() => wizardTrigger.current?.focus()} boardActionBusy={busy} boardActions={
           <div className="space-y-4 border-t pt-4">
@@ -239,6 +245,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
                 ? savedPanel.name + ' · ' + savedPanel.width + ' × ' + savedPanel.height
                 : connection.screenProfileId ?? 'Not recorded'}</dd></div>
               <div><dt className="text-muted-foreground">Firmware</dt><dd>{connection.firmwareVersion ?? 'Not reported yet'}</dd></div>
+              {connection.hostname && <div><dt className="text-muted-foreground">Board hostname</dt><dd>{connection.hostname}</dd></div>}
               <div><dt className="text-muted-foreground">Last check-in</dt><dd>{connection.lastSeenAt
                 ? <time dateTime={connection.lastSeenAt} title={new Date(connection.lastSeenAt).toLocaleString()}>{timeAgo(connection.lastSeenAt, now)}</time>
                 : 'None yet'}</dd></div>
@@ -255,6 +262,33 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
 
           <section aria-label="Device settings" className="space-y-4 rounded-md border p-4">
             <h3 className="font-medium">Device settings</h3>
+            {connection?.hostname ? (
+              <form className="space-y-2" onSubmit={event => {
+                event.preventDefault();
+                void update(async () => {
+                  receiveConnection(await api.setHardwareHostname(deviceId, hostname));
+                  setHostnameDraft(undefined);
+                });
+              }}>
+                <Label htmlFor="hardware-hostname">Network hostname</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input id="hardware-hostname" className="sm:w-64" value={hostname}
+                    onChange={event => setHostnameDraft(event.target.value)} required
+                    maxLength={MAX_BOARD_HOSTNAME_LENGTH} pattern={BOARD_HOSTNAME_PATTERN} autoCapitalize="none"
+                    spellCheck={false} aria-describedby="hardware-hostname-help" disabled={controlsBusy} />
+                  <Button type="submit" variant="outline" disabled={controlsBusy || hostname.toLowerCase() === savedHostname}>
+                    Save hostname
+                  </Button>
+                </div>
+                <p id="hardware-hostname-help" className="text-sm text-muted-foreground">{BOARD_HOSTNAME_HELP}</p>
+                {hostnamePending && <p role="status" className="text-sm text-muted-foreground">
+                  Waiting for the board to report {connection.requestedHostname}. The board saves the name at check-in
+                  and uses it the next time it connects to Wi-Fi.
+                </p>}
+              </form>
+            ) : connection?.lastSeenAt && <p className="text-sm text-muted-foreground">
+              Update the board’s firmware to change its hostname here.
+            </p>}
             {connection && <div className="flex flex-wrap items-center gap-2">
               <Label htmlFor="hardware-wake-mode">Wake schedule</Label>
               <select id="hardware-wake-mode" value={wakeMode} disabled={controlsBusy}

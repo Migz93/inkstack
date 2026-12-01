@@ -10,8 +10,8 @@ its own SPI adapter and can show a different Inkstack screen.
    board labels for both panels. Disconnect USB and the battery before
    wiring. Connect board ground to both adapters and check the adapter
    supply voltage and ribbon orientation against the hardware markings.
-3. Enter the Wi-Fi settings and the local Inkstack address. Connect the
-   board with a USB data cable, then select its CH340 serial port in
+3. Enter the Wi-Fi settings and the local Inkstack address. Keep or edit the
+   suggested **Board hostname**. Connect the board with a USB data cable, then select its CH340 serial port in
    desktop Chrome or Edge to flash and pair.
 4. Assign separate 800 × 480 screens to **Display 1** and **Display 2** in
    **Hardware → Device settings**. Generate both images. Press Reset to
@@ -23,6 +23,9 @@ connect **D5 (GPIO0)** to **GND**, tap **RST**, and retry. Remove the jumper
 once the chip is detected. If the firmware was written but USB setup timed
 out, remove the jumper, press Reset once, and use **Connect USB and save
 Wi-Fi settings** in the same wizard.
+
+The same [network hostname settings](ee04-setup.md#change-the-network-hostname)
+apply to a paired FireBeetle after it checks in with hostname-capable firmware.
 
 The firmware uses a scratch filesystem to process one panel image at a
 time. Flashing can repurpose the standard filesystem partition. Back up

@@ -2,7 +2,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, type BoardProfile, type HardwareConnection } from '../lib/api';
 import { flashFirmware, getSerial, provisionFirmware, UsbBoardMismatchError, type UsbDiagnostic, type WifiSettings } from '../lib/usbFirmware';
-import { boardServerAddress, MAX_WIFI_PASSWORD_BYTES, MAX_WIFI_SSID_BYTES, wifiByteLength } from '../../../src/types/hardwareNetwork';
+import {
+  BOARD_HOSTNAME_HELP, BOARD_HOSTNAME_PATTERN, MAX_BOARD_HOSTNAME_LENGTH, boardServerAddress, isBoardHostname,
+  MAX_WIFI_PASSWORD_BYTES, MAX_WIFI_SSID_BYTES, suggestedBoardHostname, wifiByteLength,
+} from '../../../src/types/hardwareNetwork';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -20,7 +23,7 @@ function defaultServer() {
   return protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? origin : '';
 }
 
-function wifiSettings(ssid: string, password: string, server: string): WifiSettings {
+function wifiSettings(ssid: string, password: string, server: string, hostname: string): WifiSettings {
   if (!ssid || wifiByteLength(ssid) > MAX_WIFI_SSID_BYTES || wifiByteLength(password) > MAX_WIFI_PASSWORD_BYTES ||
       ssid.includes('\0') || password.includes('\0')) {
     throw new Error('Check the Wi-Fi network name and password.');
@@ -29,11 +32,13 @@ function wifiSettings(ssid: string, password: string, server: string): WifiSetti
   if (!address) {
     throw new Error('Use Inkstack’s local network HTTP address. The board needs to reach it from Wi-Fi.');
   }
-  return { ssid, password, server: address };
+  if (hostname && !isBoardHostname(hostname)) throw new Error(BOARD_HOSTNAME_HELP);
+  return { ssid, password, server: address, hostname: hostname ? hostname.toLowerCase() : undefined };
 }
 
-export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus, boardActions, boardActionBusy }: {
+export function FlashDevice({ deviceId, deviceName, boards, connection, wakeIntervalSeconds, onConnection, onClose, restoreFocus, boardActions, boardActionBusy }: {
   deviceId: string;
+  deviceName: string;
   boards: BoardProfile[];
   connection: HardwareConnection | null;
   wakeIntervalSeconds: number;
@@ -51,6 +56,8 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
   const alreadyPaired = !!connection;
   const [server, setServer] = useState(defaultServer);
   const [ssid, setSsid] = useState('');
+  const [hostname, setHostname] = useState(() => connection?.requestedHostname ?? connection?.hostname
+    ?? suggestedBoardHostname(deviceName));
   const [password, setPassword] = useState('');
   const [savedPasswordSsid, setSavedPasswordSsid] = useState('');
   const [useSavedPassword, setUseSavedPassword] = useState(false);
@@ -178,7 +185,7 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
     };
     try {
       const saved = useSavedPassword && savedPasswordSsid === ssid;
-      const wifi = { ...wifiSettings(ssid, saved ? '' : password, server), wakeIntervalSeconds };
+      const wifi = { ...wifiSettings(ssid, saved ? '' : password, server, hostname), wakeIntervalSeconds };
       setStage('selecting');
       log('Choose the USB port for the connected board.');
       // Keep the port chooser directly inside the user's click gesture.
@@ -239,7 +246,7 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
     if (defaultsLoading) return;
     try {
       const savedPassword = useSavedPassword && savedPasswordSsid === ssid;
-      wifiSettings(ssid, savedPassword ? '' : password, server);
+      wifiSettings(ssid, savedPassword ? '' : password, server, hostname);
       setError('');
       setStep('flash');
     } catch (error) {
@@ -331,6 +338,15 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
                 <Input id="flash-server" type="url" required placeholder="http://192.168.1.10:9305"
                   value={server} disabled={defaultsLoading} onChange={event => setServer(event.target.value)} aria-describedby="flash-network-help" />
                 <p id="flash-network-help" className="text-sm text-muted-foreground">Use the local HTTP address reachable from the board’s Wi-Fi. A proxy URL or localhost may only work in your browser. If the board is on a different VLAN, allow access to Inkstack’s host and port.</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="flash-hostname">Board hostname</Label>
+                <Input id="flash-hostname" value={hostname} onChange={event => setHostname(event.target.value)}
+                  maxLength={MAX_BOARD_HOSTNAME_LENGTH} pattern={BOARD_HOSTNAME_PATTERN} autoCapitalize="none"
+                  spellCheck={false} aria-describedby="flash-hostname-help" />
+                <p id="flash-hostname-help" className="text-sm text-muted-foreground">
+                  The name your router can show for this board. {BOARD_HOSTNAME_HELP} Leave blank to keep its saved or default name.
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {!completedFlash && <Button type="button" variant="outline" onClick={() => { setError(''); setStep('hardware'); }}>Back</Button>}

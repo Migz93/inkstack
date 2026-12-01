@@ -726,7 +726,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     }
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.5.0-firebeetle-preview', results: [
+      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel', results: [
         { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
         { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
       ] },
@@ -737,6 +737,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const savedHardware = await (await request.get(hardwarePath)).json();
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
+    assert.equal(savedHardware.hostname, 'dual-panel');
+    assert.equal((await save('PUT', hardwarePath + '/hostname', { hostname: 'hall-panel' })).requestedHostname, 'hall-panel');
+    const rename = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel' },
+    });
+    const queued = await rename.json();
+    assert.equal(queued.hostname, 'hall-panel');
+    assert.deepEqual(queued.outputs.map(output => output.id), ids);
     const dailyWake = { time: '01:00', timezone: 'Europe/London' };
     await save('PUT', hardwarePath + '/daily-wake', dailyWake);
     await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
@@ -837,6 +846,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await wizard.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
     assert.equal(await wizard.getByLabel('Wi-Fi password', { exact: true }).inputValue(), '');
     assert.equal(await wizard.getByLabel('Board’s Inkstack address').inputValue(), 'http://inkstack.example:9305');
+    const setupHostname = wizard.getByLabel('Board hostname');
+    assert.equal(await setupHostname.inputValue(), 'test-display');
+    await setupHostname.fill('with spaces');
+    assert.equal(await setupHostname.evaluate(input => input.validity.patternMismatch), true);
+    await setupHostname.fill('test-display');
     await wizard.getByLabel('Wi-Fi network name').fill('Cancelled override');
     assert.equal(await wizard.getByLabel('Use saved Wi-Fi password').count(), 0);
     await wizard.getByLabel('Wi-Fi password', { exact: true }).fill('cancelled password');
@@ -855,6 +869,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await next.click();
     await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
     assert(await wizard.getByLabel('Use saved Wi-Fi password').isChecked());
+    await setupHostname.fill('Desk-Panel');
     await next.click();
     await page.route('**/assets/lib-*.js', route => route.fulfill({
       contentType: 'text/javascript',
@@ -887,7 +902,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
               return;
             }
             const config = JSON.parse(line);
-            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.server !== 'http://inkstack.example:9305' || config.wakeIntervalSeconds !== 86400) {
+            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.server !== 'http://inkstack.example:9305' || config.wakeIntervalSeconds !== 86400 || config.hostname !== 'desk-panel') {
               inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
               return;
             }
@@ -895,7 +910,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
             await fetch(checkInPath, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token },
-              body: JSON.stringify(bench),
+              body: JSON.stringify({ ...bench, hostname: config.hostname }),
             });
             inbox.enqueue(encoder.encode('INKSTACK_SAVED\n'));
           },
@@ -967,7 +982,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').count(), 0);
     assert.equal(await wizard.getByRole('alert').count(), 0);
     await page.unroute('**' + hardwarePath);
-    const retainedCheckIn = await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } });
+    const retainedCheckIn = await request.post(checkInPath, {
+      data: { ...bench, hostname: beforeReflash.hostname }, headers: { Authorization: 'Bearer ' + token },
+    });
     assert.equal(retainedCheckIn.status(), 200);
     await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').waitFor();
     assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /USB did not reconnect after flashing/);
@@ -976,8 +993,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const previousConnection = await (await request.get(hardwarePath)).json();
     assert.equal(previousConnection.screenProfileId, 'gdep073e01');
     assert.equal(previousConnection.wakeIntervalSeconds, 86400);
+    assert.equal(previousConnection.hostname, 'desk-panel');
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
     await openFlashWifi();
+    assert.equal(await setupHostname.inputValue(), 'desk-panel');
     await next.click();
     await simulateLostUsb(true);
     await wizard.getByRole('button', { name: 'Select USB board and flash' }).click();
@@ -1089,6 +1108,36 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     assert.equal(displayed.status(), 200);
     await page.getByText('Image displayed', { exact: true }).waitFor();
+
+    const hostnamePath = hardwarePath + '/hostname';
+    const updateHostname = hostname => request.put(hostnamePath, { data: { hostname } });
+    assert.equal((await updateHostname('new-desk')).status(), 409);
+    assert.equal((await post({ ...bench, hostname: '-bad-name' })).status(), 400);
+    const namedBoard = { ...bench, hostname: 'desk-panel' };
+    assert((await post(namedBoard)).ok());
+    assert.equal((await updateHostname('bad.example')).status(), 400);
+    assert.equal((await updateHostname('a'.repeat(32))).status(), 400);
+    assert.equal((await updateHostname('a'.repeat(31))).status(), 200);
+    const hostnameField = page.getByLabel('Network hostname');
+    await hostnameField.waitFor();
+    await page.waitForFunction(input => input.value === 'a'.repeat(31), await hostnameField.elementHandle());
+    await hostnameField.fill('New-Desk');
+    const [hostnameSaved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hostnamePath)),
+      page.getByRole('button', { name: 'Save hostname' }).click(),
+    ]);
+    assert(hostnameSaved.ok());
+    await page.getByText(/Waiting for the board to report new-desk/).waitFor();
+    const requested = await (await post(namedBoard)).json();
+    assert.equal(requested.hostname, 'new-desk');
+    assert.equal(requested.outputs[0].screen.id, screen.id);
+    assert.equal((await (await post()).json()).hostname, undefined);
+    assert.equal((await (await post({ ...namedBoard, hostname: 'new-desk' })).json()).hostname, undefined);
+    const reported = await (await request.get(hardwarePath)).json();
+    assert.equal(reported.hostname, 'new-desk');
+    assert.equal(reported.requestedHostname, 'new-desk');
+    await page.getByText('new-desk', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Waiting for the board to report new-desk/).count(), 0);
     await page.getByLabel('Wake every').fill('2');
     const [wakeSave] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
