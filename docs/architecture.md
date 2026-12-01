@@ -71,7 +71,18 @@ recorded in run history when it reaches the renderer. The next report can replac
 when it expires. Manual and optional startup generation remain available
 and share the per-device queue with scheduled generation.
 
-### Generation History
+### Device History
+
+The History tab pages through generation runs and board check-ins together,
+newest first. Expand an entry to see run details and its archived PNGs, or
+the telemetry recorded when the board contacted Inkstack. Sleep reports
+appear as check-ins with the next wake estimate. A first check-in that
+matches a pending wake records the estimate for timing comparison.
+
+Board history belongs to the Inkstack device and survives unpairing. Inkstack
+deletes it when the device is deleted. Upgrades preserve the previously
+stored latest check-in and last matched wake where available. Each device
+keeps up to 25,000 check-ins.
 
 The run history tracks generation results and retains the generated PNGs.
 Each new archive records the output rotation for its images. History uses

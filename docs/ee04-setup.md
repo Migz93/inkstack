@@ -115,7 +115,8 @@ The Hardware tab shows connection status separately from image delivery:
   appears **Offline**. Older continuously polling builds use a 90-second
   window from their last check-in.
 - **Waiting for first check-in** means the paired board has not contacted
-  Inkstack yet. Firmware version, Wi-Fi signal and uptime appear when reported.
+  Inkstack yet. Hardware shows the firmware version, latest battery and Wi-Fi
+  readings, and the next expected wake when available.
 - **Status unavailable** means the browser could not refresh Inkstack status.
   The displayed details are cached; this does not establish that the board is offline.
 - **Image displayed** indicates that the firmware completed a panel refresh
@@ -124,14 +125,17 @@ The Hardware tab shows connection status separately from image delivery:
 - **PNG received** indicates a download reported by older bench firmware.
   Use **Flash & Pair** to install the display firmware on a board flashed earlier.
 
-**Wake diagnostics** compares the last matched wake estimate with the board’s
-first check-in for that wake. The difference includes the time it takes to
-connect to Wi-Fi and send the request. A check-in more than 90 seconds early
-may indicate a reset or another early wake. A check-in more than 90 seconds
-late is marked overdue, as is a pending wake that has gone that long without
-a check-in. The firmware sends a separate sleep report after updating the
-panel. That report sets the next estimate while the comparison remains
-visible. An early sleep report can also revise a pending estimate.
+Open **History** and expand a **Board check-in** row to see what the board
+reported at that time, including battery voltage, Wi-Fi signal and uptime.
+When the row contains the first check-in for a previous wake estimate, it also
+shows the expected wake and the difference. That difference includes the time
+it takes to connect to Wi-Fi and send the request. More than 90 seconds early
+may indicate a reset or an early wake. More than 90 seconds late is marked
+overdue. Hardware also flags an overdue pending wake.
+
+The firmware sends a separate **Sleep report** after updating the panel. It
+records the next expected wake. An early sleep report can revise a pending
+estimate.
 
 Expand **Setup diagnostics** in the Flash & Pair wizard to see the USB
 stage, firmware replies and network verification. Errors open this log
