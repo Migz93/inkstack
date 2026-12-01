@@ -80,7 +80,9 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const font = (await discoverFonts()).find(candidate => candidate.name === model.fontFamily);
   const fontBase64 = font ? (await readFile(font.path)).toString('base64') : null;
   const { width, height } = model.screen;
-  const page = await browser.newPage({ viewport: { width, height }, locale, timezoneId: resolveAppTimezone(app) });
+  const page = await browser.newPage({
+    viewport: { width, height }, locale, timezoneId: resolveAppTimezone(app),
+  });
   const pageErrors: Error[] = [];
   page.on('pageerror', error => pageErrors.push(error));
 
@@ -95,14 +97,20 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     }, data);
 
     const url = 'http://inkstack-render.invalid/';
-    await page.route(url, route => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+    await page.route(url, route => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      headers: { 'Content-Security-Policy': "font-src data: blob:" },
+      body: html,
+    }));
     await page.goto(url, { waitUntil: template.isBuiltIn ? 'load' : 'networkidle', timeout: 15_000 });
 
     await page.addStyleTag({ content: '* { box-sizing: border-box; } html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-family); }' });
-    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, isHub }) => {
+    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, fontWeight, isHub }) => {
       const style = document.documentElement.style;
       if (fontBase64) {
-        const font = new FontFace('Inkstack Custom Font', 'url(data:application/octet-stream;base64,' + fontBase64 + ')');
+        const font = new FontFace('Inkstack Custom Font', 'url(data:application/octet-stream;base64,' + fontBase64 + ')',
+          { weight: fontWeight });
         document.fonts.add(await font.load());
       }
       style.setProperty('--font-family', fontBase64 ? '"Inkstack Custom Font", sans-serif' : fontFamily);
@@ -122,7 +130,9 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
       }));
       window.dispatchEvent(new Event('inkstack:layout-ready'));
       return isHub ? Array.from(document.querySelectorAll<HTMLElement>('[data-hub-slot]'), item => item.dataset.hubSlot!) : [];
-    }, { baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, isHub });
+    }, {
+      baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub,
+    });
 
     if (pageErrors.length) throw new Error('Template failed to render', { cause: pageErrors[0] });
     const imageBuffer = await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });

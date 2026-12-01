@@ -60,6 +60,14 @@
       "group": "Display"
     },
     {
+      "id": "eventTextSize",
+      "label": "Event text size",
+      "type": "enum",
+      "options": ["standard", "larger"],
+      "default": "standard",
+      "group": "Events"
+    },
+    {
       "id": "maxEventsPerDay",
       "label": "Max Events Per Day",
       "type": "number",
@@ -80,7 +88,7 @@
       "label": "Events",
       "icon": "events",
       "collapsible": true,
-      "settings": ["showAllDay", "showTimes", "timeFormat", "maxEventsPerDay"]
+      "settings": ["showAllDay", "showTimes", "timeFormat", "eventTextSize", "maxEventsPerDay"]
     },
     {
       "id": "layout",

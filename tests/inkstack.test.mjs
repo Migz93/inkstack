@@ -52,7 +52,16 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       settings: [{ id: 'style', label: 'Style', type: 'enum', options: ['plain', 'bold'] }],
     })),
     writeFile(path.join(templateDir, 'index.html'), [
-      '<!doctype html><body><div></div><script>',
+      '<!doctype html><style>@font-face { font-family: NetworkFixture; src: url(https://font-fixture.invalid/font.woff2); }</style>',
+      '<body><div></div><script>',
+      'let blockedNetworkFont = false;',
+      'document.addEventListener("securitypolicyviolation", event => {',
+      '  if (event.effectiveDirective === "font-src") blockedNetworkFont = true;',
+      '});',
+      'document.fonts.load("16px NetworkFixture").catch(() => {});',
+      'window.addEventListener("inkstack:layout-ready", () => {',
+      '  if (!blockedNetworkFont) throw new Error("The renderer did not block the network font");',
+      '});',
       "document.body.style.fontSize = 'var(--font-body)';",
       "document.querySelector('div').textContent = __INKSTACK_DATA__.message.text;",
       "if (new Intl.DateTimeFormat().resolvedOptions().locale === 'fr-FR' &&",
@@ -72,6 +81,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
     symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
+    symlink(path.join(workspace, 'fonts'), path.join(app, 'fonts')),
     symlink(path.join(workspace, 'migrations'), path.join(app, 'migrations')),
     symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
   ]);
@@ -152,6 +162,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const request = context.request;
   const password = randomBytes(18).toString('hex');
 
+  const uiFontResponses = [];
+  page.on('response', response => {
+    if (response.request().resourceType() === 'font') uiFontResponses.push(response);
+  });
   await page.goto('/');
   await page.getByLabel('Username').fill('test-admin');
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -163,6 +177,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/devices');
+  const uiFontFamilies = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter(font => font.status === 'loaded').map(font => font.family);
+  });
+  assert(uiFontFamilies.includes('Inter'));
+  assert(uiFontFamilies.includes('Manrope'));
+  assert(uiFontResponses.length > 0);
+  assert(uiFontResponses.every(response => response.ok() && new URL(response.url()).origin === new URL(page.url()).origin));
   const mainNavigation = page.getByRole('navigation', { name: 'Main navigation' });
   assert.equal(await mainNavigation.getByRole('link', { name: 'Dashboard' }).count(), 0);
 
@@ -358,13 +380,18 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await showEventTimes.check();
   assert.equal(await eventTimeFormat.inputValue(), 'h12');
   await eventTimeFormat.selectOption('h24');
+  const eventTextSize = newScreenEditor.getByLabel('Event text size');
+  assert.equal(await eventTextSize.inputValue(), 'standard');
+  await eventTextSize.selectOption('larger');
   await newScreenEditor.locator('summary').filter({ hasText: 'Calendar layout' }).click();
   const feedColours = newScreenEditor.getByRole('switch', { name: 'Show calendar feed colours' });
   assert(await feedColours.isChecked());
   await feedColours.uncheck();
   await page.getByRole('button', { name: 'Save screen' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.equal((await (await request.get('/api/screens/' + screen.id)).json()).templateSettings.showFeedColours, false);
+  const calendarSettings = (await (await request.get('/api/screens/' + screen.id)).json()).templateSettings;
+  assert.equal(calendarSettings.showFeedColours, false);
+  assert.equal(calendarSettings.eventTextSize, 'larger');
   let releaseGeneration;
   const generationGate = new Promise(resolve => { releaseGeneration = resolve; });
   await page.route('**/api/generate/screen/' + screen.id, async route => {
@@ -1959,6 +1986,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.deepEqual(customSource.config, { enabled: true });
   const customScreen = await save('POST', '/api/devices/' + device.id + '/screens', {
     name: 'Fixture screen', width: 400, height: 240, baseBodyFontPx: 28, templateId: 'fixture_template',
+    fontFamilyOverride: 'sans-serif',
   });
   await save('PUT', '/api/screens/' + customScreen.id + '/sources', {
     links: [{ slotId: 'message', sourceId: customSource.id }],
@@ -1979,7 +2007,13 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const renderedDefault = await render();
   assert.deepEqual([...PNG.sync.read(renderedDefault).data.subarray(0, 4)], [255, 0, 0, 255]);
   const families = await (await request.get('/api/fonts')).json();
-  assert(families.includes('Fixture Mono'));
+  for (const family of ['Atkinson Hyperlegible Next', 'Source Sans 3', 'Fixture Mono']) {
+    assert(families.includes(family));
+    await save('PUT', '/api/screens/' + customScreen.id, { fontFamilyOverride: family });
+    assert(!(await render()).equals(renderedDefault), family + ' should change the rendered text');
+  }
+  await save('PUT', '/api/screens/' + customScreen.id, { fontFamilyOverride: 'Missing Fixture Font, sans-serif' });
+  assert((await render()).equals(renderedDefault), 'The missing font should fall back to sans-serif');
   await save('PUT', '/api/screens/' + customScreen.id, { fontFamilyOverride: 'Fixture Mono' });
   const withFont = await render();
   assert.notDeepEqual(withFont, renderedDefault);

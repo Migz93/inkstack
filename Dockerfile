@@ -24,6 +24,7 @@ COPY package.json ./
 COPY migrations ./migrations
 COPY src/providers ./providers
 COPY src/templates ./templates
+COPY fonts ./fonts
 COPY --from=frontend /app/ui/dist ./ui/dist
 RUN apt-get update && apt-get install -y --no-install-recommends python3-smbc \
     && rm -rf /var/lib/apt/lists/*

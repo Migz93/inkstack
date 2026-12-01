@@ -94,6 +94,14 @@ age or count limits configured in Settings. The defaults are 30 days
 and 100 archives per device. Database run records remain visible after
 their archived images expire.
 
+### Fonts
+
+The admin UI serves Inter and Manrope with its built assets. The screenshot
+renderer embeds selected bundled or operator-installed font files from disk
+and uses locally installed browser fonts for CSS font stacks and fallback
+glyphs. Renderer pages block network font loads, including those requested by
+custom templates. Calendar layout measures event rows again after fonts load.
+
 ### Template Editor Layout
 
 Templates can add an optional `editorSections` array to their manifest.

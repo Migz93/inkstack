@@ -25,6 +25,7 @@ async function startApp(t) {
   await Promise.all([
     symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
     symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
+    symlink(path.join(workspace, 'fonts'), path.join(app, 'fonts')),
     symlink(path.join(workspace, 'migrations'), path.join(app, 'migrations')),
     symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
   ]);

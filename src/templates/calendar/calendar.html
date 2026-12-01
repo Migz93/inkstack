@@ -179,6 +179,31 @@
     }
 
     .compact .overflow-indicator { padding-top: 2px; }
+
+    .larger-events .event-time {
+      font-size: max(13px, calc(var(--calendar-label) * 1.35));
+      font-variant-numeric: tabular-nums;
+    }
+
+    .larger-events .event-title {
+      font-size: max(12px, calc(var(--calendar-text) * 1.15));
+      font-weight: 600;
+    }
+
+    .larger-events .event { padding-bottom: 5px; }
+
+    /* Leave room for an event and the overflow count in short grid cells. */
+    .compact.larger-events .day-number { padding-block: 0; }
+    .compact.larger-events .events-list { margin-block: 2px 1px; }
+    .compact.larger-events .event-label { margin-bottom: 1px; }
+    .compact.larger-events .event { padding-bottom: 1px; }
+    .compact.larger-events .event-time, .compact.larger-events .event-title { line-height: 1.05; }
+
+    .compact.larger-events .overflow-indicator {
+      padding-top: 1px;
+      font-size: max(10px, calc(var(--calendar-label) * .85));
+      line-height: 1;
+    }
   </style>
 </head>
 <body>
@@ -233,7 +258,9 @@
           ${renderEvents(dayEvents, options)}
         </section>`;
       });
-      container.innerHTML = `<div class="calendar${rows > 1 ? ' compact' : ''}" style="--columns:${cols};--rows:${rows}">
+      const density = rows > 1 ? ' compact' : '';
+      const textSize = settings.eventTextSize === 'larger' ? ' larger-events' : '';
+      container.innerHTML = `<div class="calendar${density}${textSize}" style="--columns:${cols};--rows:${rows}">
         ${header}<div class="day-grid">${cells.join('')}</div>
       </div>`;
       fitEvents();
