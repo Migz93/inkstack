@@ -190,7 +190,7 @@ function DeviceDetail({ id }: { id: string }) {
                 </div>}
               </DeviceTabLayout>
             </Tabs.Content>
-            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} screens={screens} /></Tabs.Content>
+            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} deviceName={device.name} screens={screens} /></Tabs.Content>
             <Tabs.Content value="history">
               <DeviceTabLayout title="Generation history"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
             </Tabs.Content>

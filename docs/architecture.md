@@ -105,7 +105,10 @@ stores a digest of the credential. A board profile advertises named physical
 outputs, and each output can be assigned one of the device's screens. Firmware
 checks in, receives the current assignments, retrieves their PNGs, and reports
 the transfer results. Administrative registration and assignment changes use
-the regular signed-in UI.
+the regular signed-in UI. The USB setup can save a hostname in the board's
+configuration. A paired board with compatible firmware reports its active
+hostname and receives a requested hostname at check-in. It persists the new
+name and applies it before its next Wi-Fi connection.
 
 The bundled [EE04](ee04-setup.md) and [dual-panel FireBeetle](firebeetle-setup.md)
 firmware supports browser USB flashing and provisioning. The board fetches

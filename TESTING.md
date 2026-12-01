@@ -180,3 +180,12 @@ Use an approved board and separate Inkstack instance. Follow the
 assign a distinct screen to each connected panel and verify that each
 panel refreshes from its assigned PNG. Verify timed wake and check-in after
 disconnecting USB when the test setup has suitable external power.
+
+## Physical Hostname Validation
+
+On each board, select a hostname in Flash & Pair, then compare the reported
+hostname in Hardware with the router's DHCP client list. Reset the board
+and confirm that it reports the same name after it reconnects. Save a
+different hostname from Hardware, let the board check in and then let it
+wake on its schedule. Confirm that the new name is reported after
+reconnecting, and that image delivery continues on subsequent wakes.

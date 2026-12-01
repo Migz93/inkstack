@@ -14,6 +14,8 @@ interface Hardware {
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;
+  hostname: string | null;
+  requestedHostname: string | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
   dailyWakeTime: string | null;
@@ -30,6 +32,7 @@ interface Assignment {
 const hardwareProjection = `SELECT device_id AS deviceId, board_id AS boardId,
   screen_profile_id AS screenProfileId, last_seen_at AS lastSeenAt, firmware_version AS firmwareVersion, wifi_rssi AS wifiRssi,
   uptime_seconds AS uptimeSeconds, battery_mv AS batteryMv,
+  hostname, requested_hostname AS requestedHostname,
   wake_interval_seconds AS wakeIntervalSeconds, next_wake_at AS nextWakeAt,
   daily_wake_time AS dailyWakeTime, daily_wake_timezone AS dailyWakeTimezone FROM hardware_devices`;
 
@@ -69,7 +72,7 @@ export function issueCredential(deviceId: string, boardId: string, screenProfile
       ON CONFLICT(device_id) DO UPDATE SET board_id = excluded.board_id, token_hash = excluded.token_hash,
         screen_profile_id = excluded.screen_profile_id, wake_interval_seconds = excluded.wake_interval_seconds,
         daily_wake_time = excluded.daily_wake_time, daily_wake_timezone = excluded.daily_wake_timezone,
-        last_seen_at = NULL, firmware_version = NULL,
+        last_seen_at = NULL, firmware_version = NULL, hostname = NULL, requested_hostname = NULL,
         wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL, next_wake_at = NULL`)
       .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600,
         dailyWake?.time ?? null, dailyWake?.timezone ?? null);
@@ -96,6 +99,10 @@ export function setAssignment(deviceId: string, outputId: string, screenId: stri
     .run(deviceId, outputId, screenId);
 }
 
+export function setHostname(deviceId: string, hostname: string) {
+  getDb().prepare('UPDATE hardware_devices SET requested_hostname = ? WHERE device_id = ?').run(hostname, deviceId);
+}
+
 export function setWakeInterval(deviceId: string, seconds: number) {
   getDb().prepare(`UPDATE hardware_devices SET wake_interval_seconds = ?,
     daily_wake_time = NULL, daily_wake_timezone = NULL WHERE device_id = ?`).run(seconds, deviceId);
@@ -112,6 +119,7 @@ export function removeHardware(deviceId: string) {
 
 export interface CheckIn {
   firmwareVersion: string;
+  hostname?: string;
   wifiRssi?: number;
   uptimeSeconds?: number;
   batteryMv?: number;
@@ -126,9 +134,9 @@ export function saveCheckIn(deviceId: string, input: CheckIn) {
   const nextWakeAt = input.sleepSeconds ? new Date(now + input.sleepSeconds * 1000).toISOString() : null;
   db.transaction(() => {
     db.prepare(`UPDATE hardware_devices SET last_seen_at = ?, firmware_version = ?,
-      wifi_rssi = ?, uptime_seconds = ?, battery_mv = ?, next_wake_at = ? WHERE device_id = ?`)
+      wifi_rssi = ?, uptime_seconds = ?, battery_mv = ?, next_wake_at = ?, hostname = ? WHERE device_id = ?`)
       .run(reportedAt, input.firmwareVersion, input.wifiRssi ?? null, input.uptimeSeconds ?? null,
-        input.batteryMv ?? null, nextWakeAt, deviceId);
+        input.batteryMv ?? null, nextWakeAt, input.hostname ?? null, deviceId);
 
     const report = db.prepare(`UPDATE hardware_outputs SET download_status = ?, reported_at = ?
       WHERE device_id = ? AND output_id = ? AND screen_id = ?`);

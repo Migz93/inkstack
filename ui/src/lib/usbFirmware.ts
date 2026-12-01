@@ -42,6 +42,7 @@ export interface WifiSettings {
   password: string;
   server: string;
   wakeIntervalSeconds?: number;
+  hostname?: string;
 }
 
 const pause = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
