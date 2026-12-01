@@ -45,22 +45,32 @@ export async function ensureDirectories(): Promise<void> {
   }
 }
 
+function storageName(value: string): string {
+  if (!/^[a-z0-9_-]+$/i.test(value) || value.trim() !== value) throw new Error('Invalid storage name');
+  return value;
+}
+
+export function isHistoryTimestamp(value: string): boolean {
+  return value.length === 24 && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(value);
+}
+
 export function getOutputPath(deviceId: string, screenId: string): string {
-  return path.resolve(OUTPUT_DIR, deviceId, screenId + '.png');
+  return path.join(getDeviceOutputDir(deviceId), storageName(screenId) + '.png');
 }
 
 export function getHistoryRunDir(deviceId: string, timestamp: string): string {
-  return path.join(HISTORY_DIR, deviceId, timestamp);
+  if (!isHistoryTimestamp(timestamp)) throw new Error('Invalid history timestamp');
+  return path.join(getDeviceHistoryDir(deviceId), timestamp);
 }
 
 export function getHistoryImagePath(deviceId: string, timestamp: string, screenId: string): string {
-  return path.resolve(HISTORY_DIR, deviceId, timestamp, screenId + '.png');
+  return path.join(getHistoryRunDir(deviceId, timestamp), storageName(screenId) + '.png');
 }
 
 export function getDeviceOutputDir(deviceId: string): string {
-  return path.join(OUTPUT_DIR, deviceId);
+  return path.join(OUTPUT_DIR, storageName(deviceId));
 }
 
 export function getDeviceHistoryDir(deviceId: string): string {
-  return path.join(HISTORY_DIR, deviceId);
+  return path.join(HISTORY_DIR, storageName(deviceId));
 }

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { getUserByUsername } from '../../db/repos/usersRepo.js';
 import { verifyPassword, hashPassword } from '../../auth/password.js';
 import { needsSetup, performSetup } from '../../auth/setupWizard.js';
@@ -6,13 +7,21 @@ import { updateUserPassword, getUserById } from '../../db/repos/usersRepo.js';
 
 export const authRouter = Router();
 
+const passwordRequestLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts. Try again later.' },
+});
+
 // Check if setup is needed
 authRouter.get('/setup-status', (req, res) => {
   res.json({ needsSetup: needsSetup() });
 });
 
 // Setup wizard endpoint
-authRouter.post('/setup', async (req, res) => {
+authRouter.post('/setup', passwordRequestLimit, async (req, res) => {
   if (!needsSetup()) {
     return res.status(400).json({ error: 'Setup already completed' });
   }
@@ -28,7 +37,7 @@ authRouter.post('/setup', async (req, res) => {
 });
 
 // Login
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', passwordRequestLimit, async (req, res) => {
   const { username, password } = req.body;
 
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
@@ -45,7 +54,9 @@ authRouter.post('/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  // Set session
+  await new Promise<void>((resolve, reject) => {
+    req.session.regenerate(error => error ? reject(error) : resolve());
+  });
   req.session.user = {
     userId: user.id,
     username: user.username,
@@ -86,7 +97,7 @@ authRouter.get('/me', (req, res) => {
 });
 
 // Change password (authenticated)
-authRouter.post('/change-password', async (req, res) => {
+authRouter.post('/change-password', passwordRequestLimit, async (req, res) => {
   if (!req.session.user) {
     return res.status(401).json({ error: 'Not authenticated' });
   }

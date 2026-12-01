@@ -12,6 +12,7 @@ import {
   authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setDailyWake, setHostname, setWakeInterval,
 } from '../../hardware/devices.js';
 import { getOutputPath } from '../../storage/paths.js';
+import { rateLimit } from 'express-rate-limit';
 import { BOARD_HOSTNAME_HELP, isBoardHostname } from '../../types/hardwareNetwork.js';
 
 const wakeInterval = z.number().int().min(60).max(30 * 24 * 60 * 60).multipleOf(60);
@@ -70,6 +71,12 @@ hardwareAdminRouter.post('/setup-defaults/password', (req, res) => {
     res.status(400).json({ error: error.message });
   }
 });
+const firmwareDownloadLimit = rateLimit({
+  windowMs: 60_000, limit: 120, keyGenerator: req => String(req.session.user?.userId),
+  standardHeaders: 'draft-7', legacyHeaders: false,
+});
+const boardRequestLimit = rateLimit({ windowMs: 60_000, limit: 360, standardHeaders: 'draft-7', legacyHeaders: false });
+
 const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: string }> = (req, res, next) => {
   const firmware = resolveFirmware(req.params.boardId, req.params.screenId, req.params.file, req.query.version);
   if (!firmware) {
@@ -90,8 +97,8 @@ const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: 
     next(error);
   });
 };
-hardwareAdminRouter.get('/firmware/:boardId/:screenId/:file', serveFirmware);
-hardwareAdminRouter.get('/firmware/:boardId/:file', serveFirmware);
+hardwareAdminRouter.get('/firmware/:boardId/:screenId/:file', firmwareDownloadLimit, serveFirmware);
+hardwareAdminRouter.get('/firmware/:boardId/:file', firmwareDownloadLimit, serveFirmware);
 
 hardwareAdminRouter.get('/devices/:id', (req, res) => {
   if (!getDeviceById(req.params.id)) return res.status(404).json({ error: 'Device not found' });
@@ -167,7 +174,7 @@ firmwareRouter.use((_req, res, next) => {
   next();
 });
 
-firmwareRouter.post('/check-in', (req, res) => {
+firmwareRouter.post('/check-in', boardRequestLimit, (req, res) => {
   const device = authenticateDevice(req.get('Authorization'));
   if (!device) return res.status(401).json({ error: 'Invalid device credential' });
   const input = checkInInput.safeParse(req.body);
@@ -202,7 +209,7 @@ firmwareRouter.post('/check-in', (req, res) => {
   });
 });
 
-firmwareRouter.get('/outputs/:outputId/:screenId.png', async (req, res, next) => {
+firmwareRouter.get('/outputs/:outputId/:screenId.png', boardRequestLimit, async (req, res, next) => {
   const device = authenticateDevice(req.get('Authorization'));
   if (!device) return res.status(401).json({ error: 'Invalid device credential' });
   const assignment = getHardware(device.deviceId)?.assignments.find(item => item.outputId === req.params.outputId);

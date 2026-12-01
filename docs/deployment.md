@@ -80,7 +80,8 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
 ## Network Access
 
 Keep Inkstack on a trusted network. When using a reverse proxy, serve the
-UI, API, and image paths on the same origin. Use HTTPS for the admin UI
+UI, API, and image paths on the same origin and preserve the original Host
+header so the server can verify browser requests. Use HTTPS for the admin UI
 when it crosses an untrusted network. Image links grant access to anyone
 who holds the URL and can reach Inkstack.
 

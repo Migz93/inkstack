@@ -9,7 +9,7 @@ import { resolveAppTimezone, resolveAppLocale } from '../../time/timezone.js';
 import { readFile, rm, stat } from 'node:fs/promises';
 import { atomicWriteFile } from '../../storage/atomicWrite.js';
 import { rotateImage180 } from '../../generation/generateScreen.js';
-import { getHistoryImagePath, getOutputPath, getDeviceOutputDir } from '../../storage/paths.js';
+import { getDeviceHistoryDir, getOutputPath, getDeviceOutputDir, isHistoryTimestamp } from '../../storage/paths.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import {
   getAllDevices,
@@ -63,6 +63,13 @@ import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js'
 import { calendarFeedColours } from '../../types/calendarFeedColours.js';
 
 export const apiRouter = Router();
+const adminReadLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 240,
+  keyGenerator: req => String(req.session.user?.userId),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
 
 // Auth middleware
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -226,7 +233,7 @@ apiRouter.get('/devices/:deviceId/screens', async (req, res) => {
   }))));
 });
 
-apiRouter.get('/screens/:id/preview.png', (req, res, next) => {
+apiRouter.get<{ id: string }>('/screens/:id/preview.png', adminReadLimit, (req, res, next) => {
   const screen = getScreenById(req.params.id);
   if (!screen) return res.sendStatus(404);
   res.sendFile(getOutputPath(screen.deviceId, screen.id), {
@@ -432,7 +439,7 @@ apiRouter.post('/sources/smb/folders', async (req, res) => {
   }
 });
 
-apiRouter.get('/sources', (req, res) => {
+apiRouter.get('/sources', adminReadLimit, (req, res) => {
   const { category } = req.query;
 
   let sources;
@@ -615,15 +622,16 @@ apiRouter.get('/devices/:id/history/page', async (req, res) => {
   res.json({ ...page, runs });
 });
 
-apiRouter.get('/devices/:id/history/:timestamp/:screenId.png', (req, res, next) => {
+apiRouter.get<{ id: string; timestamp: string; screenId: string }>(
+  '/devices/:id/history/:timestamp/:screenId.png', adminReadLimit, (req, res, next) => {
   const { id, timestamp, screenId } = req.params;
   const device = getDeviceById(id);
   if (!device || !/^[0-9a-f-]{36}$/i.test(screenId)
-    || !/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(timestamp)) {
+    || !isHistoryTimestamp(timestamp)) {
     res.sendStatus(404);
     return;
   }
-  res.sendFile(getHistoryImagePath(device.id, timestamp, screenId), error => {
+  res.sendFile(timestamp + '/' + screenId + '.png', { root: getDeviceHistoryDir(device.id) }, error => {
     if (!error) return;
     if ('status' in error && error.status === 404 && !res.headersSent) {
       res.sendStatus(404);

@@ -7,6 +7,7 @@ import crypto from 'crypto';
 
 const CACHE_DIR = process.env.CONFIG_DIR ? `${process.env.CONFIG_DIR}/cache` : '/config/cache';
 const VALID_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
 export async function fetchData(config, instanceName) {
   const { url } = config;
@@ -22,15 +23,25 @@ export async function fetchData(config, instanceName) {
     throw new Error(`Failed to fetch image: ${response.status}`);
   }
 
-  const contentType = response.headers.get('content-type') || '';
-  const isValidType = VALID_CONTENT_TYPES.some(t => contentType.includes(t));
+  const contentType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
 
-  if (!isValidType) {
-    throw new Error(`Invalid content type: ${contentType}`);
+  if (!VALID_CONTENT_TYPES.includes(contentType)) {
+    await response.body?.cancel();
+    throw new Error('The URL did not return a supported image type');
+  }
+  if (Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES) {
+    await response.body?.cancel();
+    throw new Error('The image exceeds 32 MiB');
   }
 
-  const buffer = await response.arrayBuffer();
-  const data = Buffer.from(buffer);
+  const chunks = [];
+  let received = 0;
+  for await (const chunk of response.body ?? []) {
+    received += chunk.byteLength;
+    if (received > MAX_IMAGE_BYTES) throw new Error('The image exceeds 32 MiB');
+    chunks.push(chunk);
+  }
+  const data = Buffer.concat(chunks, received);
 
   // Validate image signature
   if (!isValidImageSignature(data)) {

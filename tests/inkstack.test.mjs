@@ -202,6 +202,19 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/devices');
+  const signedInCookie = async () => (await context.cookies()).find(cookie => cookie.name === 'inkstack.rebuild.sid')?.value;
+  const originalSession = await signedInCookie();
+  const repeatLogin = await request.post('/auth/login', { data: { username: 'test-admin', password } });
+  assert(repeatLogin.ok());
+  const refreshedSession = await signedInCookie();
+  assert(originalSession && refreshedSession && refreshedSession !== originalSession);
+  const rejectedWrite = await request.post('/api/devices', {
+    data: { name: 'Untrusted request' },
+    headers: { Origin: 'https://different-origin.invalid' },
+  });
+  assert.equal(rejectedWrite.status(), 403);
+  const policy = (await request.get('/login')).headers()['content-security-policy'];
+  assert.match(policy, /(?:^|;)\s*script-src 'self'(?:;|$)/);
   const uiFontFamilies = await page.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts].filter(font => font.status === 'loaded').map(font => font.family);
