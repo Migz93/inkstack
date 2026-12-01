@@ -79,6 +79,9 @@ The [architecture guide](docs/architecture.md) describes the generation pipeline
 
 ### Docker
 
+The examples use the published development image. Once a stable release is
+available, use `latest` for the stable channel or `vX.Y.Z` to pin a release.
+
 Create the data directory and give the image's runtime user write access.
 
 ```bash

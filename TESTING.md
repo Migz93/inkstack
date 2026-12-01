@@ -8,11 +8,14 @@ and physical panels have separate validation steps.
 
 | Workflow check | What it checks |
 |---|---|
-| Application and launcher | Lint, backend and UI type checks and builds, Node tests, development launcher tests |
-| Docker build and startup | Production build on an AMD64 runner, fresh `/config`, `/health` and `/setup`, UID 1000 and both bundled sets of flash files |
+| Application and launcher checks | Lint, backend and UI type checks and builds, Node tests, and development launcher tests |
+| Docker AMD64 build and startup | Production build, fresh writable `/config`, Docker health, `/health` and `/setup`, SQLite, process UID 1000, and both bundled sets of flash files |
+| Docker ARM64 build | Production build under QEMU |
 
-See [Workflow Reference](docs/workflow.md#docker-pull-request-checks) for the
-CI workflow. Develop publishing builds and scans both AMD64 and ARM64 images.
+PRs and pushes to `main` run these checks. Both development and stable
+publishing also run them for the exact revision before pushing to GHCR.
+ARM64 coverage verifies the image build. AMD64 also verifies startup.
+See [Workflow Reference](docs/workflow.md#docker-pull-request-checks).
 
 ## Commands
 
@@ -70,9 +73,11 @@ coverage table when adding a suite.
 
 ### Docker Smoke Test
 
-Record the source revision and exact task resource names in private storage.
-Use a unique candidate tag and ensure the build context is the intended
-checkout. The example below uses a loopback port and fresh storage.
+Record the source revision, exact task resources and test results in private
+storage. Check that both devcontainer dependency sets match their lockfiles.
+Recheck the source revision and Docker build context before building, including
+ignored files that the Docker context still includes. Use a unique candidate tag
+and verify the image ID on the disposable container. The example below uses a loopback port and fresh storage.
 
 ```sh
 docker build -t inkstack:smoke-example .
@@ -81,20 +86,26 @@ docker run -d --name zdev-inkstack-smoke-example --publish 127.0.0.1:19305:9305 
   --tmpfs /config:rw,uid=1000,gid=1000,mode=0700 "$inkstack_image_id"
 ```
 
-Wait for Docker health, then verify HTTP, the runtime user and both flash bundles.
+Wait for Docker health, then verify HTTP, a writable `/config`, SQLite access,
+the runtime process UID and both flash bundles. The AMD64 CI job checks those
+conditions automatically.
 
 ```sh
 docker inspect --format '{{.State.Health.Status}}' zdev-inkstack-smoke-example
 curl -fsS http://127.0.0.1:19305/health
 curl -fsS http://127.0.0.1:19305/setup >/dev/null
-docker exec zdev-inkstack-smoke-example sh -ec '
+docker exec -i zdev-inkstack-smoke-example sh -es <<'SMOKE'
   test "$(id -u)" = 1000
+  test "$(awk '/^Uid:/ { print $3 }' /proc/1/status)" = 1000
+  touch /config/.smoke-write-check
+  rm /config/.smoke-write-check
+  node -e 'const db = require("better-sqlite3")("/config/inkstack.db", {readonly: true, fileMustExist: true}); db.prepare("SELECT 1").get(); db.close()'
   for directory in /app/firmware/seeed-ee04/gdep073e01 /app/bundled-hardware/firebeetle-dual-spectra6/firmware; do
     for file in application.bin bootloader.bin boot-app.bin partitions.bin; do
       test -s "$directory/$file"
     done
   done
-'
+SMOKE
 ```
 
 Open `http://localhost:19305/setup` in a fresh browser context to confirm

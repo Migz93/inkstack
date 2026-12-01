@@ -37,14 +37,16 @@ private. See [Backup and Restore](docs/deployment.md#backup-and-restore).
 
 ## Supported Versions
 
-Inkstack currently handles security fixes on the `develop` line, which
-publishes development images to GHCR.
+Security fixes are handled on `develop` and shipped through the stable release
+process after the stable channel launches. Check GitHub Releases and the GHCR
+tag for the build you run.
 
 ## Security Scanning
 
 | What's scanned | Scanner | Where it runs | Where findings appear |
 |---|---|---|---|
-| AMD64 and ARM64 development images | Trivy, for fixable high and critical vulnerabilities | `develop.yml`, after publishing | Code scanning categories `trivy-linux-amd64` and `trivy-linux-arm64` |
+| AMD64 and ARM64 Docker images | Trivy, for fixable high and critical vulnerabilities | Development and release publishing, against the published digest | Code scanning categories `trivy-linux-amd64` and `trivy-linux-arm64` |
+| Workflows, JavaScript/TypeScript, Python and C/C++ | CodeQL | GitHub-managed setup until the repository switches to [the checked-in workflow](.github/workflows/codeql.yml), which scans PRs to and pushes on `develop` and `main`, plus weekly and manual runs | Code scanning alerts |
 | npm dependencies, GitHub Actions and Docker base images | Dependabot | Daily version update checks in `.github/dependabot.yml` | Dependabot PRs, plus alerts where GitHub's dependency graph supports them |
 
 ### Philosophy — Fix Vs Dismiss

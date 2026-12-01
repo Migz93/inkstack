@@ -1,26 +1,52 @@
 version: 2
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: "npm"
     directories:
-      - /
-      - /ui
+      - "/"
+      - "/ui"
+    target-branch: "develop"
+    assignees:
+      - Migz93
     schedule:
-      interval: daily
+      interval: "daily"
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
     groups:
       npm-minor-and-patch:
-        update-types: [minor, patch]
-  - package-ecosystem: github-actions
-    directory: /
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "develop"
+    assignees:
+      - Migz93
     schedule:
-      interval: daily
+      interval: "daily"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
     groups:
       github-actions:
-        patterns: ["*"]
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: daily
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    target-branch: "develop"
+    assignees:
+      - Migz93
     ignore:
-      - dependency-name: node
-        update-types: [version-update:semver-major]
+      - dependency-name: "node"
+        update-types:
+          - "version-update:semver-major"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"

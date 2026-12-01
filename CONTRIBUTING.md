@@ -5,7 +5,8 @@ Thanks for taking an interest in Inkstack.
 ## Workflow
 
 Start a focused task branch from current `develop` and target `develop` for
-changes. Inspect the branch and working tree first and preserve other work.
+changes. Keep `main` for stable releases and tag versions from their release
+merge commits. Inspect the branch and working tree first and preserve other work.
 See [AGENTS.md](AGENTS.md) for the checkout and review rules and
 [Workflow Reference](docs/workflow.md) for publishing and PR conventions.
 
@@ -16,6 +17,8 @@ Please keep pull requests focused and practical.
 - Use semantic titles such as `feat:`, `fix:`, `docs:`, `chore:`, `refactor:` or `ci:`
 - Explain what changed and why
 - Mention what a reviewer should verify
+- Open as a draft after independent review and maintainer approval. Squash
+  ordinary PRs into `develop` and use a merge commit for release PRs into `main`.
 - Call out release, Docker, auth, schema or hardware impact when relevant
 
 ## Local Development

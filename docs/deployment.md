@@ -5,6 +5,7 @@
 | Setting | Default |
 |---|---|
 | Development image | `ghcr.io/migz93/inkstack:develop` |
+| Stable images | After the first stable release, `ghcr.io/migz93/inkstack:latest` or its exact `vX.Y.Z` tag |
 | Published architectures | AMD64 and ARM64 |
 | Container port | `9305` |
 | Container data directory | `/config` |
