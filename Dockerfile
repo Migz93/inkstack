@@ -1,31 +1,3 @@
-FROM --platform=$BUILDPLATFORM node:22.23.5-bookworm AS firmware-toolchain
-ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino/data \
-    ARDUINO_DIRECTORIES_DOWNLOADS=/opt/arduino/downloads \
-    ARDUINO_DIRECTORIES_USER=/opt/arduino/user \
-    ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://espressif.github.io/arduino-esp32/package_esp32_index.json
-RUN set -eu; \
-    case "$(uname -m)" in x86_64) asset=Linux_64bit ;; aarch64) asset=Linux_ARM64 ;; *) exit 1 ;; esac; \
-    curl --fail --silent --show-error --retry 3 --location \
-      "https://downloads.arduino.cc/arduino-cli/arduino-cli_1.2.2_$asset.tar.gz" -o /tmp/arduino-cli.tar.gz; \
-    tar -xzf /tmp/arduino-cli.tar.gz -C /usr/local/bin arduino-cli; \
-    arduino-cli core update-index; \
-    arduino-cli core install esp32:esp32@3.3.11; \
-    arduino-cli lib install ArduinoJson@7.4.2
-COPY firmware/install-panel-libraries.sh /src/install-panel-libraries.sh
-RUN sh /src/install-panel-libraries.sh /opt/inkstack-libraries
-ENV INKSTACK_ARDUINO_LIBRARIES=/opt/inkstack-libraries
-COPY --chown=node:node firmware/inkstack_ee04 /src/inkstack_ee04
-
-FROM firmware-toolchain AS firmware
-COPY firmware/build-ee04.sh /src/build-ee04.sh
-RUN sh /src/build-ee04.sh /tmp/ee04 \
-    && install -d /out/seeed-ee04/gdep073e01 \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bootloader.bin /out/seeed-ee04/gdep073e01/bootloader.bin \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.partitions.bin /out/seeed-ee04/gdep073e01/partitions.bin \
-    && install -m 644 /opt/arduino/data/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin /out/seeed-ee04/gdep073e01/boot-app.bin \
-    && install -m 644 /tmp/ee04/inkstack_ee04.ino.bin /out/seeed-ee04/gdep073e01/application.bin \
-    && install -m 644 /tmp/ee04/*-LICENSE.txt /out/seeed-ee04/gdep073e01/
-
 FROM node:22.23.5-bookworm AS backend
 WORKDIR /app
 COPY package*.json ./
@@ -33,11 +5,6 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
-
-FROM firmware-toolchain AS firebeetle-firmware
-COPY firmware/build-firebeetle.sh /src/build-firebeetle.sh
-COPY firmware/profiles/firebeetle-dual-spectra6 /src/firebeetle-dual-spectra6
-RUN --network=none sh /src/build-firebeetle.sh /out/firebeetle-dual-spectra6
 
 FROM node:22.23.5-bookworm AS frontend
 WORKDIR /app/ui
@@ -64,8 +31,9 @@ RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && install -d -o node -g node -m 700 /config \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=firmware /out ./firmware
-COPY --from=firebeetle-firmware /out ./bundled-hardware
+COPY firmware/bundled/seeed-ee04 ./firmware/seeed-ee04
+COPY firmware/profiles/firebeetle-dual-spectra6/profile.json ./bundled-hardware/firebeetle-dual-spectra6/profile.json
+COPY firmware/bundled/firebeetle-dual-spectra6 ./bundled-hardware/firebeetle-dual-spectra6/firmware
 USER node
 EXPOSE 9305
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s \

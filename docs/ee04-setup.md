@@ -129,26 +129,8 @@ ssh -N -L 9305:127.0.0.1:9305 user@inkstack-server
 
 ## Manual USB Fallback
 
-### Flash the firmware
-
-For manual flashing, use `inkstack_ee04.ino.merged.bin` from the
-`inkstack-ee04-usb` artifact of the [EE04 firmware workflow](../.github/workflows/firmware.yml).
-With esptool, use the ESP32-S3 target and flash the merged binary at
-offset `0x0`. This can overwrite stored provisioning. To build the same
-binary locally, install Arduino CLI and run from the repository root:
-
-```sh
-export ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli core update-index
-arduino-cli core install esp32:esp32@3.3.11
-arduino-cli lib install ArduinoJson@7.4.2
-sh firmware/build-ee04.sh /tmp/inkstack-ee04
-```
-
-[Seeed board setup](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) ·
-[Espressif USB flashing](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/esptool/basic-commands.html)
-
-### Pair and check in
+Use **Flash & Pair** to install Inkstack firmware. Manual USB setup below
+lets you pair a board that already runs Inkstack firmware.
 
 1. In Inkstack, open a device and select **Hardware → Flash**. Expand **Manual
    USB setup**, select the EE04 and its physical panel, and select

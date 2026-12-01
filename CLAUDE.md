@@ -1,1 +1,2 @@
-Follow [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [TESTING.md](TESTING.md).
+Read [AGENTS.md](AGENTS.md) before starting work. It links to the checkout,
+Docker, review, contribution and testing instructions for Inkstack.

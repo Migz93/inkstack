@@ -1,14 +1,50 @@
 # Deployment
 
-## Docker
+## Image And Container
 
-Run `docker compose up --build -d` from the checkout. Compose maps host port
-9305 to container port 9305 and mounts a named volume at `/config`. To use a
-different host port, change the left side of the port mapping.
+| Setting | Default |
+|---|---|
+| Development image | `ghcr.io/migz93/inkstack:develop` |
+| Stable images | After the first stable release, `ghcr.io/migz93/inkstack:latest` or its exact `vX.Y.Z` tag |
+| Published architectures | AMD64 and ARM64 |
+| Container port | `9305` |
+| Container data directory | `/config` |
+| Runtime user | `node` (UID and GID 1000) |
 
-The runtime process runs as `node` (UID and GID 1000). If you replace the
-named volume with a bind mount, give that user write access to the directory.
-Use separate configuration storage for each Inkstack instance.
+## Running It
+
+Use the published image with the Docker or Compose example in the
+[README](../README.md#quick-start). To build from the checkout, run
+`docker compose up --build -d`. The repository Compose file maps port 9305
+and mounts a named volume at `/config`. Change the left side of the port
+mapping to use a different host port.
+
+## Persistent Data
+
+| Path under `/config` | Contents |
+|---|---|
+| `inkstack.db` | Settings, accounts, sessions, devices, screens, sources and run records |
+| `output/` | Latest published PNGs |
+| `history/` | Retained image archives |
+| `fonts/`, `providers/` and `templates/` | Operator-installed fonts and plugins |
+| `cache/` | Provider cache data |
+
+## Container User
+
+Give UID and GID 1000 write access to the host directory when using a bind
+mount. Use separate configuration storage for each instance.
+
+## Runtime Config
+
+Set generation schedules, time zone and retention in the web UI. Mount local
+photo folders read-only and configure sources with the mount paths as seen
+by Inkstack. The runtime image sets `PORT=9305` and `CONFIG_DIR=/config`.
+
+## Base Image Pinning
+
+The [Dockerfile](../Dockerfile) specifies the Node image versions. Keep the
+Node major aligned with `.nvmrc` and review base-image changes through the
+[normal validation workflow](../TESTING.md).
 
 ## Live replacement and verification
 
