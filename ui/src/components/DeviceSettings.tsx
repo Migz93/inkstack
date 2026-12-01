@@ -15,6 +15,7 @@ export function DeviceSettings({ device, fonts, onSaved }: Props) {
   const [name, setName] = useState(device.name);
   const [font, setFont] = useState(device.defaultFontFamily);
   const [schedule, setSchedule] = useState(device.scheduleMode);
+  const [smartGeneration, setSmartGeneration] = useState(device.smartGeneration);
   const [cron, setCron] = useState(device.scheduleCron ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -27,6 +28,7 @@ export function DeviceSettings({ device, fonts, onSaved }: Props) {
       await api.updateDevice(device.id, {
         name: name.trim(),
         defaultFontFamily: font.trim() || 'sans-serif',
+        smartGeneration,
         scheduleMode: schedule,
         scheduleCron: schedule === 'override' ? cron.trim() : null,
       });
@@ -60,6 +62,17 @@ export function DeviceSettings({ device, fonts, onSaved }: Props) {
             onChange={event => setCron(event.target.value)} />
         </div>
       )}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <input id="device-smart-generation" type="checkbox" checked={smartGeneration}
+            aria-describedby="device-smart-generation-help" onChange={event => setSmartGeneration(event.target.checked)} />
+          <Label htmlFor="device-smart-generation">Smart generation</Label>
+        </div>
+        <p id="device-smart-generation-help" className="text-sm text-muted-foreground">
+          Generate screens about five minutes before the paired board’s reported wake.
+          The fixed schedule applies when there’s no upcoming wake estimate.
+        </p>
+      </div>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save device settings'}</Button>
     </form>

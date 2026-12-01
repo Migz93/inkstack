@@ -37,10 +37,10 @@ function fakeBoard(id, beforeReady = 'log output\r\n', acknowledge = true) {
   return { port, commands, isClosed: () => closed, signalsReady: () => signalsReady };
 }
 
-test('USB provisioning waits for the matching firmware and sends Wi-Fi settings over USB', async () => {
+test('USB provisioning waits for the matching firmware and sends Wi-Fi and hostname settings', async () => {
   globalThis.window = { setTimeout };
   const board = fakeBoard('seeed-ee04');
-  const wifi = { ssid: 'test network', password: 'test password', server: 'http://inkstack.example:9305' };
+  const wifi = { ssid: 'test network', password: 'test password', server: 'http://inkstack.example:9305', hostname: 'desk-panel' };
   let issued = false;
 
   await provisionFirmware(board.port, 'seeed-ee04', wifi, async () => {

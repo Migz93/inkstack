@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { ApiError, api } from './lib/api';
+import { useDialogViewport } from './lib/useDialogViewport';
 import { Layout } from './components/Layout';
 import { Button } from './components/ui/button';
 import { LoginPage } from './pages/LoginPage';
@@ -38,6 +39,7 @@ async function checkStartup(signal: AbortSignal): Promise<AuthState> {
 }
 
 export default function App() {
+  useDialogViewport();
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [version, setVersion] = useState('…');

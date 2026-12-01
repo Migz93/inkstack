@@ -31,14 +31,14 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-dvh flex items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
+        <CardHeader className="text-center short:p-4">
           <CardTitle className="text-3xl">InkStack</CardTitle>
           <CardDescription>Sign in to manage your e-ink displays</CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <CardContent className="short:px-4 short:pb-4">
+          <form onSubmit={handleSubmit} className="space-y-4 short:space-y-3">
             {error && (
               <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
                 {error}
@@ -53,6 +53,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 autoComplete="username"
+                autoCapitalize="none"
               />
             </div>
             <div className="space-y-2">

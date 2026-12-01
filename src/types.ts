@@ -14,6 +14,7 @@ export interface Device {
   enabled: boolean;
   scheduleMode: 'global' | 'override';
   scheduleCron: string | null;
+  smartGeneration: boolean;
   defaultFontFamily: string;
   createdAt: string;
   updatedAt: string;

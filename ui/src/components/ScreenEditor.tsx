@@ -112,21 +112,21 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
             event.preventDefault();
             document.getElementById('edit-screen-' + screen.id)?.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
-            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">Edit screen: {screen.name}</Dialog.Title>
+          className="dialog-panel z-50 max-w-2xl">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-4 short:py-1.5">
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold short:max-h-[28dvh] short:overflow-y-auto">Edit screen: {screen.name}</Dialog.Title>
             <Dialog.Close asChild>
               <Button size="icon" variant="ghost" aria-label="Close editor" disabled={busy}><X size={18} aria-hidden /></Button>
             </Dialog.Close>
           </div>
           <Tabs.Root value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-            <Tabs.List aria-label="Screen editor sections" className="mx-5 mt-4 flex shrink-0 flex-wrap gap-1 rounded-xl bg-muted p-1">
+            <Tabs.List aria-label="Screen editor sections" className="mx-5 mt-4 flex short:mt-2 shrink-0 flex-wrap gap-1 rounded-xl bg-muted p-1">
               {tabs.map(item => <Tabs.Trigger key={item.id} value={item.id}
-                className="flex-1 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                className="flex-1 rounded-lg px-3 py-2 text-sm touch-ui:min-h-11 font-medium text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                 {item.label}
               </Tabs.Trigger>)}
             </Tabs.List>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
               <fieldset disabled={busy}>
                 <Tabs.Content value="content" forceMount className="space-y-5 data-[state=inactive]:hidden">
                   <div className="space-y-2 border-b pb-4">
@@ -197,7 +197,7 @@ export function ScreenEditor({ screen, templates, sources, fonts, deviceFont, on
             </div>
           </Tabs.Root>
           {error && <p role="alert" className="mx-5 mb-3 text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3 short:py-1.5">
             <Dialog.Close asChild><Button variant="outline" disabled={busy}>Cancel</Button></Dialog.Close>
             <Button onClick={save} disabled={busy}>{busy ? 'Working…' : 'Save screen'}</Button>
           </div>

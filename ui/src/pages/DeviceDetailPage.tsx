@@ -104,8 +104,8 @@ function DeviceDetail({ id }: { id: string }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link to="/devices" className="hover:underline">Devices</Link>
-        <ChevronRight size={14} aria-hidden />
+        <Link to="/devices" className="inline-flex shrink-0 items-center hover:underline touch-ui:min-h-11">Devices</Link>
+        <ChevronRight size={14} className="shrink-0" aria-hidden />
         <span aria-current="page" className="min-w-0 truncate">{device?.name ?? 'Device'}</span>
       </nav>
       {alert}
@@ -117,16 +117,16 @@ function DeviceDetail({ id }: { id: string }) {
       ) : (
         <>
           <header className="flex flex-wrap items-center gap-3">
-            <h1 className="break-words text-2xl font-bold">{device.name}</h1>
+            <h1 className="min-w-0 break-words text-2xl font-bold">{device.name}</h1>
             <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
               {device.enabled ? 'Enabled' : 'Disabled'}
             </span>
           </header>
           <Tabs.Root value={tab} onValueChange={changeTab} className="space-y-5">
-            <Tabs.List aria-label="Device sections" className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+            <Tabs.List aria-label="Device sections" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 min-[24rem]:grid-cols-4">
               {tabs.map(item => (
                 <Tabs.Trigger key={item.id} value={item.id}
-                  className="flex-1 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs">
+                  className="min-w-0 rounded-lg px-2 py-2 text-sm font-medium text-muted-foreground touch-ui:min-h-11 hover:text-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs">
                   {item.label}
                 </Tabs.Trigger>
               ))}
@@ -190,9 +190,9 @@ function DeviceDetail({ id }: { id: string }) {
                 </div>}
               </DeviceTabLayout>
             </Tabs.Content>
-            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} screens={screens} /></Tabs.Content>
+            <Tabs.Content value="hardware"><DeviceHardware deviceId={id} deviceName={device.name} screens={screens} /></Tabs.Content>
             <Tabs.Content value="history">
-              <DeviceTabLayout title="Generation history"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
+              <DeviceTabLayout title="History"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
             </Tabs.Content>
             <Tabs.Content value="settings">
               <DeviceTabLayout title="Device settings"><DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} /></DeviceTabLayout>

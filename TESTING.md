@@ -44,12 +44,25 @@ instance, creates a test account and signs in through the browser. It runs
 with `npm test`. Use a separate disposable instance and a fresh browser
 context for manual setup checks.
 
+The mobile suite runs touch scenarios in Chromium by default. To repeat them
+with Playwright WebKit as well, install WebKit and its OS libraries in the
+disposable devcontainer and run:
+
+```sh
+INKSTACK_TEST_MOBILE_WEBKIT=1 node --test tests/mobile-ui.test.mjs
+```
+
+The suite uses phone viewports and touch emulation in both orientations. Check
+browser chrome, the on-screen keyboard, native pickers and swipe gestures in
+iOS Safari and Android Chrome on a phone when validating mobile UI changes.
+
 ## Test Suite
 
 | Suite | Coverage |
 |---|---|
-| [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, generation and scheduling, image links, history, fonts, plugins and credentials |
-| [Browser EE04 simulation](tests/inkstack.test.mjs) | Mocked flashing, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry and unpairing |
+| [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, fixed and smart generation, image links, combined history pagination, fonts, plugins and credentials |
+| [Mobile admin UI](tests/mobile-ui.test.mjs) | Touch navigation, account menu, setup, sign-in, device and screen editing, previews, tabs and source editing |
+| [Browser EE04 simulation](tests/inkstack.test.mjs) | Mocked flashing, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry, check-in history and unpairing |
 | [USB](tests/usb-firmware.test.mjs) and [hardware status](tests/hardware-status.test.mjs) | Serial timeouts, acknowledgements, port release, diagnostic redaction and connection status |
 | [Daily wake](tests/daily-wake.test.mjs) | Local calendar scheduling and daylight saving transitions |
 | [Providers](tests/providers.test.mjs) and [templates](tests/templates.test.mjs) | Local fixtures, mocked external data and Chromium rendering of Hub and Calendar |
@@ -167,3 +180,12 @@ Use an approved board and separate Inkstack instance. Follow the
 assign a distinct screen to each connected panel and verify that each
 panel refreshes from its assigned PNG. Verify timed wake and check-in after
 disconnecting USB when the test setup has suitable external power.
+
+## Physical Hostname Validation
+
+On each board, select a hostname in Flash & Pair, then compare the reported
+hostname in Hardware with the router's DHCP client list. Reset the board
+and confirm that it reports the same name after it reconnects. Save a
+different hostname from Hardware, let the board check in and then let it
+wake on its schedule. Confirm that the new name is reported after
+reconnecting, and that image delivery continues on subsequent wakes.

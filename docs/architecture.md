@@ -57,11 +57,32 @@ A device run can publish its successful screens when another screen fails.
 ### Scheduling
 
 The scheduler runs enabled devices on the global cron or their per-device
-override using the app time zone. Optional startup generation runs all enabled
-devices. Manual generation and scheduled generation use the same per-device
-queue.
+override using the app time zone. Devices can opt in to **Smart generation**.
+When paired hardware has a future wake estimate, the scheduler uses it in
+place of the fixed schedule. The scheduler checks for work every five seconds.
+It starts generation about five minutes before wake, or at the next check when
+the lead time is shorter. It rechecks the current estimate once the per-device
+queue is available and records one attempt per estimate across server restarts.
+Generation that has already started can finish if the estimate changes.
 
-### Generation History
+Missing or elapsed estimates use the configured global or per-device schedule,
+including when a board is unpaired or replaced. A failed smart generation is
+recorded in run history when it reaches the renderer. The next report can replace the estimate, and the fixed schedule resumes
+when it expires. Manual and optional startup generation remain available
+and share the per-device queue with scheduled generation.
+
+### Device History
+
+The History tab pages through generation runs and board check-ins together,
+newest first. Expand an entry to see run details and its archived PNGs, or
+the telemetry recorded when the board contacted Inkstack. Sleep reports
+appear as check-ins with the next wake estimate. A first check-in that
+matches a pending wake records the estimate for timing comparison.
+
+Board history belongs to the Inkstack device and survives unpairing. Inkstack
+deletes it when the device is deleted. Upgrades preserve the previously
+stored latest check-in and last matched wake where available. Each device
+keeps up to 25,000 check-ins.
 
 The run history tracks generation results and retains the generated PNGs.
 Each new archive records the output rotation for its images. History uses
@@ -105,7 +126,10 @@ stores a digest of the credential. A board profile advertises named physical
 outputs, and each output can be assigned one of the device's screens. Firmware
 checks in, receives the current assignments, retrieves their PNGs, and reports
 the transfer results. Administrative registration and assignment changes use
-the regular signed-in UI.
+the regular signed-in UI. The USB setup can save a hostname in the board's
+configuration. A paired board with compatible firmware reports its active
+hostname and receives a requested hostname at check-in. It persists the new
+name and applies it before its next Wi-Fi connection.
 
 The bundled [EE04](ee04-setup.md) and [dual-panel FireBeetle](firebeetle-setup.md)
 firmware supports browser USB flashing and provisioning. The board fetches

@@ -36,10 +36,11 @@ import {
   getSourcesByCategory,
 } from '../../db/repos/sourcesRepo.js';
 import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
+import { getDeviceHistoryTimeline } from '../../db/repos/deviceHistoryRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
-import type { Source } from '../../types.js';
+import type { Run, Source } from '../../types.js';
 import { openSourceCredential, redactSourceConfig, secretFields, SourceCredentialError, HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
 import {
   generateAllDevices,
@@ -81,6 +82,7 @@ const deviceInput = z.object({
   enabled: z.boolean().optional(),
   scheduleMode: z.enum(['global', 'override']).optional(),
   scheduleCron: cronExpression.nullable().optional(),
+  smartGeneration: z.boolean().optional(),
   defaultFontFamily: label.optional(),
 });
 
@@ -572,24 +574,43 @@ apiRouter.get('/devices/:id/history', async (req, res) => {
   res.json(await listHistoryRuns(device.id));
 });
 
+const historyPageInput = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
+
+async function withHistoryArchive(run: Run) {
+  const archiveTimestamp = new Date(run.startedAt).toISOString().replace(/[:.]/g, '-');
+  const [screenIds, rotations] = await Promise.all([
+    listHistoryScreens(run.deviceId, archiveTimestamp),
+    listHistoryPreviewRotations(run.deviceId, archiveTimestamp),
+  ]);
+  const previewRotations = Object.fromEntries(screenIds.filter(id => Object.hasOwn(rotations, id)).map(id => [id, rotations[id]]));
+  return { ...run, archiveTimestamp, screenIds, previewRotations };
+}
+
+apiRouter.get('/devices/:id/history/timeline', async (req, res) => {
+  const device = getDeviceById(req.params.id);
+  if (!device) return res.status(404).json({ error: 'Device not found' });
+  const input = historyPageInput.safeParse(req.query.page ?? '1');
+  if (!input.success) return res.status(400).json({ error: 'Enter a positive history page number' });
+
+  const { entries, ...page } = getDeviceHistoryTimeline(device.id, input.data);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ...page,
+    entries: await Promise.all(entries.map(async entry => entry.kind === 'generation'
+      ? { ...entry, run: await withHistoryArchive(entry.run) }
+      : entry)),
+  });
+});
+
 apiRouter.get('/devices/:id/history/page', async (req, res) => {
   const device = getDeviceById(req.params.id);
   if (!device) return res.status(404).json({ error: 'Device not found' });
 
-  const input = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive())
-    .safeParse(req.query.page ?? '1');
+  const input = historyPageInput.safeParse(req.query.page ?? '1');
   if (!input.success) return res.status(400).json({ error: 'Enter a positive history page number' });
 
   const page = getDeviceRunPage(device.id, input.data);
-  const runs = await Promise.all(page.runs.map(async run => {
-    const archiveTimestamp = new Date(run.startedAt).toISOString().replace(/[:.]/g, '-');
-    const [screenIds, rotations] = await Promise.all([
-      listHistoryScreens(device.id, archiveTimestamp),
-      listHistoryPreviewRotations(device.id, archiveTimestamp),
-    ]);
-    const previewRotations = Object.fromEntries(screenIds.filter(id => Object.hasOwn(rotations, id)).map(id => [id, rotations[id]]));
-    return { ...run, archiveTimestamp, screenIds, previewRotations };
-  }));
+  const runs = await Promise.all(page.runs.map(withHistoryArchive));
   res.json({ ...page, runs });
 });
 

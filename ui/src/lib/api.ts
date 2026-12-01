@@ -45,6 +45,10 @@ export const api = {
     fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
       method: 'POST', body: JSON.stringify({ boardId, screenId, wakeIntervalSeconds }),
     }),
+  setHardwareHostname: (id: string, hostname: string) =>
+    fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/hostname', {
+      method: 'PUT', body: JSON.stringify({ hostname }),
+    }),
   setHardwareWakeInterval: (id: string, wakeIntervalSeconds: number) =>
     fetchApi<HardwareConnection>('/api/hardware/devices/' + id + '/wake-interval', {
       method: 'PUT', body: JSON.stringify({ wakeIntervalSeconds }),
@@ -151,8 +155,8 @@ export const api = {
     fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
 
   // History
-  getDeviceHistoryPage: (id: string, page: number, signal?: AbortSignal) =>
-    fetchApi<HistoryPage>(`/api/devices/${id}/history/page?page=${page}`, { signal }),
+  getDeviceHistoryTimeline: (id: string, page: number, signal?: AbortSignal) =>
+    fetchApi<HistoryTimeline>(`/api/devices/${id}/history/timeline?page=${page}`, { signal }),
 
   // Settings
   getHealth: (signal?: AbortSignal) => fetchApi<{ version: string }>('/health', { signal }),
@@ -188,6 +192,7 @@ export interface Device {
   enabled: boolean;
   scheduleMode: 'global' | 'override';
   scheduleCron: string | null;
+  smartGeneration: boolean;
   defaultFontFamily: string;
   createdAt: string;
   updatedAt: string;
@@ -239,11 +244,27 @@ export interface Run {
   errorMessage: string | null;
 }
 
-export interface HistoryPage {
+export interface ArchivedRun extends Run {
+  archiveTimestamp: string;
+  screenIds: string[];
+  previewRotations: Record<string, boolean>;
+}
+
+export interface BoardCheckIn {
+  id: number;
+  reportedAt: string;
+  wifiRssi: number | null;
+  uptimeSeconds: number | null;
+  batteryMv: number | null;
+  expectedWakeAt: string | null;
+  nextWakeAt: string | null;
+}
+
+export interface HistoryTimeline {
   page: number;
   pageSize: number;
   total: number;
-  runs: (Run & { archiveTimestamp: string; screenIds: string[]; previewRotations?: Record<string, boolean> })[];
+  entries: ({ kind: 'generation'; run: ArchivedRun } | { kind: 'check-in'; checkIn: BoardCheckIn })[];
 }
 
 export interface HardwareSetupDefaults {
@@ -314,10 +335,13 @@ export interface HardwareConnection {
   screenProfileId: string | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
+  wakeComparison: { expectedAt: string; checkedInAt: string } | null;
   dailyWake: { time: string; timezone: string } | null;
   outputs: { id: string; label: string }[];
   lastSeenAt: string | null;
   firmwareVersion: string | null;
+  hostname: string | null;
+  requestedHostname: string | null;
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;

@@ -29,7 +29,7 @@ export function FontPicker({ id, label, fonts, value, defaultFont, disabled, onC
         setEditingCustom(option === 'custom');
         if (option !== 'custom') onChange(option === 'default' ? '' : option.slice('font:'.length));
       }}>
-        <Select.Trigger id={id} className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+        <Select.Trigger id={id} className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 touch-ui:min-h-11">
           <span className="min-w-0 truncate"><Select.Value>{custom ? value.trim() || 'Custom font…' : undefined}</Select.Value></span>
           <Select.Icon asChild><ChevronDown size={15} className="shrink-0 text-muted-foreground" aria-hidden /></Select.Icon>
         </Select.Trigger>
@@ -39,8 +39,8 @@ export function FontPicker({ id, label, fonts, value, defaultFont, disabled, onC
             <Select.Viewport className="p-1">
               {options.map(option => (
                 <Select.Item key={option.value} value={option.value}
-                  className="flex cursor-default items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-highlighted:bg-muted">
-                  <Select.ItemText>{option.label}</Select.ItemText>
+                  className="flex cursor-default items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-highlighted:bg-muted touch-ui:min-h-11">
+                  <Select.ItemText className="min-w-0 break-words">{option.label}</Select.ItemText>
                   <Select.ItemIndicator><Check size={14} aria-hidden /></Select.ItemIndicator>
                 </Select.Item>
               ))}

@@ -7,9 +7,9 @@
 [![Project Maintainer][maintainer-shield]][user_profile]
 [![Buy me a coffee][buymecoffeebadge]][buymecoffee]
 
-Inkstack is a self-hosted app that turns photos, weather and calendars into PNGs for e-paper displays.
+Inkstack is a self-hosted app that turns photos, weather and calendars into images for e-paper displays. Each image has a URL you can also use in Home Assistant dashboards or anywhere that can load a linked image.
 
-It lets you build screens from reusable sources, render them on demand or on a schedule, and share the latest image with a display or another client through a simple web UI.
+Build screens from reusable sources, render them on demand or on a schedule, and copy the latest image URL from the web UI.
 
 ## What Inkstack Does
 
@@ -47,14 +47,21 @@ Use the Hardware tab to set up a board and manage its display assignments.
 
 ## Key Features
 
-- Local admin account for setup and configuration
 - Reusable photo sources from local folders, SMB shares and image URLs
 - Weather from Open-Meteo or OpenWeatherMap, plus iCal calendar feeds
 - Per-screen dimensions, rotation and optional six-colour output
 - Manual and scheduled rendering with per-device schedule overrides
 - Generation history with retained previews and original PNG downloads
-- In-app USB flashing and pairing with precompiled firmware for the Seeed EE04 and dual-panel FireBeetle 2 ESP32-E
-- Prebuilt firmware packages for custom ESP32 and ESP32-S3 profiles
+- In-app USB flashing and pairing with prebuilt firmware for bundled and custom ESP32 and ESP32-S3 board profiles
+
+## Supported Hardware
+
+| Board | Display | Setup |
+|---|---|---|
+| Seeed XIAO ePaper Display Board EE04 | GooDisplay GDEP073E01 7.3-inch Spectra 6 (800 × 480) | [EE04 USB setup](docs/ee04-setup.md) |
+| DFRobot FireBeetle 2 ESP32-E | 2 × Waveshare 7.3-inch Spectra 6 (E) (800 × 480 each) | [FireBeetle USB setup](docs/firebeetle-setup.md) |
+
+If you'd like support for another board and screen combination, [open an issue](https://github.com/Migz93/inkstack/issues/new) with the board and display models so we can work through adding it together.
 
 ## How It Works
 

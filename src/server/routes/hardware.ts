@@ -9,9 +9,10 @@ import { getBoard, getBoards, resolveFirmware } from '../../hardware/boards.js';
 import { getHardwareSetupDefaults, getHardwareSetupPassword } from '../../hardware/setupDefaults.js';
 import { HardwareWifiCredentialError } from '../../storage/sourceSecrets.js';
 import {
-  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setDailyWake, setWakeInterval,
+  authenticateDevice, getHardware, issueCredential, removeHardware, saveCheckIn, setAssignment, setDailyWake, setHostname, setWakeInterval,
 } from '../../hardware/devices.js';
 import { getOutputPath } from '../../storage/paths.js';
+import { BOARD_HOSTNAME_HELP, isBoardHostname } from '../../types/hardwareNetwork.js';
 
 const wakeInterval = z.number().int().min(60).max(30 * 24 * 60 * 60).multipleOf(60);
 const dailyWake = z.strictObject({
@@ -28,9 +29,11 @@ const dailyWake = z.strictObject({
 });
 const boardInput = z.object({ boardId: z.string(), screenId: z.string().optional(), wakeIntervalSeconds: wakeInterval.optional() });
 const assignmentInput = z.object({ outputId: z.string(), screenId: z.uuid().nullable() });
+const boardHostname = z.string().refine(isBoardHostname);
 const checkInInput = z.object({
   boardId: z.string(),
   firmwareVersion: z.string().trim().min(1).max(64),
+  hostname: boardHostname.optional(),
   wifiRssi: z.number().int().min(-127).max(0).optional(),
   uptimeSeconds: z.number().int().nonnegative().max(4_294_967_295).optional(),
   batteryMv: z.number().int().min(1).max(6000).optional(),
@@ -107,6 +110,22 @@ hardwareAdminRouter.post('/devices/:id/credential', (req, res) => {
   res.json({ credential: issueCredential(device.id, board.id, input.data.screenId, input.data.wakeIntervalSeconds) });
 });
 
+hardwareAdminRouter.put('/devices/:id/hostname', (req, res) => {
+  const hardware = getHardware(req.params.id);
+  if (!hardware) return res.status(404).json({ error: 'Set up a board first' });
+  if (!hardware.hostname) {
+    return res.status(409).json({ error: 'This board must check in with firmware that supports hostname updates.' });
+  }
+  const input = boardHostname.safeParse(req.body?.hostname);
+  if (!input.success) return res.status(400).json({ error: BOARD_HOSTNAME_HELP });
+  const hostname = input.data.toLowerCase();
+  if (hostname !== (hardware.requestedHostname ?? hardware.hostname)) {
+    setHostname(hardware.deviceId, hostname);
+    console.info(`[hardware] Queued hostname update for device ${hardware.deviceId}.`);
+  }
+  res.json(getHardware(hardware.deviceId));
+});
+
 hardwareAdminRouter.put('/devices/:id/wake-interval', (req, res) => {
   if (!getHardware(req.params.id)) return res.status(404).json({ error: 'Set up a board first' });
   const input = wakeInterval.safeParse(req.body?.wakeIntervalSeconds);
@@ -161,10 +180,13 @@ firmwareRouter.post('/check-in', (req, res) => {
       : result.status === 'failed' && displayStatus === 'failed' ? 'display_failed' as const
         : result.status,
   }));
-  saveCheckIn(device.deviceId, { ...input.data, results });
+  const hostname = input.data.hostname?.toLowerCase();
+  saveCheckIn(device.deviceId, { ...input.data, hostname, results });
   const hardware = getHardware(device.deviceId)!;
   res.json({
     deviceId: device.deviceId,
+    ...((hostname && hardware.requestedHostname && hardware.requestedHostname !== hostname)
+      ? { hostname: hardware.requestedHostname } : {}),
     wakeIntervalSeconds: hardware.dailyWake ? dailyWakeDelay(hardware.dailyWake) : hardware.wakeIntervalSeconds,
     outputs: hardware.outputs.map(output => {
       const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;

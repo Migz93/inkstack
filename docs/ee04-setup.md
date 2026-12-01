@@ -27,7 +27,10 @@ different password for the same network, clear **Use saved Wi-Fi password**.
 3. Select **Continue**, review the Wi-Fi details, then select **Continue**
    again. For **Board’s Inkstack address**, use the local HTTP address
    reachable from the board's network. If the board uses a separate VLAN,
-   allow it to reach Inkstack's host and port.
+   allow it to reach Inkstack's host and port. Inkstack suggests a **Board
+   hostname** from the device name. Change it if needed, or leave it blank
+   to keep the board's saved name. With no saved name the board uses
+   `inkstack-<device suffix>`.
 4. Click **Select USB board and flash** and choose the board's serial
    port. Keep the cable connected while Inkstack installs firmware and
    sends the Wi-Fi settings over USB. Wait for a fresh Wi-Fi check-in.
@@ -36,6 +39,23 @@ To change a paired board's network later, open **Flash & Pair** with the
 new details. Opening a new setup starts the flash flow. If you need to
 retry Wi-Fi after a completed firmware write, stay in the wizard and
 follow the connection checks below.
+
+## Change the Network Hostname
+
+On a paired board running hostname-capable firmware, open **Hardware →
+Device settings → Network hostname** and select **Save hostname**. The board
+saves the name on its next successful check-in and uses it the next time it
+connects to Wi-Fi. After that check-in you can press Reset to apply it sooner.
+Inkstack shows the last reported hostname under **Board**.
+
+Use up to 31 ASCII letters, numbers or hyphens, starting and ending with a
+letter or number. This is the name the board sends to the router over DHCP.
+The router may retain an older entry until it refreshes the lease or client
+list. The board does not advertise a `.local` name over mDNS.
+
+In Manual USB setup you can add an optional `"hostname"` field to the JSON
+before sending it. Leaving it out keeps the board's saved name or uses its
+default hostname.
 
 ## Display Assignment and Wake Interval
 
@@ -61,6 +81,12 @@ a delay in whole minutes until the next local occurrence. Allow time for
 the current refresh before the board starts sleeping. Inkstack uses the
 first occurrence of a repeated time and moves a missing time forward by
 the daylight-saving gap.
+
+To prepare fresh screens before the board wakes, enable **Smart generation**
+in the device’s settings tab. Inkstack starts rendering about five minutes
+before the board’s latest reported wake. With a shorter lead time it starts
+as soon as the scheduler checks. The selected global or device schedule
+applies when no future estimate is available.
 
 For an upside-down installation, see [display rotation and image links](screens-and-sources.md#generation-and-image-links).
 
@@ -89,7 +115,8 @@ The Hardware tab shows connection status separately from image delivery:
   appears **Offline**. Older continuously polling builds use a 90-second
   window from their last check-in.
 - **Waiting for first check-in** means the paired board has not contacted
-  Inkstack yet. Firmware version, Wi-Fi signal and uptime appear when reported.
+  Inkstack yet. Hardware shows the firmware version, latest battery and Wi-Fi
+  readings, and the next expected wake when available.
 - **Status unavailable** means the browser could not refresh Inkstack status.
   The displayed details are cached; this does not establish that the board is offline.
 - **Image displayed** indicates that the firmware completed a panel refresh
@@ -97,6 +124,18 @@ The Hardware tab shows connection status separately from image delivery:
   **Display refresh failed**, check the ribbon, jumper and screen dimensions.
 - **PNG received** indicates a download reported by older bench firmware.
   Use **Flash & Pair** to install the display firmware on a board flashed earlier.
+
+Open **History** and expand a **Board check-in** row to see what the board
+reported at that time, including battery voltage, Wi-Fi signal and uptime.
+When the row contains the first check-in for a previous wake estimate, it also
+shows the expected wake and the difference. That difference includes the time
+it takes to connect to Wi-Fi and send the request. More than 90 seconds early
+may indicate a reset or an early wake. More than 90 seconds late is marked
+overdue. Hardware also flags an overdue pending wake.
+
+The firmware sends a separate **Sleep report** after updating the panel. It
+records the next expected wake. An early sleep report can revise a pending
+estimate.
 
 Expand **Setup diagnostics** in the Flash & Pair wizard to see the USB
 stage, firmware replies and network verification. Errors open this log

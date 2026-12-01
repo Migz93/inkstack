@@ -237,11 +237,11 @@ export function SettingsPage({ version }: { version: string }) {
           aria-label="Settings section"
           value={activeTab}
           onChange={(event) => setTab(event.target.value)}
-          className="w-full rounded-xl border border-input bg-muted px-4 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring md:hidden"
+          className="w-full rounded-xl border border-input bg-muted px-4 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring lg:hidden"
         >
           {tabs.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select>
-        <Tabs.List aria-label="Settings sections" className="hidden gap-1 rounded-xl bg-muted p-1 md:flex">
+        <Tabs.List aria-label="Settings sections" className="hidden gap-1 rounded-xl bg-muted p-1 lg:flex">
           {tabs.map(({ id, label }) => (
             <Tabs.Trigger
               key={id}

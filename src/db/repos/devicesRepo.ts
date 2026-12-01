@@ -8,6 +8,7 @@ interface DeviceRow {
   enabled: number;
   schedule_mode: string;
   schedule_cron: string | null;
+  smart_generation: number;
   default_font_family: string;
   created_at: string;
   updated_at: string;
@@ -20,6 +21,7 @@ function rowToDevice(row: DeviceRow): Device {
     enabled: row.enabled === 1,
     scheduleMode: row.schedule_mode as 'global' | 'override',
     scheduleCron: row.schedule_cron,
+    smartGeneration: row.smart_generation === 1,
     defaultFontFamily: row.default_font_family,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -51,6 +53,7 @@ export interface CreateDeviceInput {
   enabled?: boolean;
   scheduleMode?: 'global' | 'override';
   scheduleCron?: string | null;
+  smartGeneration?: boolean;
   defaultFontFamily?: string;
 }
 
@@ -65,6 +68,7 @@ export function createDevice(input: CreateDeviceInput): Device {
     enabled: input.enabled ?? true,
     scheduleMode: input.scheduleMode ?? 'global',
     scheduleCron: input.scheduleCron ?? null,
+    smartGeneration: input.smartGeneration ?? false,
     defaultFontFamily: input.defaultFontFamily ?? 'Inter',
     createdAt: now,
     updatedAt: now,
@@ -72,14 +76,15 @@ export function createDevice(input: CreateDeviceInput): Device {
 
   db.prepare(
     `INSERT INTO devices (id, name, enabled, schedule_mode, schedule_cron,
-     default_font_family, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+     smart_generation, default_font_family, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     device.id,
     device.name,
     device.enabled ? 1 : 0,
     device.scheduleMode,
     device.scheduleCron,
+    device.smartGeneration ? 1 : 0,
     device.defaultFontFamily,
     device.createdAt,
     device.updatedAt
@@ -93,6 +98,7 @@ export interface UpdateDeviceInput {
   enabled?: boolean;
   scheduleMode?: 'global' | 'override';
   scheduleCron?: string | null;
+  smartGeneration?: boolean;
   defaultFontFamily?: string;
 }
 
@@ -109,19 +115,21 @@ export function updateDevice(id: string, input: UpdateDeviceInput): Device | nul
     enabled: input.enabled ?? existing.enabled,
     scheduleMode: input.scheduleMode ?? existing.scheduleMode,
     scheduleCron: input.scheduleCron !== undefined ? input.scheduleCron : existing.scheduleCron,
+    smartGeneration: input.smartGeneration ?? existing.smartGeneration,
     defaultFontFamily: input.defaultFontFamily ?? existing.defaultFontFamily,
     updatedAt: now,
   };
 
   db.prepare(
     `UPDATE devices SET name = ?, enabled = ?, schedule_mode = ?, schedule_cron = ?,
-     default_font_family = ?, updated_at = ?
+     smart_generation = ?, default_font_family = ?, updated_at = ?
      WHERE id = ?`
   ).run(
     updated.name,
     updated.enabled ? 1 : 0,
     updated.scheduleMode,
     updated.scheduleCron,
+    updated.smartGeneration ? 1 : 0,
     updated.defaultFontFamily,
     updated.updatedAt,
     id

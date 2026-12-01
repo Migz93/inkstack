@@ -726,7 +726,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     }
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.5.0-firebeetle-preview', results: [
+      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel', results: [
         { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
         { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
       ] },
@@ -737,6 +737,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const savedHardware = await (await request.get(hardwarePath)).json();
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
+    assert.equal(savedHardware.hostname, 'dual-panel');
+    assert.equal((await save('PUT', hardwarePath + '/hostname', { hostname: 'hall-panel' })).requestedHostname, 'hall-panel');
+    const rename = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel' },
+    });
+    const queued = await rename.json();
+    assert.equal(queued.hostname, 'hall-panel');
+    assert.deepEqual(queued.outputs.map(output => output.id), ids);
     const dailyWake = { time: '01:00', timezone: 'Europe/London' };
     await save('PUT', hardwarePath + '/daily-wake', dailyWake);
     await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
@@ -837,6 +846,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await wizard.getByLabel('Wi-Fi network name').inputValue(), 'Fixture Wi-Fi');
     assert.equal(await wizard.getByLabel('Wi-Fi password', { exact: true }).inputValue(), '');
     assert.equal(await wizard.getByLabel('Board’s Inkstack address').inputValue(), 'http://inkstack.example:9305');
+    const setupHostname = wizard.getByLabel('Board hostname');
+    assert.equal(await setupHostname.inputValue(), 'test-display');
+    await setupHostname.fill('with spaces');
+    assert.equal(await setupHostname.evaluate(input => input.validity.patternMismatch), true);
+    await setupHostname.fill('test-display');
     await wizard.getByLabel('Wi-Fi network name').fill('Cancelled override');
     assert.equal(await wizard.getByLabel('Use saved Wi-Fi password').count(), 0);
     await wizard.getByLabel('Wi-Fi password', { exact: true }).fill('cancelled password');
@@ -855,6 +869,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await next.click();
     await wizard.getByLabel('Use saved Wi-Fi password').waitFor();
     assert(await wizard.getByLabel('Use saved Wi-Fi password').isChecked());
+    await setupHostname.fill('Desk-Panel');
     await next.click();
     await page.route('**/assets/lib-*.js', route => route.fulfill({
       contentType: 'text/javascript',
@@ -887,7 +902,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
               return;
             }
             const config = JSON.parse(line);
-            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.server !== 'http://inkstack.example:9305' || config.wakeIntervalSeconds !== 86400) {
+            if (config.ssid !== 'Fixture Wi-Fi' || config.password !== 'fixture password' || config.server !== 'http://inkstack.example:9305' || config.wakeIntervalSeconds !== 86400 || config.hostname !== 'desk-panel') {
               inbox.enqueue(encoder.encode('INKSTACK_CONFIG_ERROR\n'));
               return;
             }
@@ -895,7 +910,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
             await fetch(checkInPath, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.token },
-              body: JSON.stringify(bench),
+              body: JSON.stringify({ ...bench, hostname: config.hostname }),
             });
             inbox.enqueue(encoder.encode('INKSTACK_SAVED\n'));
           },
@@ -967,7 +982,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').count(), 0);
     assert.equal(await wizard.getByRole('alert').count(), 0);
     await page.unroute('**' + hardwarePath);
-    const retainedCheckIn = await request.post(checkInPath, { data: bench, headers: { Authorization: 'Bearer ' + token } });
+    const retainedCheckIn = await request.post(checkInPath, {
+      data: { ...bench, hostname: beforeReflash.hostname }, headers: { Authorization: 'Bearer ' + token },
+    });
     assert.equal(retainedCheckIn.status(), 200);
     await page.getByText('The board checked in to Inkstack using its saved Wi-Fi settings.').waitFor();
     assert.match(await page.getByLabel('Setup diagnostic log').inputValue(), /USB did not reconnect after flashing/);
@@ -976,8 +993,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const previousConnection = await (await request.get(hardwarePath)).json();
     assert.equal(previousConnection.screenProfileId, 'gdep073e01');
     assert.equal(previousConnection.wakeIntervalSeconds, 86400);
+    assert.equal(previousConnection.hostname, 'desk-panel');
     await page.route('**' + hardwarePath, route => route.fulfill({ json: previousConnection }));
     await openFlashWifi();
+    assert.equal(await setupHostname.inputValue(), 'desk-panel');
     await next.click();
     await simulateLostUsb(true);
     await wizard.getByRole('button', { name: 'Select USB board and flash' }).click();
@@ -1089,6 +1108,36 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     });
     assert.equal(displayed.status(), 200);
     await page.getByText('Image displayed', { exact: true }).waitFor();
+
+    const hostnamePath = hardwarePath + '/hostname';
+    const updateHostname = hostname => request.put(hostnamePath, { data: { hostname } });
+    assert.equal((await updateHostname('new-desk')).status(), 409);
+    assert.equal((await post({ ...bench, hostname: '-bad-name' })).status(), 400);
+    const namedBoard = { ...bench, hostname: 'desk-panel' };
+    assert((await post(namedBoard)).ok());
+    assert.equal((await updateHostname('bad.example')).status(), 400);
+    assert.equal((await updateHostname('a'.repeat(32))).status(), 400);
+    assert.equal((await updateHostname('a'.repeat(31))).status(), 200);
+    const hostnameField = page.getByLabel('Network hostname');
+    await hostnameField.waitFor();
+    await page.waitForFunction(input => input.value === 'a'.repeat(31), await hostnameField.elementHandle());
+    await hostnameField.fill('New-Desk');
+    const [hostnameSaved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(hostnamePath)),
+      page.getByRole('button', { name: 'Save hostname' }).click(),
+    ]);
+    assert(hostnameSaved.ok());
+    await page.getByText(/Waiting for the board to report new-desk/).waitFor();
+    const requested = await (await post(namedBoard)).json();
+    assert.equal(requested.hostname, 'new-desk');
+    assert.equal(requested.outputs[0].screen.id, screen.id);
+    assert.equal((await (await post()).json()).hostname, undefined);
+    assert.equal((await (await post({ ...namedBoard, hostname: 'new-desk' })).json()).hostname, undefined);
+    const reported = await (await request.get(hardwarePath)).json();
+    assert.equal(reported.hostname, 'new-desk');
+    assert.equal(reported.requestedHostname, 'new-desk');
+    await page.getByText('new-desk', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Waiting for the board to report new-desk/).count(), 0);
     await page.getByLabel('Wake every').fill('2');
     const [wakeSave] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
@@ -1103,6 +1152,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const sleeping = await (await request.get(hardwarePath)).json();
     assert.equal(sleeping.batteryMv, 3480);
     const planned = sleeping.nextWakeAt;
+    assert.equal(sleeping.wakeComparison, null);
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
     assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
     await page.getByLabel('Wake schedule').selectOption('daily');
@@ -1118,6 +1168,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
     const beforeDailyCheckIn = Date.now();
     const dailyResponse = await (await post()).json();
+    const firstWakeCheckIn = await (await request.get(hardwarePath)).json();
+    assert.deepEqual(firstWakeCheckIn.wakeComparison, { expectedAt: planned, checkedInAt: firstWakeCheckIn.lastSeenAt });
     assert(Math.abs(dailyResponse.wakeIntervalSeconds - dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, beforeDailyCheckIn)) <= 60);
     await page.getByLabel('Wake schedule').selectOption('interval');
     const [fixedSave] = await Promise.all([
@@ -1126,6 +1178,42 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     ]);
     assert.equal((await fixedSave.json()).dailyWake, null);
     assert.equal((await (await post({ ...bench, sleepSeconds: 172800 })).json()).wakeIntervalSeconds, 172800);
+    const afterSleepReport = await (await request.get(hardwarePath)).json();
+    assert.deepEqual(afterSleepReport.wakeComparison, firstWakeCheckIn.wakeComparison);
+    assert(afterSleepReport.nextWakeAt > planned);
+
+    const boardDetails = page.getByRole('region', { name: 'Device connection' });
+    await boardDetails.getByText('Next expected wake').waitFor();
+    assert.equal(await boardDetails.getByText('Uptime at check-in').count(), 0);
+    const timelinePath = '/api/devices/' + device.id + '/history/timeline';
+    assert.equal((await fetch('http://127.0.0.1:' + port + timelinePath)).status, 401);
+    const timelineResponse = await request.get(timelinePath);
+    assert.equal(timelineResponse.headers()['cache-control'], 'no-store');
+    const timeline = await timelineResponse.json();
+    assert(!JSON.stringify(timeline).includes(token));
+    const [sleepEntry, wakeEntry] = timeline.entries;
+    assert.equal(sleepEntry.kind, 'check-in');
+    assert.equal(sleepEntry.checkIn.nextWakeAt, afterSleepReport.nextWakeAt);
+    assert.equal(sleepEntry.checkIn.expectedWakeAt, null);
+    assert.equal(wakeEntry.kind, 'check-in');
+    assert.equal(wakeEntry.checkIn.reportedAt, firstWakeCheckIn.lastSeenAt);
+    assert.equal(wakeEntry.checkIn.expectedWakeAt, planned);
+    assert.equal(wakeEntry.checkIn.wifiRssi, -61);
+    assert.equal(wakeEntry.checkIn.uptimeSeconds, 5);
+    assert.equal(wakeEntry.checkIn.batteryMv, null);
+    assert(timeline.entries.some(entry => entry.kind === 'check-in' &&
+      entry.checkIn.nextWakeAt === planned && entry.checkIn.batteryMv === 3480));
+
+    await page.getByRole('tab', { name: 'History' }).click();
+    const checkIns = page.getByRole('list', { name: 'Device history' }).getByRole('listitem');
+    await checkIns.first().locator('summary').getByText('Sleep report').waitFor();
+    const wakeRow = checkIns.nth(1);
+    await wakeRow.locator('summary').click();
+    await wakeRow.getByText('First check-in for that wake', { exact: true }).waitFor();
+    await wakeRow.getByText(/possible reset or early wake/).waitFor();
+    await wakeRow.getByText('-61 dBm', { exact: true }).waitFor();
+    await wakeRow.getByText('5s', { exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Hardware' }).click();
 
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
@@ -1154,6 +1242,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await credentialDialog.waitFor({ state: 'hidden' });
     await page.getByLabel('USB setup command').waitFor();
     assert.equal((await post()).status(), 401);
+    assert.equal((await (await request.get(hardwarePath)).json()).wakeComparison, null);
     const unpair = wizard.getByRole('button', { name: 'Unpair board' });
     await unpair.click();
     const unpairDialog = page.getByRole('alertdialog', { name: 'Unpair board' });
@@ -1166,6 +1255,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await wizard.waitFor({ state: 'hidden' });
     await page.waitForFunction(button => document.activeElement === button, await flash.elementHandle());
     assert.equal(await (await request.get(hardwarePath)).json(), null);
+    const unpairedTimeline = await (await request.get(timelinePath)).json();
+    assert(unpairedTimeline.entries.some(entry => entry.kind === 'check-in' && entry.checkIn.id === wakeEntry.checkIn.id));
     await save('DELETE', '/api/devices/' + other.id, {});
     const defaults = await (await request.get('/api/hardware/setup-defaults')).json();
     assert.deepEqual(defaults, { ssid: 'Fixture Wi-Fi', server: 'http://inkstack.example:9305', hasPassword: true });
@@ -1178,8 +1269,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await settingsTab.panel.getByLabel('Device name').fill('Renamed display');
   await page.getByLabel('Generation schedule').selectOption('override');
   await page.getByLabel('Cron expression').fill('0 5 * * *');
+  const smartGeneration = settingsTab.panel.getByRole('checkbox', { name: 'Smart generation' });
+  assert.equal(await smartGeneration.isChecked(), false);
+  await smartGeneration.check();
   await page.getByRole('button', { name: 'Save device settings' }).click();
   await page.getByRole('heading', { name: 'Renamed display' }).waitFor();
+  assert.equal((await (await request.get('/api/devices/' + device.id)).json()).smartGeneration, true);
   const fixtureDb = new Database(path.join(config, 'inkstack.db'));
   try {
     const addRun = fixtureDb.prepare('INSERT INTO runs (id, device_id, started_at, status) VALUES (?, ?, ?, ?)');
@@ -1200,24 +1295,47 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(newestAgenda.previewRotations[screen.id], false);
   // Restore the file layout used by archives created before rotation metadata.
   await rm(path.join(config, 'history', device.id, newestAgenda.archiveTimestamp, 'preview-rotations.json'));
-  const pages = Math.ceil(firstHistoryPage.total / firstHistoryPage.pageSize);
+  const runPages = Math.ceil(firstHistoryPage.total / firstHistoryPage.pageSize);
   const lastHistoryPage = await (await request.get(historyPath + '?page=100')).json();
-  assert.equal(lastHistoryPage.page, pages);
+  assert.equal(lastHistoryPage.page, runPages);
   assert(lastHistoryPage.runs.some(run => run.id === 'older-run-0'));
   assert(lastHistoryPage.runs.every(run => run.screenIds.length === 0));
 
+  const timelinePath = '/api/devices/' + device.id + '/history/timeline';
+  assert.equal((await request.get(timelinePath + '?page=0')).status(), 400);
+  const timeline = await (await request.get(timelinePath)).json();
+  assert(timeline.total > firstHistoryPage.total);
+  const pages = Math.ceil(timeline.total / timeline.pageSize);
+  const combinedEntries = [...timeline.entries];
+  for (let number = 2; number <= pages; number++) {
+    combinedEntries.push(...(await (await request.get(timelinePath + '?page=' + number)).json()).entries);
+  }
+  assert.equal(combinedEntries.length, timeline.total);
+  const timestamps = combinedEntries.map(entry => entry.kind === 'generation' ? entry.run.startedAt : entry.checkIn.reportedAt);
+  assert.deepEqual(timestamps, [...timestamps].sort().reverse());
+  const archiveIndex = combinedEntries.findIndex(entry => entry.kind === 'generation' && entry.run.id === newestAgenda.id);
+  assert(archiveIndex >= 0);
+  const archivePage = 1 + Math.floor(archiveIndex / timeline.pageSize);
+
   await page.getByRole('tab', { name: 'History' }).click();
-  const historyTab = await assertDeviceTabLayout('History', 'Generation history');
-  await historyTab.panel.getByRole('list', { name: 'Generation runs' }).waitFor();
+  const historyTab = await assertDeviceTabLayout('History', 'History');
+  await historyTab.panel.getByRole('list', { name: 'Device history' }).waitFor();
   const pagination = page.getByRole('navigation', { name: 'History pagination' });
   await pagination.getByText(`Page 1 of ${pages}`).waitFor();
   assert(await pagination.getByRole('button', { name: 'Previous' }).isDisabled());
   await pagination.getByRole('button', { name: 'Next' }).click();
   await pagination.getByText(`Page 2 of ${pages}`).waitFor();
-  assert.equal(await page.getByRole('list', { name: 'Generation runs' }).getByRole('listitem').count(), 15);
+  assert.equal(await page.getByRole('list', { name: 'Device history' }).getByRole('listitem').count(), 15);
   await pagination.getByRole('button', { name: 'Previous' }).click();
   await pagination.getByText(`Page 1 of ${pages}`).waitFor();
-  const archive = page.getByRole('button', { name: 'Agenda · PNG' }).first();
+  for (let number = 2; number <= archivePage; number++) {
+    await pagination.getByRole('button', { name: 'Next' }).click();
+    await pagination.getByText(`Page ${number} of ${pages}`).waitFor();
+  }
+  const archiveRow = page.getByRole('list', { name: 'Device history' }).getByRole('listitem')
+    .filter({ has: page.locator('summary time[datetime="' + newestAgenda.startedAt + '"]') });
+  await archiveRow.locator('summary').click();
+  const archive = archiveRow.getByRole('button', { name: 'Agenda · PNG' });
   const previewDialog = page.getByRole('dialog', { name: 'Preview: Agenda' });
   await page.route(url => url.pathname.startsWith('/api/devices/' + device.id + '/history/')
     && url.pathname.endsWith('/' + screen.id + '.png'),
@@ -1249,7 +1367,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await previewDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(button => button === document.activeElement, await archive.elementHandle());
   await page.setViewportSize(historyViewport);
-  await pagination.getByText(`Page 1 of ${pages}`).waitFor();
+  await pagination.getByText(`Page ${archivePage} of ${pages}`).waitFor();
 
   sourceAvailable = false;
   await page.getByRole('tab', { name: 'Screens' }).click();
@@ -1262,12 +1380,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('heading', { name: 'Needs attention' }).waitFor();
   await page.getByRole('img', { name: 'Latest generated image for Agenda' }).waitFor();
   await page.getByRole('link', { name: /Renamed display · Generation failed/ }).click();
-  await page.getByRole('heading', { name: 'Generation history' }).waitFor();
-  const failedDetails = page.getByRole('button', { name: 'Details', exact: true }).first();
-  await failedDetails.click();
-  await page.getByRole('list', { name: 'Generation runs' }).getByText('Unable to load source', { exact: false }).waitFor();
-  await page.getByRole('button', { name: 'Hide details' }).click();
-  await page.getByRole('list', { name: 'Generation runs' }).getByText('Unable to load source', { exact: false }).waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'History' }).waitFor();
+  const failedRunRow = page.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
+  await failedRunRow.locator('summary').click();
+  await failedRunRow.getByText('Unable to load source', { exact: false }).waitFor();
+  await failedRunRow.locator('summary').click();
+  await failedRunRow.getByText('Unable to load source', { exact: false }).waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Screens' }).click();
   await editScreen.click();
   assert.equal(await page.getByRole('tab', { name: 'Image link' }).count(), 0);
@@ -1661,8 +1779,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
     await page.goto('/devices/' + device.id);
     await page.getByRole('tab', { name: 'History' }).click();
-    const newestRun = page.getByRole('list', { name: 'Generation runs' }).getByRole('listitem').first();
-    await newestRun.getByRole('button', { name: 'Details', exact: true }).click();
+    const newestRun = page.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
+    await newestRun.locator('summary').click();
     await newestRun.getByText('Restore a complete Inkstack database backup', { exact: false }).waitFor();
     await save('POST', generateUrl, {});
     assert.equal((await latestHubRun()).errorMessage, null);
@@ -1880,7 +1998,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   try {
     await historyView.goto(new URL('/devices/' + device.id, page.url()).href);
     await historyView.getByRole('tab', { name: 'History' }).click();
-    await historyView.getByRole('button', { name: 'Fixture screen · PNG' }).first().click();
+    const runRow = historyView.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
+    await runRow.locator('summary').click();
+    await runRow.getByRole('button', { name: 'Fixture screen · PNG' }).click();
     const rotatedArchive = historyView.getByRole('dialog', { name: 'Preview: Fixture screen' });
     const rotatedImage = rotatedArchive.getByRole('img', { name: 'Archived PNG for Fixture screen' });
     assert.equal(await rotatedImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
@@ -1930,7 +2050,41 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   latest = await waitForRunAfter(latest);
   await save('PUT', '/api/settings', { globalCron: '0 0 1 1 *' });
   await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'override', scheduleCron: '*/2 * * * * *' });
+  latest = await waitForRunAfter(latest);
+  await save('PUT', '/api/devices/' + device.id, { scheduleCron: '0 0 1 1 *' });
+
+  const hardwarePath = '/api/hardware/devices/' + device.id;
+  const boardId = 'seeed-ee04';
+  const { credential } = await save('POST', hardwarePath + '/credential', { boardId });
+  const reportWake = sleepSeconds => request.post('/api/firmware/v1/check-in', {
+    headers: { Authorization: 'Bearer ' + credential },
+    data: { boardId, firmwareVersion: 'fixture', sleepSeconds },
+  });
+
+  assert((await reportWake(3600)).ok());
+  await save('PUT', '/api/devices/' + device.id, { scheduleCron: '*/2 * * * * *' });
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  assert.equal((await getLatest()).id, latest, 'a future wake suppresses the fixed schedule');
+  assert((await reportWake(60)).ok());
+  const upcoming = await (await request.get(hardwarePath)).json();
+  assert.equal(upcoming.wakeComparison, null, 'an early sleep report revises the pending estimate');
+  latest = await waitForRunAfter(latest);
+  assert((await getLatest()).startedAt < upcoming.nextWakeAt);
+  await new Promise(resolve => setTimeout(resolve, 5500));
+  assert.equal((await getLatest()).id, latest, 'the same estimate triggers only one generation');
+  const missedWake = new Date(Date.now() - 120_000).toISOString();
+  const schedulerDb = new Database(path.join(config, 'inkstack.db'));
+  try {
+    schedulerDb.prepare('UPDATE hardware_devices SET next_wake_at = ?, smart_generation_attempted = 0 WHERE device_id = ?')
+      .run(missedWake, device.id);
+  } finally {
+    schedulerDb.close();
+  }
   await waitForRunAfter(latest);
+  assert((await reportWake()).ok());
+  const overdue = await (await request.get(hardwarePath)).json();
+  assert.deepEqual(overdue.wakeComparison, { expectedAt: missedWake, checkedInAt: overdue.lastSeenAt });
+  await save('DELETE', hardwarePath, {});
   await page.getByRole('link', { name: 'Devices', exact: true }).first().click();
   await page.getByRole('button', { name: 'Disable device: Renamed display' }).click();
   await page.getByText('Generation paused', { exact: true }).waitFor();
