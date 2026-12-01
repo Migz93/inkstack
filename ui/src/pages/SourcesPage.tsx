@@ -216,9 +216,9 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
             event.preventDefault();
             restoreFocus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
-            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">{source ? `Edit source: ${source.name}` : 'Add Source'}</Dialog.Title>
+          className="dialog-panel z-50 max-w-2xl">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-4 short:py-1.5">
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold short:max-h-[28dvh] short:overflow-y-auto">{source ? `Edit source: ${source.name}` : 'Add Source'}</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" size="icon" variant="ghost" aria-label="Close editor" disabled={busy}>
                 <X size={18} aria-hidden />
@@ -226,7 +226,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
             </Dialog.Close>
           </div>
           <form onSubmit={save} className="flex min-h-0 flex-col">
-            <div className="min-h-0 overflow-y-auto px-5 py-5">
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5">
               <fieldset disabled={busy} className="min-w-0 space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="min-w-0 space-y-2">
@@ -306,7 +306,7 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
               </fieldset>
             </div>
             {error && <p role="alert" className="px-5 pb-3 text-sm text-destructive">{error}</p>}
-            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3 short:py-1.5">
               <Dialog.Close asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></Dialog.Close>
               <Button type="submit" disabled={busy || !name.trim() || (!source && !plugin?.enabled)}>
                 {saving ? 'Saving…' : source ? 'Save source' : 'Create Source'}
@@ -341,9 +341,9 @@ function SourceUsageDialog({ source, onClose, restoreFocus }: {
             event.preventDefault();
             restoreFocus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4">
-            <Dialog.Title className="min-w-0 break-words text-lg font-semibold">Used by · {source.name}</Dialog.Title>
+          className="dialog-panel z-50 max-w-md">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4 short:py-1.5">
+            <Dialog.Title className="min-w-0 break-words text-lg font-semibold short:max-h-[28dvh] short:overflow-y-auto">Used by · {source.name}</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Close source usage">
                 <X size={18} aria-hidden />
@@ -473,7 +473,7 @@ export function SourcesPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
           {sortedSources.map(source => {
             const category = categories.get(source.category);
             const CategoryIcon = category?.icon ?? Database;

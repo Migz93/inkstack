@@ -277,14 +277,14 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
           onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
           onEscapeKeyDown={event => { if (!canClose) event.preventDefault(); }}
           onInteractOutside={event => event.preventDefault()}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
+          className="dialog-panel z-50 max-w-3xl">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-4 short:py-1.5">
             <Dialog.Title className="text-lg font-semibold">Flash &amp; Pair</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" variant="outline" disabled={!canClose}>{stage === 'done' ? 'Done' : stage === 'verifying' ? 'Check later' : 'Close'}</Button>
             </Dialog.Close>
           </header>
-          <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5">
             <Dialog.Description className="text-sm text-muted-foreground">Install Inkstack firmware and connect your board.</Dialog.Description>
             <div>
               <p className="text-sm text-muted-foreground">Step {stepNumber} of 3</p>
@@ -379,7 +379,7 @@ export function FlashDevice({ deviceId, boards, connection, wakeIntervalSeconds,
             </div>}
             {step === 'flash' && (
               <details open={showDiagnostics} onToggle={event => setShowDiagnostics(event.currentTarget.open)} className="space-y-2">
-                <summary className="cursor-pointer text-sm font-medium">Setup diagnostics</summary>
+                <summary className="cursor-pointer text-sm font-medium touch-ui:py-3">Setup diagnostics</summary>
                 <p className="text-xs text-muted-foreground">This log stays in this page and includes no Wi-Fi values, pairing credentials, or raw serial output.</p>
                 <textarea ref={logView} aria-label="Setup diagnostic log" readOnly rows={7} value={diagnostics.join('\n') || 'Start setup to see USB and connection progress.'}
                   className="w-full rounded-md border bg-muted p-3 font-mono text-xs" />

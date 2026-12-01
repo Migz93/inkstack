@@ -66,8 +66,8 @@ export function AddScreenDialog({ deviceId, templates, disabled, onCreated }: {
             created.current = undefined;
             onCreated(screen);
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
+          className="dialog-panel z-50 max-w-2xl">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-4 short:py-1.5">
             <Dialog.Title className="text-lg font-semibold">Add screen</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" size="icon" variant="ghost" aria-label="Close add screen" disabled={saving}>
@@ -76,7 +76,7 @@ export function AddScreenDialog({ deviceId, templates, disabled, onCreated }: {
             </Dialog.Close>
           </div>
           <form onSubmit={create} className="flex min-h-0 flex-col">
-            <div className="min-h-0 overflow-y-auto px-5 py-5">
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5">
               <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-4">
                 <div className="col-span-2 min-w-0 space-y-2 sm:col-span-1">
                   <Label htmlFor="screen-name">Screen name</Label>
@@ -107,7 +107,7 @@ export function AddScreenDialog({ deviceId, templates, disabled, onCreated }: {
               </fieldset>
               {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
             </div>
-            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3 short:py-1.5">
               <Dialog.Close asChild>
                 <Button type="button" variant="outline" disabled={saving}>Cancel</Button>
               </Dialog.Close>

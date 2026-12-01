@@ -39,13 +39,13 @@ function ConfirmDialog({ title, description, confirmLabel, destructive, onConfir
             event.preventDefault();
             restoreFocus();
           }}
-          className="fixed left-1/2 top-1/2 z-[70] flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <AlertDialog.Title className="shrink-0 break-words border-b px-5 py-4 text-lg font-semibold">{title}</AlertDialog.Title>
-          <div className="min-h-0 space-y-3 overflow-y-auto p-5">
+          className="dialog-panel z-[70] max-w-md">
+          <AlertDialog.Title className="shrink-0 break-words border-b px-5 py-4 text-lg short:py-2 font-semibold">{title}</AlertDialog.Title>
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-5">
             <AlertDialog.Description className="break-words text-sm text-muted-foreground">{description}</AlertDialog.Description>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-3 short:py-1.5">
             <AlertDialog.Cancel asChild>
               <Button type="button" variant="outline" disabled={busy}>Cancel</Button>
             </AlertDialog.Cancel>

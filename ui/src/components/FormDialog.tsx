@@ -24,8 +24,8 @@ export function FormDialog({ title, saving, initialFocus, restoreFocus, onClose,
             event.preventDefault();
             restoreFocus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
-          <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
+          className="dialog-panel z-50 max-w-md">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-4 short:py-1.5">
             <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
             <Dialog.Close asChild>
               <Button type="button" size="icon" variant="ghost" aria-label="Close dialog" disabled={saving}>
@@ -33,7 +33,7 @@ export function FormDialog({ title, saving, initialFocus, restoreFocus, onClose,
               </Button>
             </Dialog.Close>
           </div>
-          <div className="min-h-0 overflow-y-auto p-5">{children}</div>
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-5">{children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

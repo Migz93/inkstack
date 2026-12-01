@@ -24,8 +24,9 @@ const navItems = [
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
+const desktopLayout = '(min-width: 64rem)';
 const logo = '/favicon.png';
-const sidebarAction = 'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring';
+const sidebarAction = 'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground touch-ui:min-h-11 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring';
 
 interface SidebarProps {
   username: string;
@@ -44,7 +45,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b px-6 py-5">
+      <div className="flex items-center gap-3 border-b px-6 py-5 short:py-2.5">
         <Link to="/devices" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3">
           <img src={logo} alt="" width="32" height="32" className="size-8 shrink-0 rounded-lg" />
           <div>
@@ -61,7 +62,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
         )}
       </div>
 
-      <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+      <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4 short:py-1">
         {navItems.map(({ path, label, icon: Icon }) => (
           <NavLink
             key={path}
@@ -78,7 +79,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
         ))}
       </nav>
 
-      <div className="border-t px-3 pb-2 pt-3">
+      <div className="shrink-0 border-t px-3 pb-2 pt-3 short:pb-1 short:pt-1">
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger asChild>
             <button ref={accountButton} type="button" className={cn(sidebarAction, 'gap-3 py-2 text-foreground data-[state=open]:bg-muted')}>
@@ -90,26 +91,26 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
             </button>
           </DropdownMenu.Trigger>
 
-          <DropdownMenu.Content side="top" align="start" sideOffset={8}
+          <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8}
             onCloseAutoFocus={event => {
               if (!passwordAfterMenu.current) return;
               event.preventDefault();
               passwordAfterMenu.current = false;
               onChangePassword();
             }}
-            className="z-50 w-(--radix-dropdown-menu-trigger-width) rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
+            className="z-50 max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
             <DropdownMenu.Label className="truncate border-b px-3 py-2 text-sm font-semibold">
               {username}
             </DropdownMenu.Label>
             <DropdownMenu.Item onSelect={() => { passwordAfterMenu.current = true; }}
-              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none data-highlighted:bg-muted data-highlighted:text-foreground">
+              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none touch-ui:min-h-11 data-highlighted:bg-muted data-highlighted:text-foreground">
               <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
               Change Password
             </DropdownMenu.Item>
             <DropdownMenu.Item
               onSelect={onSignOut}
               disabled={signingOut}
-              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none data-disabled:opacity-50 data-highlighted:bg-muted data-highlighted:text-foreground"
+              className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground outline-none touch-ui:min-h-11 data-disabled:opacity-50 data-highlighted:bg-muted data-highlighted:text-foreground"
             >
               <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
               {signingOut ? 'Signing out…' : 'Sign out'}
@@ -119,7 +120,7 @@ function Sidebar({ username, version, signingOut, signOutError, onNavigate, onSi
         {signOutError && <p role="alert" className="px-3 pt-2 text-xs text-destructive">{signOutError}</p>}
       </div>
 
-      <div className="px-3 pb-3">
+      <div className="shrink-0 px-3 pb-3 short:pb-1">
         <Link to="/settings?tab=about" onClick={onNavigate} className={sidebarAction}>
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary">
             <BuildIcon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -146,7 +147,7 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
   const passwordAfterDrawer = useRef(false);
 
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 48rem)');
+    const desktop = window.matchMedia(desktopLayout);
     function closeDrawer(event: MediaQueryListEvent) {
       if (event.matches) setMobileOpen(false);
     }
@@ -173,13 +174,13 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
 
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r bg-sidebar md:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r bg-sidebar lg:flex">
         <Sidebar {...sidebar} accountButton={desktopAccount} onChangePassword={() => setPasswordOpen(true)} />
       </aside>
 
-      <div className="min-w-0 md:pl-64">
+      <div className="min-w-0 lg:pl-64">
         <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
-          <header className="sticky top-0 z-20 flex items-center gap-3 border-b bg-sidebar px-4 py-3 md:hidden">
+          <header className="sticky top-0 z-20 flex items-center gap-3 border-b bg-sidebar px-4 py-2 lg:hidden">
             <Dialog.Trigger asChild>
               <Button ref={mobileNavigation} variant="ghost" size="icon" className="size-8" aria-label="Open navigation">
                 <Menu size={20} aria-hidden="true" />
@@ -200,7 +201,7 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
                 passwordAfterDrawer.current = false;
                 setPasswordOpen(true);
               }}
-              className="fixed inset-y-0 left-0 z-40 flex w-64 max-w-full flex-col border-r bg-sidebar shadow-xl motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-left"
+              className="fixed inset-y-0 left-0 z-40 flex w-64 max-w-[calc(100%-1rem)] flex-col border-r bg-sidebar shadow-xl motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-left"
             >
               <Dialog.Title className="sr-only">Navigation</Dialog.Title>
               <Sidebar {...sidebar} onNavigate={() => setMobileOpen(false)} onChangePassword={() => {
@@ -219,7 +220,7 @@ export function Layout({ children, user, version, onLogout }: LayoutProps) {
         <FormDialog title="Change Password" saving={changingPassword} initialFocus={passwordInput}
           onClose={() => setPasswordOpen(false)}
           restoreFocus={() => {
-            const trigger = window.matchMedia('(min-width: 48rem)').matches ? desktopAccount : mobileNavigation;
+            const trigger = window.matchMedia(desktopLayout).matches ? desktopAccount : mobileNavigation;
             trigger.current?.focus();
           }}>
           <ChangePasswordForm initialFocus={passwordInput} onSavingChange={setChangingPassword}
