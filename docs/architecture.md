@@ -57,9 +57,19 @@ A device run can publish its successful screens when another screen fails.
 ### Scheduling
 
 The scheduler runs enabled devices on the global cron or their per-device
-override using the app time zone. Optional startup generation runs all enabled
-devices. Manual generation and scheduled generation use the same per-device
-queue.
+override using the app time zone. Devices can opt in to **Smart generation**.
+When paired hardware has a future wake estimate, the scheduler uses it in
+place of the fixed schedule. The scheduler checks for work every five seconds.
+It starts generation about five minutes before wake, or at the next check when
+the lead time is shorter. It rechecks the current estimate once the per-device
+queue is available and records one attempt per estimate across server restarts.
+Generation that has already started can finish if the estimate changes.
+
+Missing or elapsed estimates use the configured global or per-device schedule,
+including when a board is unpaired or replaced. A failed smart generation is
+recorded in run history when it reaches the renderer. The next report can replace the estimate, and the fixed schedule resumes
+when it expires. Manual and optional startup generation remain available
+and share the per-device queue with scheduled generation.
 
 ### Generation History
 

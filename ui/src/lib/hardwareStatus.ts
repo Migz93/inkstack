@@ -32,3 +32,15 @@ export function formatUptime(seconds: number) {
   if (hours < 24) return hours + 'h ' + minutes % 60 + 'm';
   return Math.floor(hours / 24) + 'd ' + hours % 24 + 'h';
 }
+
+export function wakeDifference(expectedAt: string, checkedInAt: string) {
+  const difference = Date.parse(checkedInAt) - Date.parse(expectedAt);
+  const seconds = Math.round(Math.abs(difference) / 1000);
+  if (!seconds) return 'Within 1 second';
+  const parts = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60];
+  const units = ['d', 'h', 'm', 's'];
+  const duration = parts.map((value, index) => value ? value + units[index] : '').filter(Boolean).join(' ');
+  if (difference < -OFFLINE_AFTER_MS) return duration + ' early · possible reset or early wake';
+  if (difference > OFFLINE_AFTER_MS) return duration + ' late · overdue check-in';
+  return duration + (difference < 0 ? ' early' : ' late');
+}

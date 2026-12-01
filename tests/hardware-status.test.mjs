@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectionStatus, formatUptime, timeAgo, OFFLINE_AFTER_MS } from '../ui/src/lib/hardwareStatus.ts';
+import { connectionStatus, formatUptime, timeAgo, wakeDifference, OFFLINE_AFTER_MS } from '../ui/src/lib/hardwareStatus.ts';
 
 test('connection status distinguishes first pairing, current check-ins and an offline board', () => {
   const now = Date.parse('2026-01-01T12:00:00Z');
@@ -24,4 +24,12 @@ test('relative times and reported uptime stay readable across time boundaries', 
   assert.equal(formatUptime(121), '2m');
   assert.equal(formatUptime(3660), '1h 1m');
   assert.equal(formatUptime(90000), '1d 1h');
+});
+
+test('wake differences distinguish ordinary delay, a possible reset and an overdue check-in', () => {
+  const expected = '2026-01-01T12:00:00.000Z';
+  assert.equal(wakeDifference(expected, expected), 'Within 1 second');
+  assert.equal(wakeDifference(expected, '2026-01-01T12:00:08.000Z'), '8s late');
+  assert.equal(wakeDifference(expected, '2026-01-01T11:57:00.000Z'), '3m early · possible reset or early wake');
+  assert.equal(wakeDifference(expected, '2026-01-01T12:01:32.000Z'), '1m 32s late · overdue check-in');
 });

@@ -5,7 +5,7 @@ import { FlashDevice } from './FlashDevice';
 import { HardwareProfiles, initialHardwareSelection, type HardwareSelection } from './HardwareProfiles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type BoardProfile, type HardwareConnection, type Screen } from '../lib/api';
-import { connectionStatus, formatUptime, timeAgo } from '../lib/hardwareStatus';
+import { connectionStatus, formatUptime, OFFLINE_AFTER_MS, timeAgo, wakeDifference } from '../lib/hardwareStatus';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Input } from './ui/input';
@@ -249,9 +249,6 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
               <div><dt className="text-muted-foreground">Last check-in</dt><dd>{connection.lastSeenAt
                 ? <time dateTime={connection.lastSeenAt} title={new Date(connection.lastSeenAt).toLocaleString()}>{timeAgo(connection.lastSeenAt, now)}</time>
                 : 'None yet'}</dd></div>
-              {connection.nextWakeAt && <div><dt className="text-muted-foreground">Expected wake</dt><dd>
-                <time dateTime={connection.nextWakeAt}>{new Date(connection.nextWakeAt).toLocaleString()}</time>
-              </dd></div>}
               {connection.wifiRssi !== null && <div><dt className="text-muted-foreground">Wi-Fi signal at check-in</dt><dd>
                 <span>{connection.wifiRssi} dBm</span> · {connection.wifiRssi >= -67 ? 'Good' : connection.wifiRssi >= -75 ? 'Fair' : 'Weak'}
               </dd></div>}
@@ -259,6 +256,29 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
               {connection.batteryMv !== null && <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{(connection.batteryMv / 1000).toFixed(2)} V</dd></div>}
             </dl> : <p className="text-sm text-muted-foreground">Pair a board to send images to its display.</p>}
           </section>
+
+          {connection && <section aria-labelledby="wake-diagnostics-heading" className="space-y-3 rounded-md border p-4">
+            <h3 id="wake-diagnostics-heading" className="font-medium">Wake diagnostics</h3>
+            <p className="text-sm text-muted-foreground">Check-in is recorded over Wi-Fi, so the difference includes connection time.</p>
+            <dl className="grid gap-3 break-words text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div><dt className="text-muted-foreground">Next expected wake</dt><dd>{connection.nextWakeAt
+                ? <><time dateTime={connection.nextWakeAt}>{new Date(connection.nextWakeAt).toLocaleString()}</time>
+                  {!pollError && now - Date.parse(connection.nextWakeAt) > OFFLINE_AFTER_MS && ' · check-in overdue'}</>
+                : 'No estimate reported'}</dd></div>
+              {connection.wakeComparison && <>
+                <div><dt className="text-muted-foreground">Previous expected wake</dt><dd>
+                  <time dateTime={connection.wakeComparison.expectedAt}>{new Date(connection.wakeComparison.expectedAt).toLocaleString()}</time>
+                </dd></div>
+                <div><dt className="text-muted-foreground">First check-in for that wake</dt><dd>
+                  <time dateTime={connection.wakeComparison.checkedInAt}>{new Date(connection.wakeComparison.checkedInAt).toLocaleString()}</time>
+                </dd></div>
+                <div><dt className="text-muted-foreground">Difference</dt><dd>
+                  {wakeDifference(connection.wakeComparison.expectedAt, connection.wakeComparison.checkedInAt)}
+                </dd></div>
+              </>}
+            </dl>
+            {!connection.wakeComparison && <p className="text-sm text-muted-foreground">No wake comparison recorded yet.</p>}
+          </section>}
 
           <section aria-label="Device settings" className="space-y-4 rounded-md border p-4">
             <h3 className="font-medium">Device settings</h3>
