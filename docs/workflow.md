@@ -256,7 +256,8 @@ Provision `main` from an approved baseline for the first release and keep
 5. Tag the resulting `main` merge commit `vX.Y.Z` and push the tag.
    **Release Docker Publish** runs CI again on the tagged commit, checks the
    tag against the package version and confirms the commit is on `main`.
-   Once checks pass it publishes both `vX.Y.Z` and `latest` to GHCR.
+   Once checks pass it publishes `vX.Y.Z` to GHCR. Only a release at the
+   tip of `main` can update `latest`.
 6. Verify the publish run and the registry digest. Review the release-drafter
    draft, edit its [release notes](#release-notes), and publish that draft.
    The drafter uses the application version from the merged commit so the

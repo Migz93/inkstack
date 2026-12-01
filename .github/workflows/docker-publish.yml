@@ -58,6 +58,10 @@ jobs:
                 echo "::error::Release tag must match the application version."
                 exit 1
               fi
+              # A rerun of an older release can publish its versioned tag only.
+              if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+                echo "latest=true" >> "$GITHUB_OUTPUT"
+              fi
               ;;
             *) echo "::error::Unknown publishing channel."; exit 1 ;;
           esac
@@ -91,11 +95,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
             type=raw,value=develop,enable=${{ inputs.channel == 'develop' }}
             type=sha,format=short,prefix=sha-,enable=${{ inputs.channel == 'develop' }}
             type=ref,event=tag,enable=${{ inputs.channel == 'stable' }}
-            type=raw,value=latest,enable=${{ inputs.channel == 'stable' }}
+            type=raw,value=latest,enable=${{ steps.source.outputs.latest == 'true' }}
           labels: |
             org.opencontainers.image.title=Inkstack
             org.opencontainers.image.description=Inkstack e-paper display companion

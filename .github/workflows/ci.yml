@@ -80,7 +80,7 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           push: false
           load: ${{ matrix.arch == 'amd64' }}
-          tags: ${{ env.APP_NAME }}:ci
+          tags: inkstack:ci
           cache-from: |
             type=gha,scope=ci-docker-${{ matrix.arch }}
             type=gha
