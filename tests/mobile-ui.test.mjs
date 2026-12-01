@@ -2,25 +2,35 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { chromium, devices, webkit } from 'playwright';
 
 async function startApp(t) {
-  const config = await mkdtemp(path.join(tmpdir(), 'inkstack-mobile-'));
-  const server = spawn(process.execPath, ['dist/index.js'], {
-    env: { ...process.env, CONFIG_DIR: config, PORT: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const app = await mkdtemp(path.join(tmpdir(), 'inkstack-mobile-'));
+  let server;
   t.after(async () => {
-    if (server.exitCode === null && server.signalCode === null) {
+    if (server && server.exitCode === null && server.signalCode === null) {
       const exited = once(server, 'exit');
       server.kill();
       await exited;
     }
-    await rm(config, { recursive: true, force: true });
+    await rm(app, { recursive: true, force: true });
+  });
+
+  // Match the runtime layout even when the devcontainer has not set APP_DIR.
+  const workspace = process.cwd();
+  await Promise.all([
+    symlink(path.join(workspace, 'src/providers'), path.join(app, 'providers')),
+    symlink(path.join(workspace, 'src/templates'), path.join(app, 'templates')),
+    symlink(path.join(workspace, 'migrations'), path.join(app, 'migrations')),
+    symlink(path.join(workspace, 'ui'), path.join(app, 'ui')),
+  ]);
+  server = spawn(process.execPath, ['dist/index.js'], {
+    env: { ...process.env, APP_DIR: app, CONFIG_DIR: path.join(app, 'config'), PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   server.stderr.on('data', chunk => { output += chunk; });
