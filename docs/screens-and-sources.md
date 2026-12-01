@@ -22,11 +22,16 @@ times more prominent and titles larger and heavier on that screen. **Standard**
 keeps the existing layout. On busy days, the calendar shows as many complete
 event rows as fit and adds a count for the remaining events when there is room.
 
-In **Display**, try **Atkinson Hyperlegible Next** or **Source Sans 3** for
-the calendar. Both fonts come with Inkstack. You can also install a licensed
-TTF, OTF, WOFF or WOFF2 file in the configuration directory's `fonts/`
+In **Display**, open **Font family** to compare the same calendar sample in
+each font. Inkstack includes **Atkinson Hyperlegible Next**, **Barlow Condensed**
+and **Bitter**, alongside **System Sans** and **Monospace**. You can also
+install a licensed TTF, OTF, WOFF or WOFF2 file in the configuration directory's `fonts/`
 folder and select it by filename without the extension. The picker also
 accepts a font family installed in the Inkstack runtime or a CSS font stack.
+
+After upgrading, devices using Source Sans 3 or Inter use System Sans.
+Screens using either font inherit their device font. Settings that selected
+the generic Serif option now use Bitter.
 
 ## Generation and Image Links
 

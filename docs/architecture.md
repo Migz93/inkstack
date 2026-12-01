@@ -99,8 +99,10 @@ their archived images expire.
 The admin UI serves Inter and Manrope with its built assets. The screenshot
 renderer embeds selected bundled or operator-installed font files from disk
 and uses locally installed browser fonts for CSS font stacks and fallback
-glyphs. Renderer pages block network font loads, including those requested by
-custom templates. Calendar layout measures event rows again after fonts load.
+glyphs. The font picker loads bundled and operator-installed previews from the
+same files through an authenticated endpoint. Renderer pages block network
+font loads, including those requested by custom templates. Calendar layout
+measures event rows again after fonts load.
 
 ### Template Editor Layout
 

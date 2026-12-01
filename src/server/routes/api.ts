@@ -56,7 +56,7 @@ import {
 } from '../../plugins/registry.js';
 import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement.js';
 import { listHistoryRuns, listHistoryScreens, listHistoryPreviewRotations, deleteDeviceHistory } from '../../storage/history.js';
-import { getFontFamilies } from '../../storage/fonts.js';
+import { discoverFonts, getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
 import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
 import { calendarFeedColours } from '../../types/calendarFeedColours.js';
@@ -729,6 +729,15 @@ apiRouter.put('/plugins/:type/:id/enabled', (req, res) => {
 apiRouter.get('/fonts', async (req, res) => {
   const fonts = await getFontFamilies();
   res.json(fonts);
+});
+
+apiRouter.get('/fonts/:name/file', async (req, res) => {
+  const font = (await discoverFonts()).find(font => font.name === req.params.name);
+  if (!font) {
+    res.status(404).json({ error: 'Font not found' });
+    return;
+  }
+  res.sendFile(font.path, { headers: { 'Cache-Control': 'private, no-cache' } });
 });
 
 // ============ Diagnostics ============

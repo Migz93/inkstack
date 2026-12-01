@@ -5,7 +5,8 @@ import { BUNDLED_FONTS_DIR, FONTS_DIR } from './paths.js';
 const EXTENSIONS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
 const BUNDLED_FONT_WEIGHTS = {
   'Atkinson Hyperlegible Next': '200 800',
-  'Source Sans 3': '200 900',
+  'Barlow Condensed': '400',
+  Bitter: '100 900',
 };
 
 interface LocalFont {
@@ -41,5 +42,5 @@ export async function discoverFonts(): Promise<LocalFont[]> {
 }
 
 export async function getFontFamilies(): Promise<string[]> {
-  return [...new Set(['sans-serif', 'serif', 'monospace', ...(await discoverFonts()).map(font => font.name)])];
+  return [...new Set(['sans-serif', ...(await discoverFonts()).map(font => font.name), 'monospace'])];
 }

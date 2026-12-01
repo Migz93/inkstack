@@ -21,6 +21,29 @@ test('restoring a plaintext SMB password requires the migration-capable release'
   );
 });
 
+test('font migration replaces retired selections and preserves other font stacks', async () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(await readFile('migrations/001_initial.sql', 'utf8'));
+    const device = db.prepare('INSERT INTO devices (id, name, default_font_family) VALUES (?, ?, ?)');
+    const screen = db.prepare(`
+      INSERT INTO screens (id, device_id, name, width, height, template_id, font_family_override, public_token)
+      VALUES (?, ?, ?, 800, 480, 'calendar', ?, ?)
+    `);
+    for (const font of ['Source Sans 3', 'Inter', 'serif', 'Atkinson Hyperlegible Next', 'serif, sans-serif']) {
+      device.run(font, font, font);
+      screen.run(font, font, font, font, font);
+    }
+    db.exec(await readFile('migrations/011_replace_calendar_fonts.sql', 'utf8'));
+    assert.deepEqual(db.prepare('SELECT default_font_family AS font FROM devices ORDER BY rowid').pluck().all(),
+      ['sans-serif', 'sans-serif', 'Bitter', 'Atkinson Hyperlegible Next', 'serif, sans-serif']);
+    assert.deepEqual(db.prepare('SELECT font_family_override AS font FROM screens ORDER BY rowid').pluck().all(),
+      [null, null, 'Bitter', 'Atkinson Hyperlegible Next', 'serif, sans-serif']);
+  } finally {
+    db.close();
+  }
+});
+
 test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 150_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
@@ -161,6 +184,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   page.setDefaultTimeout(8_000);
   const request = context.request;
   const password = randomBytes(18).toString('hex');
+  assert.equal((await request.get('/api/fonts/Bitter/file')).status(), 401);
 
   const uiFontResponses = [];
   page.on('response', response => {
@@ -500,7 +524,29 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Device name').waitFor();
   await page.getByRole('combobox', { name: 'Default font' }).click();
-  await page.getByRole('option', { name: 'Fixture Mono', exact: true }).waitFor();
+  const bundledFonts = ['Atkinson Hyperlegible Next', 'Barlow Condensed', 'Bitter'];
+  for (const name of ['System Sans', ...bundledFonts, 'Monospace', 'Fixture Mono']) {
+    const option = page.getByRole('option', { name, exact: true });
+    const preview = option.getByText('08:30 · Optician appointment', { exact: true });
+    await preview.waitFor();
+    const family = await preview.evaluate(element => getComputedStyle(element).fontFamily);
+    if (name === 'System Sans' || name === 'Monospace') {
+      assert.equal(family, name === 'System Sans' ? 'sans-serif' : 'monospace');
+    } else {
+      assert(await preview.evaluate(element => {
+        const family = getComputedStyle(element).fontFamily.replace(/^["']|["']$/g, '');
+        return [...document.fonts].some(font => font.family === family && font.status === 'loaded');
+      }));
+    }
+  }
+  for (const retired of ['Source Sans 3', 'Inter', 'Serif']) {
+    assert.equal(await page.getByRole('option', { name: retired, exact: true }).count(), 0);
+  }
+  assert.equal((await request.get('/api/fonts/Source%20Sans%203/file')).status(), 404);
+  assert.equal((await request.get('/api/fonts/..%2F..%2Fpackage.json/file')).status(), 404);
+  const bitter = await request.get('/api/fonts/Bitter/file');
+  assert(bitter.ok());
+  assert.deepEqual(await bitter.body(), await readFile('fonts/Bitter.ttf'));
   await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
   const editSource = page.getByRole('heading', { name: 'System clock', exact: true }).getByRole('button');
@@ -2007,7 +2053,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const renderedDefault = await render();
   assert.deepEqual([...PNG.sync.read(renderedDefault).data.subarray(0, 4)], [255, 0, 0, 255]);
   const families = await (await request.get('/api/fonts')).json();
-  for (const family of ['Atkinson Hyperlegible Next', 'Source Sans 3', 'Fixture Mono']) {
+  for (const family of [...bundledFonts, 'Fixture Mono']) {
     assert(families.includes(family));
     await save('PUT', '/api/screens/' + customScreen.id, { fontFamilyOverride: family });
     assert(!(await render()).equals(renderedDefault), family + ' should change the rendered text');

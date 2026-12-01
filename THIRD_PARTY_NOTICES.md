@@ -6,7 +6,8 @@ Inkstack redistributes the following fonts under the SIL Open Font License
 | Font | Use | Licence |
 | --- | --- | --- |
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | Screen renderer | [OFL](fonts/Atkinson-Hyperlegible-Next-OFL.txt) |
-| [Source Sans 3](https://github.com/adobe-fonts/source-sans) | Screen renderer | [OFL](fonts/Source-Sans-3-OFL.txt) |
+| [Barlow Condensed](https://github.com/jpt/barlow) | Screen renderer | [OFL](fonts/Barlow-Condensed-OFL.txt) |
+| [Bitter](https://github.com/solmatas/BitterPro) | Screen renderer | [OFL](fonts/Bitter-OFL.txt) |
 | [Inter](https://github.com/rsms/inter) | Admin web UI | [OFL](ui/public/licenses/Inter-OFL.txt) |
 | [Manrope](https://github.com/sharanda/manrope) | Admin web UI | [OFL](ui/public/licenses/Manrope-OFL.txt) |
 
