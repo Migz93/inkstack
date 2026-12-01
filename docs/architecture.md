@@ -1,24 +1,67 @@
-# Architecture
+# Inkstack Architecture Overview
 
-The React admin UI and the Express API share an origin in the runtime image.
-SQLite stores devices, screens, source assignments, accounts, and generation
-runs. Providers return data for named slots. Chromium renders the selected HTML
-template, and Inkstack applies the screen's rotation and palette settings before
-replacing the latest PNG.
+## What Inkstack Is
 
-Generation is serial for each device. The application publishes a screen image
-after rendering and optional image processing both succeed. Files are replaced
-atomically. A failed render keeps that screen's previous PNG. A device
-run can still publish its other screens when one fails.
+The React admin UI and Express API share an origin in the runtime image.
+Inkstack renders PNGs from reusable sources and HTML templates and publishes
+them for browsers and paired e-paper boards.
 
-## Scheduling
+## Core Model
+
+| Record | Role |
+|---|---|
+| Device | Groups screens, owns the generation schedule and can be paired with a board |
+| Screen | Selects a template, dimensions, rendering options and image-link token |
+| Source | Reusable provider configuration assigned to a named template slot |
+| Physical output | A board connector with a profile and optional screen assignment |
+| Run | Records a render outcome and links to retained images when available |
+
+## Deployment Model
+
+| Directory | Contents |
+|---|---|
+| `src/` | Express API, SQLite repositories, generation, rendering, scheduler, sources and templates |
+| `ui/` | React and Vite admin UI and browser USB tooling |
+| `migrations/` | Ordered SQLite schema migrations |
+| `firmware/` | Board sketches, profile drivers and build scripts |
+| `tests/` | Application, browser simulation and hardware-related tests |
+| `.devcontainer/` | Disposable development image, launcher and launcher tests |
+| `.github/` | CI, image publishing, firmware builds and dependency updates |
+| `docs/` | Operational and technical guides |
+
+See [Deployment](deployment.md) for the runtime image and `/config` storage.
+
+## Database Migrations
+
+[Database initialisation](../src/db/db.ts) applies ordered SQL files from
+`migrations/` and records applied IDs in `schema_migrations`. Review storage
+changes with existing data in mind and follow
+[backup and restore](deployment.md#backup-and-restore) before an upgrade
+that changes persistently stored data.
+
+## Auth And Setup
+
+First run creates a local admin account. Express stores sessions in SQLite
+and protects administrative APIs with the signed-in session. Screen image
+URLs and board check-ins use separate credentials. See
+[Security](../SECURITY.md) for the network and sharing assumptions.
+
+## Major Subsystems
+
+### Generation
+
+Providers return data for named slots. Chromium renders the selected template
+and Inkstack applies the screen's rotation and e-paper palette settings.
+A device run can publish its successful screens when another screen fails.
+
+### Scheduling
 
 The scheduler runs enabled devices on the global cron or their per-device
 override using the app time zone. Optional startup generation runs all enabled
 devices. Manual generation and scheduled generation use the same per-device
 queue.
 
-## Generation History
+### Generation History
 
 The run history tracks generation results and retains the generated PNGs.
 Each new archive records the output rotation for its images. History uses
@@ -30,7 +73,7 @@ age or count limits configured in Settings. The defaults are 30 days
 and 100 archives per device. Database run records remain visible after
 their archived images expire.
 
-## Template Editor Layout
+### Template Editor Layout
 
 Templates can add an optional `editorSections` array to their manifest.
 Sections appear in the listed order. Each section has an `id`, a `label`,
@@ -55,7 +98,7 @@ A setting can specify `showWhen` conditions. All conditions must match:
 These rules control visibility in the editor. Hiding a setting preserves its
 value. Existing templates can omit this metadata.
 
-## Device Integration
+### Device Integration
 
 The firmware API uses a credential scoped to one Inkstack device. The server
 stores a digest of the credential. A board profile advertises named physical
@@ -69,3 +112,11 @@ firmware supports browser USB flashing and provisioning. The board fetches
 the current PNG for each output, updates the panels, reports the results and
 sleeps until its next configured wake. Users can install
 [prebuilt firmware packages](custom-hardware.md) for custom hardware.
+
+## Important Invariants
+
+- Manual and scheduled generation share the same per-device queue.
+- A screen replaces its previous PNG atomically after a successful render.
+- The preview can correct display orientation; the original PNG retains it.
+- Board credentials are scoped to one device and stored as a digest.
+- History pruning leaves the latest published PNG and database run records in place.

@@ -1,25 +1,43 @@
-# Inkstack Documentation
+# Technical Docs
 
-## Using Inkstack
+This folder is Inkstack's long-term technical reference area. It also contains
+the guides for setting up screens, sources and boards.
 
-| Guide | Read it when |
+## Where Information Lives
+
+| Kind of information | Where it goes |
 |---|---|
-| [Screens and Sources](screens-and-sources.md) | Creating screens, connecting sources, scheduling renders or sharing a PNG |
-| [Deployment](deployment.md) | Installing with Docker, configuring network access, backing up or restoring Inkstack |
-| [EE04 USB Setup](ee04-setup.md) | Flashing, pairing, configuring or troubleshooting the EE04 and GooDisplay panel |
-| [FireBeetle USB Setup](firebeetle-setup.md) | Flashing, pairing and dual-panel wiring |
-| [Custom Hardware Profiles](custom-hardware.md) | Installing prebuilt firmware for other ESP32 and ESP32-S3 board and panel combinations |
-| [Security](../SECURITY.md) | Reporting a security issue or checking what access a link or plugin grants |
+| Always true, needed on every task | [AGENTS.md](../AGENTS.md) |
+| True only while doing a particular kind of work | The matching guide below |
+| Development setup and test coverage | [CONTRIBUTING.md](../CONTRIBUTING.md) and [TESTING.md](../TESTING.md) |
+| Security reporting and guidance | [SECURITY.md](../SECURITY.md) |
+| True only for one branch or issue | The issue, PR or applicable private task record |
 
-## Developing Inkstack
+## Shared Docs
 
-| Guide | Read it when |
+These guides follow the same structure as Hubarr's technical reference, with
+Inkstack's own commands and behaviour.
+
+| Doc | Read it when |
 |---|---|
-| [Agent Guidelines](../AGENTS.md) | Starting work in the checkout |
-| [Contributing](../CONTRIBUTING.md) | Setting up the devcontainer or preparing a change |
-| [Testing](../TESTING.md) | Running CI-equivalent checks, a Docker smoke test or a physical board check |
-| [Architecture](architecture.md) | Changing storage, rendering, scheduling, template editing or device integration |
+| [architecture.md](architecture.md) | You need the project layout, storage model or subsystem overview |
+| [deployment.md](deployment.md) | Changing Docker, ports, bind mounts or runtime configuration |
+| [workflow.md](workflow.md) | Preparing a PR, checking image publishing, triaging alerts or writing logs |
+| [maintenance.md](maintenance.md) | Changing background cleanup, retention or deletion behaviour |
+| [colour-scheme.md](colour-scheme.md) | Choosing a colour for a UI element or interactive state |
 
-Update the relevant guide in the same change when long-lived behaviour changes.
-Link new topic guides from this index. Keep host setup in the private local
-runbook and task evidence in private task storage.
+## Inkstack Docs
+
+| Doc | Read it when |
+|---|---|
+| [screens-and-sources.md](screens-and-sources.md) | Creating screens, connecting sources, scheduling renders or sharing a PNG |
+| [ee04-setup.md](ee04-setup.md) | Flashing, pairing or troubleshooting an EE04 and GooDisplay panel |
+| [firebeetle-setup.md](firebeetle-setup.md) | Flashing, pairing or wiring a dual-panel FireBeetle |
+| [custom-hardware.md](custom-hardware.md) | Installing prebuilt firmware for other ESP32 and ESP32-S3 board and panel combinations |
+
+## Maintenance Rule
+
+When a major feature or long-lived behaviour changes, update its guide in
+the same branch or PR. If no existing guide fits, add a topic guide and
+link it from this index. Keep host setup in the ignored local runbook and
+task evidence in private storage.
