@@ -26,12 +26,16 @@ COPY src/providers ./providers
 COPY src/templates ./templates
 COPY fonts ./fonts
 COPY --from=frontend /app/ui/dist ./ui/dist
-RUN apt-get update && apt-get install -y --no-install-recommends python3-smbc \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+       zlib1g libzstd1 libpam0g libpam-modules libpam-modules-bin libpam-runtime \
+    && apt-get install -y --no-install-recommends python3-smbc \
     && rm -rf /var/lib/apt/lists/*
 RUN ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
     && install -d -o node -g node -m 700 /config \
     && chmod -R a+rX /ms-playwright \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY firmware/bundled/seeed-ee04 ./firmware/seeed-ee04
 COPY firmware/profiles/firebeetle-dual-spectra6/profile.json ./bundled-hardware/firebeetle-dual-spectra6/profile.json
 COPY firmware/bundled/firebeetle-dual-spectra6 ./bundled-hardware/firebeetle-dual-spectra6/firmware

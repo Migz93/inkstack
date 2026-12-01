@@ -72,8 +72,8 @@ account. For a domain account, enter `DOMAIN\username`. Enter the share's name b
 folders**. Browse starts at that share's root. Select **Use this folder**
 to save the current path in the form. **Test connection** checks access and
 reports a photo count when the scan can complete. Use PNG, JPEG, WebP or
-BMP files. Inkstack skips SMB photos over 32 MiB when generating a Hub
-screen.
+BMP files. Inkstack skips SMB photos and rejects downloads from image URLs
+over 32 MiB when generating a Hub screen.
 
 Set **Background image → Photo Layout** in the Hub screen editor:
 

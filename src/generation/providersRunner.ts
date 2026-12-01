@@ -19,7 +19,7 @@ interface ProviderModule {
 async function loadProviderModule(providerId: string): Promise<ProviderModule | null> {
   const plugin = getProviderPlugin(providerId);
   if (!plugin || !plugin.enabled) {
-    console.error(`Provider plugin not found or not enabled: ${providerId}`);
+    console.error('Provider plugin not found or not enabled: %s', JSON.stringify(providerId));
     return null;
   }
 
@@ -31,7 +31,7 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
     const module = await import(modulePath);
 
     if (typeof module.fetchData !== 'function') {
-      console.error(`Provider ${providerId} does not export fetchData function`);
+      console.error('Provider %s does not export fetchData function', JSON.stringify(providerId));
       return null;
     }
 
@@ -46,7 +46,8 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
     providerModules.set(providerId, providerModule);
     return providerModule;
   } catch (err) {
-    console.error(`Failed to load provider module ${providerId}:`, err);
+    console.error('Failed to load provider module %s (%s)', JSON.stringify(providerId),
+      JSON.stringify(err instanceof Error ? err.name : 'Unknown error'));
     return null;
   }
 }

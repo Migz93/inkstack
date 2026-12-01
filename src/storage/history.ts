@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, rm } from 'fs/promises';
 import path from 'node:path';
 import { existsSync } from 'fs';
-import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir } from './paths.js';
+import { getHistoryRunDir, getHistoryImagePath, getDeviceHistoryDir, isHistoryTimestamp } from './paths.js';
 import { atomicWriteFile } from './atomicWrite.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 
@@ -73,7 +73,7 @@ export async function listHistoryRuns(deviceId: string): Promise<HistoryRun[]> {
   const runs: HistoryRun[] = [];
 
   for (const entry of entries) {
-    if (entry.isDirectory()) {
+    if (entry.isDirectory() && isHistoryTimestamp(entry.name)) {
       runs.push({
         deviceId,
         timestamp: entry.name,

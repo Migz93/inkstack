@@ -145,13 +145,18 @@ test('folder rotation is per source and remote images stay valid in the cache', 
   });
   const image = PNG.sync.write(new PNG({ width: 2, height: 2 }));
   let body = image;
-  t.mock.method(globalThis, 'fetch', async () => new Response(body, { headers: { 'Content-Type': 'image/png' } }));
+  let contentLength;
+  t.mock.method(globalThis, 'fetch', async () => new Response(body, {
+    headers: { 'Content-Type': 'image/png', ...(contentLength && { 'Content-Length': contentLength }) },
+  }));
   const { fetchData } = await import('../src/providers/url_image/url_image.js');
   const url = 'https://example.invalid/photo.png';
   const photo = await fetchData({ url }, 'Fixture');
   assert.deepEqual(await readFile(photo.imageLocalPath), image);
   body = Buffer.from('invalid payload');
   await assert.rejects(fetchData({ url }, 'Fixture'), /signature/);
+  contentLength = String(32 * 1024 * 1024 + 1);
+  await assert.rejects(fetchData({ url }, 'Fixture'), /exceeds 32 MiB/);
   assert.deepEqual(await readFile(photo.imageLocalPath), image);
 });
 

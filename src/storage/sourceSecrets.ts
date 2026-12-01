@@ -238,10 +238,10 @@ export function upgradeSourceCredentials(): void {
         return;
       }
       key ??= storeKey(randomBytes(32));
-      for (const field of fields) {
-        source.config[field] = encryptCredential(source, field, source.config[field] as string, key);
-      }
-      update.run(JSON.stringify(source.config), source.id);
+      const credentialKey = key;
+      const encrypted = Object.fromEntries(fields.map(field =>
+        [field, encryptCredential(source, field, source.config[field] as string, credentialKey)]));
+      update.run(JSON.stringify({ ...source.config, ...encrypted }), source.id);
       db.prepare('INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)').run(CLEANUP_SETTING, 'true');
     }
   }).immediate();

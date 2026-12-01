@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import express from 'express';
 import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import path from 'path';
 import { initializeSessionMiddleware } from '../auth/sessions.js';
 import { publicRouter } from './routes/public.js';
@@ -18,12 +19,30 @@ export function createServer(): express.Application {
 
   // Security middleware
   app.use(helmet({
-    contentSecurityPolicy: false, // Disable for SPA
+    contentSecurityPolicy: {
+      directives: {
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        upgradeInsecureRequests: null, // Direct HTTP remains supported on trusted networks.
+      },
+    },
     crossOriginEmbedderPolicy: false,
   }));
-  // The UI and API share an origin. JSON-only writes also reject cross-site forms.
+  // Browser writes must come from the UI origin. Boards and other JSON clients may omit Origin.
   app.use((req, res, next) => {
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      next();
+      return;
+    }
+    const origin = req.get('Origin');
+    const host = req.get('Host');
+    if (req.get('Sec-Fetch-Site') === 'cross-site' ||
+        (origin && (!host || (origin !== 'http://' + host && origin !== 'https://' + host)))) {
+      res.status(403).json({ error: 'Cross-origin requests are not allowed' });
+      return;
+    }
+    if (req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
       res.status(415).json({ error: 'Use Content-Type: application/json' });
       return;
     }
@@ -61,8 +80,9 @@ export function createServer(): express.Application {
   if (existsSync(UI_DIST_DIR)) {
     app.use(express.static(UI_DIST_DIR));
 
+    const pageRequestLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false });
     // SPA fallback - serve index.html for all non-API routes
-    app.get('/{*path}', (req, res, next) => {
+    app.get('/{*path}', pageRequestLimit, (req, res, next) => {
       // Skip API, screen, and auth routes
       if (req.path.startsWith('/api') || req.path.startsWith('/images') || req.path.startsWith('/auth') || req.path.startsWith('/health')) {
         return next();
