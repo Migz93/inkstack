@@ -1,4 +1,5 @@
 import cron from 'node-cron';
+import { rateLimit } from 'express-rate-limit';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
@@ -731,7 +732,17 @@ apiRouter.get('/fonts', async (req, res) => {
   res.json(fonts);
 });
 
-apiRouter.get('/fonts/:name/file', async (req, res) => {
+const fontFileRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  // Authentication runs before the limiter. Share the quota across this user's sessions.
+  keyGenerator: req => String(req.session.user?.userId),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many font preview requests. Try again in a minute.' },
+});
+
+apiRouter.get('/fonts/:name/file', fontFileRateLimit, async (req, res) => {
   const font = (await discoverFonts()).find(font => font.name === req.params.name);
   if (!font) {
     res.status(404).json({ error: 'Font not found' });

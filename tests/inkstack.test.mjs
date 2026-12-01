@@ -549,6 +549,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await request.get('/api/fonts/..%2F..%2Fpackage.json/file')).status(), 404);
   const bitter = await request.get('/api/fonts/Bitter/file');
   assert(bitter.ok());
+  assert.match(bitter.headers()['ratelimit-policy'], /^120;w=60$/);
   assert.deepEqual(await bitter.body(), await readFile('fonts/Bitter.ttf'));
   const hiddenFont = await request.get('/api/fonts/.Fixture%20Mono/file');
   assert(hiddenFont.ok());
