@@ -82,7 +82,7 @@ function ImageLink({ path, replacing, onReplace }: {
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <a ref={linkRef} className="min-w-0 break-all text-sm underline underline-offset-4"
           target="_blank" rel="noreferrer" href={path}>{url}</a>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={replacing} onClick={copy}>
             {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
             {status === 'copied' ? 'Copied' : 'Copy'}

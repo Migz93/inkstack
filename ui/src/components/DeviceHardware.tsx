@@ -180,7 +180,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
             <details className="space-y-3" onToggle={event => {
               if (!event.currentTarget.open) clearManualSetup();
             }}>
-              <summary className="cursor-pointer text-sm font-medium">Manual USB setup</summary>
+              <summary className="cursor-pointer text-sm font-medium touch-ui:py-3">Manual USB setup</summary>
               <p className="text-sm text-muted-foreground">Pair an already flashed board using its serial monitor.</p>
               <HardwareProfiles id="manual-hardware" boards={boards} selection={selection} disabled={busy}
                 onChange={value => { setManualSelection(value); setCredential(''); }} />
@@ -233,7 +233,7 @@ export function DeviceHardware({ deviceId, screens }: { deviceId: string; screen
               </span>
             </div>
             {pollError && <p role="alert" className="text-sm">Could not refresh device status. Showing the last known details; retrying automatically.</p>}
-            {connection ? <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {connection ? <dl className="grid gap-3 break-words text-sm sm:grid-cols-2 lg:grid-cols-3">
               <div><dt className="text-muted-foreground">Board model</dt><dd>{savedBoard?.name ?? connection.boardId}</dd></div>
               <div><dt className="text-muted-foreground">Physical panel</dt><dd>{savedPanel
                 ? savedPanel.name + ' · ' + savedPanel.width + ' × ' + savedPanel.height

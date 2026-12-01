@@ -38,7 +38,7 @@ export function DeviceScreenCarousel({ screens }: { screens: ScreenPreview[] }) 
   return (
     <div className="@container min-w-0 space-y-2">
       <ul ref={track} aria-label="Screen previews" tabIndex={edges.previous || edges.next ? 0 : undefined} onScroll={updateEdges}
-        className="relative flex snap-x snap-mandatory gap-3 overflow-x-auto p-1 focus-visible:outline-2 focus-visible:outline-ring motion-safe:scroll-smooth [scroll-padding-inline:0.25rem] [scrollbar-width:thin]">
+        className="relative flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain p-1 focus-visible:outline-2 focus-visible:outline-ring motion-safe:scroll-smooth [scroll-padding-inline:0.25rem] [scrollbar-width:thin]">
         {screens.map(screen => (
           <li key={screen.id} className={`min-w-0 shrink-0 snap-start space-y-2 ${width}`}>
             <ScreenPreviewPopup screen={screen} />

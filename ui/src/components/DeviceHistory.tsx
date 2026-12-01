@@ -22,7 +22,7 @@ function HistoryRow({ deviceId, run, screenNames }: {
 
   return (
     <li className="py-2">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <time className="text-sm tabular-nums" dateTime={run.startedAt}>
             {formatDate.format(new Date(run.startedAt))}
@@ -30,13 +30,13 @@ function HistoryRow({ deviceId, run, screenNames }: {
           <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusColors[hasWarnings ? 'warning' : run.status]}`}>
             {hasWarnings ? 'With warnings' : run.status}
           </span>
-          {run.errorMessage && <button type="button" className="text-xs text-muted-foreground underline underline-offset-2"
+          {run.errorMessage && <button type="button" className="text-sm text-muted-foreground underline underline-offset-2 touch-ui:min-h-11"
             aria-expanded={expanded} aria-controls={errorId} onClick={() => setExpanded(value => !value)}>
             {expanded ? 'Hide details' : 'Details'}
           </button>}
         </div>
         {!!run.screenIds.length && (
-          <div className="flex max-w-[48%] shrink-0 flex-wrap justify-end gap-x-3 gap-y-1 text-right text-sm">
+          <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-sm sm:max-w-[48%] sm:shrink-0 sm:justify-end">
             {run.screenIds.map(screenId => {
               const name = screenNames.get(screenId) ?? 'Deleted screen';
               const archive = `/api/devices/${deviceId}/history/${run.archiveTimestamp}/${screenId}.png`;
@@ -45,13 +45,13 @@ function HistoryRow({ deviceId, run, screenNames }: {
                 <ImagePreviewDialog key={screenId} name={name}
                   src={archive} rotated={rotated}
                   imageAlt={`Archived PNG for ${name}`}
-                  footer={<a className="text-sm underline underline-offset-4" href={archive} target="_blank" rel="noreferrer">
+                  footer={<a className="inline-flex items-center text-sm underline underline-offset-4 touch-ui:min-h-11" href={archive} target="_blank" rel="noreferrer">
                     Open original PNG
                   </a>}
                   description={<time dateTime={run.startedAt} className="block text-sm text-muted-foreground">
                     {formatDate.format(new Date(run.startedAt))}
                   </time>}
-                  trigger={<button type="button" className="min-w-0 break-words text-right font-medium underline-offset-4 hover:underline">
+                  trigger={<button type="button" className="min-w-0 break-words text-left font-medium underline underline-offset-4 touch-ui:min-h-11 sm:text-right">
                     {name} · PNG
                   </button>} />
               );

@@ -157,7 +157,7 @@ export function DevicesPage() {
                 className="flex items-start gap-3 rounded-lg px-4 py-3 hover:bg-muted/60">
                 <AlertCircle size={18} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{device.name} · Generation failed</div>
+                  <div className="break-words text-sm font-semibold">{device.name} · Generation failed</div>
                   {device.latestRun?.errorMessage && <p className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground">{device.latestRun.errorMessage}</p>}
                 </div>
                 <ArrowRight size={16} className="shrink-0 text-muted-foreground" aria-hidden />
@@ -176,7 +176,7 @@ export function DevicesPage() {
             return (
               <Card key={device.id} role="region" aria-labelledby={headingId}
                 className="grid min-w-0 md:grid-cols-[11rem_minmax(0,1fr)] lg:grid-cols-[12rem_minmax(0,1fr)]">
-                <header className="space-y-3 border-b p-4 md:border-r md:border-b-0">
+                <header className="min-w-0 space-y-3 border-b p-4 md:border-r md:border-b-0">
                   <div className="min-w-0 space-y-1 px-1">
                     <h2 id={headingId} className="break-words text-lg font-semibold">
                       <Link to={url}
