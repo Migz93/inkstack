@@ -239,7 +239,9 @@ for (const { engine, profile, portrait, landscape, skip } of [
     await page.getByRole('dialog', { name: 'Flash & Pair' }).getByRole('button', { name: 'Close', exact: true }).tap();
     await assertNoPageOverflow(page);
     await page.getByRole('tab', { name: 'History' }).tap();
-    await page.getByRole('button', { name: name + ' · PNG' }).tap();
+    const historyRow = page.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
+    await historyRow.locator('summary').tap();
+    await historyRow.getByRole('button', { name: name + ' · PNG' }).tap();
     const archive = page.getByRole('dialog', { name: 'Preview: ' + name });
     await assertInViewport(archive.getByRole('link', { name: 'Open original PNG' }));
     await archive.getByRole('button', { name: 'Close preview' }).tap();

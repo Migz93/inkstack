@@ -44,7 +44,7 @@ export function getRunsByDeviceId(deviceId: string, limit = 50, offset = 0): Run
   return rows.map(rowToRun);
 }
 
-const HISTORY_PAGE_SIZE = 15;
+export const HISTORY_PAGE_SIZE = 15;
 
 export function getDeviceRunPage(deviceId: string, requestedPage: number) {
   const db = getDb();

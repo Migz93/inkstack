@@ -60,9 +60,9 @@ iOS Safari and Android Chrome on a phone when validating mobile UI changes.
 
 | Suite | Coverage |
 |---|---|
-| [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, fixed and smart generation, image links, history, fonts, plugins and credentials |
+| [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, fixed and smart generation, image links, combined history pagination, fonts, plugins and credentials |
 | [Mobile admin UI](tests/mobile-ui.test.mjs) | Touch navigation, account menu, setup, sign-in, device and screen editing, previews, tabs and source editing |
-| [Browser EE04 simulation](tests/inkstack.test.mjs) | Mocked flashing, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry, wake diagnostics and unpairing |
+| [Browser EE04 simulation](tests/inkstack.test.mjs) | Mocked flashing, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry, check-in history and unpairing |
 | [USB](tests/usb-firmware.test.mjs) and [hardware status](tests/hardware-status.test.mjs) | Serial timeouts, acknowledgements, port release, diagnostic redaction and connection status |
 | [Daily wake](tests/daily-wake.test.mjs) | Local calendar scheduling and daylight saving transitions |
 | [Providers](tests/providers.test.mjs) and [templates](tests/templates.test.mjs) | Local fixtures, mocked external data and Chromium rendering of Hub and Calendar |

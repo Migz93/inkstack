@@ -192,7 +192,7 @@ function DeviceDetail({ id }: { id: string }) {
             </Tabs.Content>
             <Tabs.Content value="hardware"><DeviceHardware deviceId={id} deviceName={device.name} screens={screens} /></Tabs.Content>
             <Tabs.Content value="history">
-              <DeviceTabLayout title="Generation history"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
+              <DeviceTabLayout title="History"><DeviceHistory deviceId={id} screens={screens} /></DeviceTabLayout>
             </Tabs.Content>
             <Tabs.Content value="settings">
               <DeviceTabLayout title="Device settings"><DeviceSettings device={device} fonts={data.fonts} onSaved={loadData} /></DeviceTabLayout>

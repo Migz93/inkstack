@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from '../db/db.js';
+import { addBoardCheckIn } from '../db/repos/boardCheckInsRepo.js';
 import type { DailyWake } from './dailyWake.js';
 import { outputsForBoard } from './outputs.js';
 
@@ -161,16 +162,22 @@ export function saveCheckIn(deviceId: string, input: CheckIn) {
     const pending = db.prepare('SELECT next_wake_at AS expectedAt FROM hardware_devices WHERE device_id = ?')
       .get(deviceId) as { expectedAt: string | null };
     // An early sleep report can revise the estimate. The firmware's first request has no sleep duration.
-    const matchedWake = pending.expectedAt && (!nextWakeAt || pending.expectedAt <= reportedAt);
+    const expectedWakeAt = pending.expectedAt && (!nextWakeAt || pending.expectedAt <= reportedAt)
+      ? pending.expectedAt : null;
+    const wifiRssi = input.wifiRssi ?? null;
+    const uptimeSeconds = input.uptimeSeconds ?? null;
+    const batteryMv = input.batteryMv ?? null;
     db.prepare(`UPDATE hardware_devices SET last_seen_at = ?, firmware_version = ?,
       wifi_rssi = ?, uptime_seconds = ?, battery_mv = ?, hostname = ?,
       smart_generation_attempted = CASE WHEN next_wake_at IS ? THEN smart_generation_attempted ELSE 0 END,
       next_wake_at = ?,
       previous_expected_wake_at = COALESCE(?, previous_expected_wake_at),
       previous_wake_check_in_at = COALESCE(?, previous_wake_check_in_at) WHERE device_id = ?`)
-      .run(reportedAt, input.firmwareVersion, input.wifiRssi ?? null, input.uptimeSeconds ?? null,
-        input.batteryMv ?? null, input.hostname ?? null, nextWakeAt, nextWakeAt,
-        matchedWake ? pending.expectedAt : null, matchedWake ? reportedAt : null, deviceId);
+      .run(reportedAt, input.firmwareVersion, wifiRssi, uptimeSeconds,
+        batteryMv, input.hostname ?? null, nextWakeAt, nextWakeAt,
+        expectedWakeAt, expectedWakeAt ? reportedAt : null, deviceId);
+
+    addBoardCheckIn(deviceId, { reportedAt, wifiRssi, uptimeSeconds, batteryMv, nextWakeAt, expectedWakeAt });
 
     const report = db.prepare(`UPDATE hardware_outputs SET download_status = ?, reported_at = ?
       WHERE device_id = ? AND output_id = ? AND screen_id = ?`);

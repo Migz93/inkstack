@@ -155,8 +155,8 @@ export const api = {
     fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
 
   // History
-  getDeviceHistoryPage: (id: string, page: number, signal?: AbortSignal) =>
-    fetchApi<HistoryPage>(`/api/devices/${id}/history/page?page=${page}`, { signal }),
+  getDeviceHistoryTimeline: (id: string, page: number, signal?: AbortSignal) =>
+    fetchApi<HistoryTimeline>(`/api/devices/${id}/history/timeline?page=${page}`, { signal }),
 
   // Settings
   getHealth: (signal?: AbortSignal) => fetchApi<{ version: string }>('/health', { signal }),
@@ -244,11 +244,27 @@ export interface Run {
   errorMessage: string | null;
 }
 
-export interface HistoryPage {
+export interface ArchivedRun extends Run {
+  archiveTimestamp: string;
+  screenIds: string[];
+  previewRotations: Record<string, boolean>;
+}
+
+export interface BoardCheckIn {
+  id: number;
+  reportedAt: string;
+  wifiRssi: number | null;
+  uptimeSeconds: number | null;
+  batteryMv: number | null;
+  expectedWakeAt: string | null;
+  nextWakeAt: string | null;
+}
+
+export interface HistoryTimeline {
   page: number;
   pageSize: number;
   total: number;
-  runs: (Run & { archiveTimestamp: string; screenIds: string[]; previewRotations?: Record<string, boolean> })[];
+  entries: ({ kind: 'generation'; run: ArchivedRun } | { kind: 'check-in'; checkIn: BoardCheckIn })[];
 }
 
 export interface HardwareSetupDefaults {
