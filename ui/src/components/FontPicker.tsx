@@ -60,9 +60,10 @@ export function FontPicker({ id, label, fonts, value, defaultFont, disabled, onC
   const [editingCustom, setEditingCustom] = useState(false);
   const [open, setOpen] = useState(false);
   const custom = editingCustom || Boolean(value && !fonts.includes(value));
-  const selected = custom ? 'custom' : value ? 'font:' + value : 'default';
+  const selectedFont = value || (defaultFont ? '' : 'sans-serif');
+  const selected = custom ? 'custom' : selectedFont ? 'font:' + selectedFont : 'default';
   const options: { value: string; label: string; font?: string }[] = [
-    { value: 'default', label: defaultFont ? `Use device font (${fontLabel(defaultFont)})` : 'Use default (System Sans)' },
+    ...(defaultFont ? [{ value: 'default', label: `Use device font (${fontLabel(defaultFont)})` }] : []),
     ...fonts.map(font => ({ value: 'font:' + font, label: fontLabel(font), font })),
     { value: 'custom', label: 'Custom font…' },
   ];

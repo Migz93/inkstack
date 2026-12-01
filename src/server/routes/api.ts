@@ -737,7 +737,10 @@ apiRouter.get('/fonts/:name/file', async (req, res) => {
     res.status(404).json({ error: 'Font not found' });
     return;
   }
-  res.sendFile(font.path, { headers: { 'Cache-Control': 'private, no-cache' } });
+  res.sendFile(font.path, {
+    dotfiles: 'allow',
+    headers: { 'Cache-Control': 'private, no-cache' },
+  });
 });
 
 // ============ Diagnostics ============

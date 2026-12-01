@@ -95,6 +95,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     copyFile(execFileSync('fc-match', ['-f', '%{file}', 'monospace'], { encoding: 'utf8' }),
       path.join(fonts, 'Fixture Mono.ttf')),
   ]);
+  await copyFile(path.join(fonts, 'Fixture Mono.ttf'), path.join(fonts, '.Fixture Mono.ttf'));
   await mkdir(app);
   const binaries = path.join(app, 'firmware', 'seeed-ee04', 'gdep073e01');
   await mkdir(binaries, { recursive: true });
@@ -523,7 +524,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await page.waitForURL('**/devices/' + device.id);
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Device name').waitFor();
-  await page.getByRole('combobox', { name: 'Default font' }).click();
+  const defaultFontPicker = page.getByRole('combobox', { name: 'Default font' });
+  await defaultFontPicker.getByText('System Sans', { exact: true }).waitFor();
+  await defaultFontPicker.click();
   const bundledFonts = ['Atkinson Hyperlegible Next', 'Barlow Condensed', 'Bitter'];
   for (const name of ['System Sans', ...bundledFonts, 'Monospace', 'Fixture Mono']) {
     const option = page.getByRole('option', { name, exact: true });
@@ -547,6 +550,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const bitter = await request.get('/api/fonts/Bitter/file');
   assert(bitter.ok());
   assert.deepEqual(await bitter.body(), await readFile('fonts/Bitter.ttf'));
+  const hiddenFont = await request.get('/api/fonts/.Fixture%20Mono/file');
+  assert(hiddenFont.ok());
+  assert.deepEqual(await hiddenFont.body(), await readFile(path.join(fonts, '.Fixture Mono.ttf')));
   await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
   const editSource = page.getByRole('heading', { name: 'System clock', exact: true }).getByRole('button');
