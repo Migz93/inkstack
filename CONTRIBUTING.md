@@ -80,9 +80,26 @@ failed. Report vulnerabilities privately using [SECURITY.md](SECURITY.md).
 
 ## Updating Bundled Firmware
 
-The [Dockerfile](Dockerfile) builds the EE04 and FireBeetle firmware from
-`firmware/`. Keep changes to shared firmware and profile drivers compatible with
-both built-in board packages. The [EE04 firmware workflow](.github/workflows/firmware.yml)
-also produces a bundle for manual flashing. Check the packaged flash files with
-the [Docker smoke test](TESTING.md#docker-smoke-test), then follow the applicable
-[physical board checks](TESTING.md#physical-ee04-validation).
+The Docker image packages the precompiled Seeed EE04 and dual-display FireBeetle
+firmware from [`firmware/bundled/`](firmware/bundled/). The in-app **Flash**
+wizard serves those board-specific files. Update the firmware packages when
+changing the firmware sources.
+
+Use a disposable build environment with Arduino CLI 1.2.2 and Node.js. Start
+with an empty Arduino data directory.
+
+```sh
+arduino_workspace="$(mktemp -d)"
+export ARDUINO_DIRECTORIES_DATA="$arduino_workspace/data"
+export ARDUINO_DIRECTORIES_DOWNLOADS="$arduino_workspace/downloads"
+export ARDUINO_DIRECTORIES_USER="$arduino_workspace/user"
+export ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core update-index
+arduino-cli core install esp32:esp32@3.3.11
+arduino-cli lib install ArduinoJson@7.4.2
+sh firmware/update-bundled.sh
+```
+
+Commit the refreshed flash files and licences with the firmware source changes.
+Run the [Docker smoke test](TESTING.md#docker-smoke-test) and arrange the
+relevant physical board check for firmware or provisioning changes.

@@ -154,10 +154,11 @@ Inkstack instance. Follow [EE04 USB Setup](docs/ee04-setup.md) and check:
    the warning over an unchanged image and clears it after charging. Check
    that the shared PNG stays free of the icon.
 
-The **EE04 firmware** GitHub workflow builds the bundled firmware on matching
-`develop` changes or manual dispatch. A compiled bundle confirms the toolchain
-build. The board check covers USB, network reachability, panel refresh and
-timed wake.
+The Docker image packages the precompiled firmware from the repository for
+both boards. CI checks the packaged flash files during the AMD64 smoke test.
+See [Updating Bundled Firmware](CONTRIBUTING.md#updating-bundled-firmware)
+when rebuilding the packages. The board check covers USB, network
+reachability, panel refresh and timed wake.
 
 ## Physical FireBeetle Validation
 

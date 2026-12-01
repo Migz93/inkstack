@@ -57,11 +57,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Free disk space for image build
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          df -h /
-
       - name: Set up QEMU for ARM64
         if: matrix.arch == 'arm64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0

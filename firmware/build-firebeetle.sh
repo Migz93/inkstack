@@ -1,8 +1,13 @@
 #!/bin/sh
 set -eu
 
+if [ "$#" -ne 1 ]; then
+    echo "Usage: sh firmware/build-firebeetle.sh OUTPUT_DIR" >&2
+    exit 2
+fi
+
 firmware_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-profile="$firmware_dir/firebeetle-dual-spectra6"
+profile="$firmware_dir/profiles/firebeetle-dual-spectra6"
 libraries="$INKSTACK_ARDUINO_LIBRARIES"
 package="$1"
 temporary="$(mktemp -d)"
@@ -39,7 +44,7 @@ inktmp,data,littlefs,0x290000,0x160000
 coredump,data,coredump,0x3f0000,0x10000
 PARTITIONS
 
-arduino-cli compile --fqbn esp32:esp32:firebeetle32 --jobs 2 \
+"${ARDUINO_CLI:-arduino-cli}" compile --fqbn esp32:esp32:firebeetle32 --jobs 2 \
     --library "$libraries/Seeed_GFX2" --library "$libraries/PNGdec" \
     --build-property 'compiler.cpp.extra_flags=-DPNG_MAX_BUFFERED_PIXELS=16384' \
     --output-dir "$binaries" "$sketch"

@@ -263,9 +263,10 @@ Provision `main` from an approved baseline for the first release and keep
    The drafter uses the application version from the merged commit so the
    draft and container tag share the same version.
 
-The [EE04 firmware workflow](../.github/workflows/firmware.yml) continues to
-produce a separate downloadable bundle. An image publish does not redeploy a
-running instance. Follow [Deployment](deployment.md#live-replacement-and-verification)
+The Docker image includes both precompiled board packages for in-app USB
+flashing. See [Updating Bundled Firmware](../CONTRIBUTING.md#updating-bundled-firmware)
+for rebuilding the packages. An image publish does not redeploy a running
+instance. Follow [Deployment](deployment.md#live-replacement-and-verification)
 for an authorized live update.
 
 

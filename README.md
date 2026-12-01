@@ -53,7 +53,7 @@ Use the Hardware tab to set up a board and manage its display assignments.
 - Per-screen dimensions, rotation and optional six-colour output
 - Manual and scheduled rendering with per-device schedule overrides
 - Generation history with retained previews and original PNG downloads
-- Browser USB setup for the Seeed EE04 and dual-panel FireBeetle 2 ESP32-E
+- In-app USB flashing and pairing with precompiled firmware for the Seeed EE04 and dual-panel FireBeetle 2 ESP32-E
 - Prebuilt firmware packages for custom ESP32 and ESP32-S3 profiles
 
 ## How It Works
