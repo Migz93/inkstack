@@ -82,6 +82,12 @@ the current refresh before the board starts sleeping. Inkstack uses the
 first occurrence of a repeated time and moves a missing time forward by
 the daylight-saving gap.
 
+To prepare fresh screens before the board wakes, enable **Smart generation**
+in the device’s settings tab. Inkstack starts rendering about five minutes
+before the board’s latest reported wake. With a shorter lead time it starts
+as soon as the scheduler checks. The selected global or device schedule
+applies when no future estimate is available.
+
 For an upside-down installation, see [display rotation and image links](screens-and-sources.md#generation-and-image-links).
 
 ## Battery Voltage and Display Updates
@@ -117,6 +123,15 @@ The Hardware tab shows connection status separately from image delivery:
   **Display refresh failed**, check the ribbon, jumper and screen dimensions.
 - **PNG received** indicates a download reported by older bench firmware.
   Use **Flash & Pair** to install the display firmware on a board flashed earlier.
+
+**Wake diagnostics** compares the last matched wake estimate with the board’s
+first check-in for that wake. The difference includes the time it takes to
+connect to Wi-Fi and send the request. A check-in more than 90 seconds early
+may indicate a reset or another early wake. A check-in more than 90 seconds
+late is marked overdue, as is a pending wake that has gone that long without
+a check-in. The firmware sends a separate sleep report after updating the
+panel. That report sets the next estimate while the comparison remains
+visible. An early sleep report can also revise a pending estimate.
 
 Expand **Setup diagnostics** in the Flash & Pair wizard to see the USB
 stage, firmware replies and network verification. Errors open this log

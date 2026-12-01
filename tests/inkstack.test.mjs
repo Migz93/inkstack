@@ -1152,6 +1152,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const sleeping = await (await request.get(hardwarePath)).json();
     assert.equal(sleeping.batteryMv, 3480);
     const planned = sleeping.nextWakeAt;
+    assert.equal(sleeping.wakeComparison, null);
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
     assert.equal((await request.put(hardwarePath + '/wake-interval', { data: { wakeIntervalSeconds: 1 } })).status(), 400);
     await page.getByLabel('Wake schedule').selectOption('daily');
@@ -1167,6 +1168,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
     const beforeDailyCheckIn = Date.now();
     const dailyResponse = await (await post()).json();
+    const firstWakeCheckIn = await (await request.get(hardwarePath)).json();
+    assert.deepEqual(firstWakeCheckIn.wakeComparison, { expectedAt: planned, checkedInAt: firstWakeCheckIn.lastSeenAt });
+    const wakeDiagnostics = page.getByRole('region', { name: 'Wake diagnostics' });
+    await wakeDiagnostics.getByText('First check-in for that wake', { exact: true }).waitFor();
+    await wakeDiagnostics.getByText(/possible reset or early wake/).waitFor();
     assert(Math.abs(dailyResponse.wakeIntervalSeconds - dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, beforeDailyCheckIn)) <= 60);
     await page.getByLabel('Wake schedule').selectOption('interval');
     const [fixedSave] = await Promise.all([
@@ -1175,6 +1181,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     ]);
     assert.equal((await fixedSave.json()).dailyWake, null);
     assert.equal((await (await post({ ...bench, sleepSeconds: 172800 })).json()).wakeIntervalSeconds, 172800);
+    const afterSleepReport = await (await request.get(hardwarePath)).json();
+    assert.deepEqual(afterSleepReport.wakeComparison, firstWakeCheckIn.wakeComparison);
+    assert(afterSleepReport.nextWakeAt > planned);
 
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
@@ -1203,6 +1212,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await credentialDialog.waitFor({ state: 'hidden' });
     await page.getByLabel('USB setup command').waitFor();
     assert.equal((await post()).status(), 401);
+    assert.equal((await (await request.get(hardwarePath)).json()).wakeComparison, null);
     const unpair = wizard.getByRole('button', { name: 'Unpair board' });
     await unpair.click();
     const unpairDialog = page.getByRole('alertdialog', { name: 'Unpair board' });
@@ -1227,8 +1237,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await settingsTab.panel.getByLabel('Device name').fill('Renamed display');
   await page.getByLabel('Generation schedule').selectOption('override');
   await page.getByLabel('Cron expression').fill('0 5 * * *');
+  const smartGeneration = settingsTab.panel.getByRole('checkbox', { name: 'Smart generation' });
+  assert.equal(await smartGeneration.isChecked(), false);
+  await smartGeneration.check();
   await page.getByRole('button', { name: 'Save device settings' }).click();
   await page.getByRole('heading', { name: 'Renamed display' }).waitFor();
+  assert.equal((await (await request.get('/api/devices/' + device.id)).json()).smartGeneration, true);
   const fixtureDb = new Database(path.join(config, 'inkstack.db'));
   try {
     const addRun = fixtureDb.prepare('INSERT INTO runs (id, device_id, started_at, status) VALUES (?, ?, ?, ?)');
@@ -1979,7 +1993,41 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   latest = await waitForRunAfter(latest);
   await save('PUT', '/api/settings', { globalCron: '0 0 1 1 *' });
   await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'override', scheduleCron: '*/2 * * * * *' });
+  latest = await waitForRunAfter(latest);
+  await save('PUT', '/api/devices/' + device.id, { scheduleCron: '0 0 1 1 *' });
+
+  const hardwarePath = '/api/hardware/devices/' + device.id;
+  const boardId = 'seeed-ee04';
+  const { credential } = await save('POST', hardwarePath + '/credential', { boardId });
+  const reportWake = sleepSeconds => request.post('/api/firmware/v1/check-in', {
+    headers: { Authorization: 'Bearer ' + credential },
+    data: { boardId, firmwareVersion: 'fixture', sleepSeconds },
+  });
+
+  assert((await reportWake(3600)).ok());
+  await save('PUT', '/api/devices/' + device.id, { scheduleCron: '*/2 * * * * *' });
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  assert.equal((await getLatest()).id, latest, 'a future wake suppresses the fixed schedule');
+  assert((await reportWake(60)).ok());
+  const upcoming = await (await request.get(hardwarePath)).json();
+  assert.equal(upcoming.wakeComparison, null, 'an early sleep report revises the pending estimate');
+  latest = await waitForRunAfter(latest);
+  assert((await getLatest()).startedAt < upcoming.nextWakeAt);
+  await new Promise(resolve => setTimeout(resolve, 5500));
+  assert.equal((await getLatest()).id, latest, 'the same estimate triggers only one generation');
+  const missedWake = new Date(Date.now() - 120_000).toISOString();
+  const schedulerDb = new Database(path.join(config, 'inkstack.db'));
+  try {
+    schedulerDb.prepare('UPDATE hardware_devices SET next_wake_at = ?, smart_generation_attempted = 0 WHERE device_id = ?')
+      .run(missedWake, device.id);
+  } finally {
+    schedulerDb.close();
+  }
   await waitForRunAfter(latest);
+  assert((await reportWake()).ok());
+  const overdue = await (await request.get(hardwarePath)).json();
+  assert.deepEqual(overdue.wakeComparison, { expectedAt: missedWake, checkedInAt: overdue.lastSeenAt });
+  await save('DELETE', hardwarePath, {});
   await page.getByRole('link', { name: 'Devices', exact: true }).first().click();
   await page.getByRole('button', { name: 'Disable device: Renamed display' }).click();
   await page.getByText('Generation paused', { exact: true }).waitFor();

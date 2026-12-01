@@ -192,6 +192,7 @@ export interface Device {
   enabled: boolean;
   scheduleMode: 'global' | 'override';
   scheduleCron: string | null;
+  smartGeneration: boolean;
   defaultFontFamily: string;
   createdAt: string;
   updatedAt: string;
@@ -318,6 +319,7 @@ export interface HardwareConnection {
   screenProfileId: string | null;
   wakeIntervalSeconds: number;
   nextWakeAt: string | null;
+  wakeComparison: { expectedAt: string; checkedInAt: string } | null;
   dailyWake: { time: string; timezone: string } | null;
   outputs: { id: string; label: string }[];
   lastSeenAt: string | null;

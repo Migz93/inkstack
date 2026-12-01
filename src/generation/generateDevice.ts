@@ -1,3 +1,4 @@
+import type { Device } from '../types.js';
 import { getDeviceById } from '../db/repos/devicesRepo.js';
 import { getScreensByDeviceId } from '../db/repos/screensRepo.js';
 import { createRun, completeRun, addRunAsset } from '../db/repos/runsRepo.js';
@@ -25,14 +26,21 @@ export async function waitForDeviceQueue(): Promise<void> {
   await Promise.allSettled(pendingByDevice.values());
 }
 
-export function generateDevice(deviceId: string, screenId?: string, { onlyEnabled = false } = {}): Promise<RunResult> {
-  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, onlyEnabled));
+interface GenerationOptions {
+  onlyEnabled?: boolean;
+  shouldStart?: (device: Device) => boolean;
 }
 
-async function runGeneration(deviceId: string, screenId: string | undefined, onlyEnabled: boolean): Promise<RunResult> {
+export function generateDevice(deviceId: string, screenId?: string, options: GenerationOptions = {}): Promise<RunResult> {
+  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, options));
+}
+
+async function runGeneration(
+  deviceId: string, screenId: string | undefined, { onlyEnabled, shouldStart }: GenerationOptions,
+): Promise<RunResult> {
   const device = getDeviceById(deviceId);
   if (!device) return { success: false, error: 'Device not found' };
-  if (onlyEnabled && !device.enabled) return { success: true };
+  if ((onlyEnabled && !device.enabled) || (shouldStart && !shouldStart(device))) return { success: true };
 
   const allScreens = getScreensByDeviceId(deviceId);
   const screens = screenId ? allScreens.filter(screen => screen.id === screenId) : allScreens;

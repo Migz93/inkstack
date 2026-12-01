@@ -81,6 +81,7 @@ const deviceInput = z.object({
   enabled: z.boolean().optional(),
   scheduleMode: z.enum(['global', 'override']).optional(),
   scheduleCron: cronExpression.nullable().optional(),
+  smartGeneration: z.boolean().optional(),
   defaultFontFamily: label.optional(),
 });
 
