@@ -96,6 +96,60 @@ test('Calendar groups colour by feed and counts both capped and clipped events',
   assert.equal(await calendar.locator('.weekday').count(), 0);
 });
 
+test('Larger calendar event text fits busy rolling and monthly layouts at both panel sizes', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-GB' });
+  await page.route('**/*', route => route.abort());
+  await page.clock.setFixedTime(new Date('2026-05-15T08:00:00Z'));
+  await page.setContent(await readFile('src/templates/calendar/calendar.html', 'utf8'));
+  const events = Array.from({ length: 8 }, (_, index) => ({
+    title: 'Appointment with a long event title ' + index,
+    start: `2026-05-15T1${index}:00:00Z`,
+    end: `2026-05-15T1${index}:30:00Z`,
+    feedColour: 'blue',
+  }));
+
+  for (const [width, height, tinyFont] of [[800, 480, 17], [1600, 1200, 16]]) {
+    await page.setViewportSize({ width, height });
+    for (const viewMode of ['day_7', 'month']) {
+      const render = eventTextSize => page.evaluate(({ events, eventTextSize, viewMode, tinyFont }) => {
+        window.render({
+          templateSettings: { viewMode, eventTextSize, timeFormat: 'h12' },
+          sourceDataBySlot: { calendars: [events] },
+        });
+        document.documentElement.style.setProperty('--font-tiny', tinyFont + 'px');
+        window.dispatchEvent(new Event('inkstack:layout-ready'));
+        const list = document.querySelector('.today .events-list');
+        const rows = [...list.querySelectorAll('.event:not([hidden])')];
+        const time = list.querySelector('.event-time');
+        const title = list.querySelector('.event-title');
+        const counter = list.querySelector('.overflow-indicator');
+        return {
+          count: rows.length,
+          counter: counter.hidden ? null : counter.textContent,
+          timeSize: parseFloat(getComputedStyle(time).fontSize),
+          titleSize: parseFloat(getComputedStyle(title).fontSize),
+          titleWeight: getComputedStyle(title).fontWeight,
+          timeFits: time.scrollWidth <= time.clientWidth,
+          rowsFit: rows.every(row => row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom),
+        };
+      }, { events, eventTextSize, viewMode, tinyFont });
+
+      const standard = await render('standard');
+      assert.deepEqual(await render(undefined), standard);
+      assert.deepEqual(await render('unknown'), standard);
+      const larger = await render('larger');
+      const layout = `${width} × ${height}, ${viewMode}`;
+      assert(larger.timeSize >= standard.timeSize * 1.3, layout);
+      assert(larger.titleSize > standard.titleSize && larger.titleWeight === '600', layout);
+      assert(larger.timeFits && larger.rowsFit, layout);
+      assert(larger.count > 0 && larger.count <= 6, layout);
+      assert.equal(larger.counter, `+${events.length - larger.count} more`, layout);
+    }
+  }
+});
+
 test('Hub combines a photo, clock, weather and display options', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

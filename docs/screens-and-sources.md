@@ -15,6 +15,24 @@ Hub accepts an image source, weather and system time. Calendar can combine
 multiple iCal feeds in rolling or monthly views. Calendar feeds can have
 individual colours.
 
+### Calendar readability
+
+In **Content → Events → Event text size**, choose **Larger** to make event
+times more prominent and titles larger and heavier on that screen. **Standard**
+keeps the existing layout. On busy days, the calendar shows as many complete
+event rows as fit and adds a count for the remaining events when there is room.
+
+In **Display**, open **Font family** to compare the same calendar sample in
+each font. Inkstack includes **Atkinson Hyperlegible Next**, **Barlow Condensed**
+and **Bitter**, alongside **System Sans** and **Monospace**. You can also
+install a licensed TTF, OTF, WOFF or WOFF2 file in the configuration directory's `fonts/`
+folder and select it by filename without the extension. The picker also
+accepts a font family installed in the Inkstack runtime or a CSS font stack.
+
+After upgrading, devices using Source Sans 3 or Inter use System Sans.
+Screens using either font inherit their device font. Settings that selected
+the generic Serif option now use Bitter.
+
 ## Generation and Image Links
 
 Select **Generate** on one screen or **Generate all screens** on the device's

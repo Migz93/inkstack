@@ -1,5 +1,20 @@
 # Third-party notices
 
+Inkstack redistributes the following fonts under the SIL Open Font License
+1.1. The licence files include the upstream copyright notices.
+
+| Font | Use | Licence |
+| --- | --- | --- |
+| [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | Screen renderer | [OFL](fonts/Atkinson-Hyperlegible-Next-OFL.txt) |
+| [Barlow Condensed](https://github.com/jpt/barlow) | Screen renderer | [OFL](fonts/Barlow-Condensed-OFL.txt) |
+| [Bitter](https://github.com/solmatas/BitterPro) | Screen renderer | [OFL](fonts/Bitter-OFL.txt) |
+| [Inter](https://github.com/rsms/inter) | Admin web UI | [OFL](ui/public/licenses/Inter-OFL.txt) |
+| [Manrope](https://github.com/sharanda/manrope) | Admin web UI | [OFL](ui/public/licenses/Manrope-OFL.txt) |
+
+The renderer font files and licences were taken from the [Google Fonts
+distribution at revision `3be84ec`](https://github.com/google/fonts/tree/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl).
+Vite distributes the UI licences with its built assets.
+
 The EE04 firmware uses [Seeed_GFX2](https://github.com/Seeed-Studio/Seeed_GFX2)
 under its upstream MIT and third-party terms and [PNGdec](https://github.com/bitbank2/PNGdec)
 under Apache 2.0. The firmware build ships both upstream licence files alongside

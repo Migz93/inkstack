@@ -1,4 +1,5 @@
 import cron from 'node-cron';
+import { rateLimit } from 'express-rate-limit';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
@@ -56,7 +57,7 @@ import {
 } from '../../plugins/registry.js';
 import { setPluginEnabled, syncPluginEnablement } from '../../plugins/enablement.js';
 import { listHistoryRuns, listHistoryScreens, listHistoryPreviewRotations, deleteDeviceHistory } from '../../storage/history.js';
-import { getFontFamilies } from '../../storage/fonts.js';
+import { discoverFonts, getFontFamilies } from '../../storage/fonts.js';
 import { isPlaywrightAvailable } from '../../render/playwright.js';
 import type { ProviderCategory, Screen, TemplateManifest } from '../../types.js';
 import { calendarFeedColours } from '../../types/calendarFeedColours.js';
@@ -729,6 +730,28 @@ apiRouter.put('/plugins/:type/:id/enabled', (req, res) => {
 apiRouter.get('/fonts', async (req, res) => {
   const fonts = await getFontFamilies();
   res.json(fonts);
+});
+
+const fontFileRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  // Authentication runs before the limiter. Share the quota across this user's sessions.
+  keyGenerator: req => String(req.session.user?.userId),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many font preview requests. Try again in a minute.' },
+});
+
+apiRouter.get('/fonts/:name/file', fontFileRateLimit, async (req, res) => {
+  const font = (await discoverFonts()).find(font => font.name === req.params.name);
+  if (!font) {
+    res.status(404).json({ error: 'Font not found' });
+    return;
+  }
+  res.sendFile(font.path, {
+    dotfiles: 'allow',
+    headers: { 'Cache-Control': 'private, no-cache' },
+  });
 });
 
 // ============ Diagnostics ============

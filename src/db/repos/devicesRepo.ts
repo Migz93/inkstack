@@ -69,7 +69,7 @@ export function createDevice(input: CreateDeviceInput): Device {
     scheduleMode: input.scheduleMode ?? 'global',
     scheduleCron: input.scheduleCron ?? null,
     smartGeneration: input.smartGeneration ?? false,
-    defaultFontFamily: input.defaultFontFamily ?? 'Inter',
+    defaultFontFamily: input.defaultFontFamily ?? 'sans-serif',
     createdAt: now,
     updatedAt: now,
   };

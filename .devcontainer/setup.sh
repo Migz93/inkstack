@@ -29,5 +29,6 @@ fi
 mkdir -p "$APP_DIR" "$CONFIG_DIR"
 ln -sfn /workspaces/inkstack/src/providers "$APP_DIR/providers"
 ln -sfn /workspaces/inkstack/src/templates "$APP_DIR/templates"
+ln -sfn /workspaces/inkstack/fonts "$APP_DIR/fonts"
 ln -sfn /workspaces/inkstack/migrations "$APP_DIR/migrations"
 ln -sfn /workspaces/inkstack/ui "$APP_DIR/ui"

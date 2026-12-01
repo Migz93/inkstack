@@ -11,6 +11,7 @@ export const DB_PATH = path.join(CONFIG_DIR, 'inkstack.db');
 export const OUTPUT_DIR = path.join(CONFIG_DIR, 'output');
 export const HISTORY_DIR = path.join(CONFIG_DIR, 'history');
 export const FONTS_DIR = path.join(CONFIG_DIR, 'fonts');
+export const BUNDLED_FONTS_DIR = path.join(APP_DIR, 'fonts');
 export const CUSTOM_PROVIDERS_DIR = path.join(CONFIG_DIR, 'providers');
 export const CUSTOM_TEMPLATES_DIR = path.join(CONFIG_DIR, 'templates');
 export const CACHE_DIR = path.join(CONFIG_DIR, 'cache');
