@@ -188,13 +188,13 @@ firmwareRouter.post('/check-in', boardRequestLimit, (req, res) => {
         : result.status,
   }));
   const hostname = input.data.hostname?.toLowerCase();
-  saveCheckIn(device.deviceId, { ...input.data, hostname, results });
+  const checkedInAt = saveCheckIn(device.deviceId, { ...input.data, hostname, results });
   const hardware = getHardware(device.deviceId)!;
   res.json({
     deviceId: device.deviceId,
     ...((hostname && hardware.requestedHostname && hardware.requestedHostname !== hostname)
       ? { hostname: hardware.requestedHostname } : {}),
-    wakeIntervalSeconds: hardware.dailyWake ? dailyWakeDelay(hardware.dailyWake) : hardware.wakeIntervalSeconds,
+    wakeIntervalSeconds: hardware.dailyWake ? dailyWakeDelay(hardware.dailyWake, checkedInAt) : hardware.wakeIntervalSeconds,
     outputs: hardware.outputs.map(output => {
       const screenId = hardware.assignments.find(assignment => assignment.outputId === output.id)?.screenId;
       const screen = screenId ? getScreenById(screenId) : null;

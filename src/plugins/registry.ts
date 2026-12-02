@@ -3,12 +3,21 @@ import type { DiscoveredPlugin, ProviderManifest, TemplateManifest } from '../ty
 const providerPlugins = new Map<string, DiscoveredPlugin>();
 const templatePlugins = new Map<string, DiscoveredPlugin>();
 
+// Discovery registers built-ins first, so a custom plugin cannot take over their IDs.
+function registerPlugin(plugins: Map<string, DiscoveredPlugin>, plugin: DiscoveredPlugin): void {
+  if (plugins.has(plugin.id)) {
+    console.warn('Skipping duplicate %s plugin ID: %s', plugin.type, plugin.id);
+    return;
+  }
+  plugins.set(plugin.id, plugin);
+}
+
 export function registerProviderPlugin(plugin: DiscoveredPlugin): void {
-  providerPlugins.set(plugin.id, plugin);
+  registerPlugin(providerPlugins, plugin);
 }
 
 export function registerTemplatePlugin(plugin: DiscoveredPlugin): void {
-  templatePlugins.set(plugin.id, plugin);
+  registerPlugin(templatePlugins, plugin);
 }
 
 export function getProviderPlugin(id: string): DiscoveredPlugin | undefined {

@@ -52,7 +52,7 @@ export function SetupPage({ onComplete }: SetupPageProps) {
         <CardContent className="short:px-4 short:pb-4">
           <form onSubmit={handleSubmit} className="space-y-4 short:space-y-3">
             {error && (
-              <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+              <div role="alert" className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
                 {error}
               </div>
             )}

@@ -2,6 +2,9 @@ import session from 'express-session';
 import { randomBytes } from 'node:crypto';
 import SqliteStore from 'better-sqlite3-session-store';
 import { getDb } from '../db/db.js';
+import { getUserSessionVersion } from '../db/repos/usersRepo.js';
+import type { Request, RequestHandler } from 'express';
+import type { User } from '../types.js';
 
 const SIGNING_KEY_SETTING = 'auth.sessionSigningKey';
 
@@ -64,8 +67,18 @@ export function initializeSessionMiddleware(): ReturnType<typeof session> {
   return sessionMiddleware;
 }
 
-export function isAuthenticated(
-  req: { session?: { user?: { userId: number; username: string } } }
-): boolean {
-  return !!req.session?.user?.userId;
+export const invalidateStaleSession: RequestHandler = (req, _res, next) => {
+  const user = req.session.user;
+  // Sessions from before the migration belong to the original version.
+  if (user && (user.sessionVersion ?? 0) !== getUserSessionVersion(user.userId)) {
+    delete req.session.user;
+  }
+  next();
+};
+
+export async function startUserSession(req: Request, user: User): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    req.session.regenerate(error => error ? reject(error) : resolve());
+  });
+  req.session.user = { userId: user.id, username: user.username, sessionVersion: user.sessionVersion };
 }

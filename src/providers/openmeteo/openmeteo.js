@@ -29,7 +29,8 @@ const WEATHER_CODES = {
   86: 'Snow Showers',
   95: 'Thunderstorm',
   96: 'Thunderstorm with Hail',
-  99: 'Heavy Thunderstorm',
+  97: 'Heavy Thunderstorm',
+  99: 'Thunderstorm with Heavy Hail',
 };
 
 const CURRENT_FIELDS = 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m';

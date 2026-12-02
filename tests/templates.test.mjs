@@ -3,6 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 
+test('the renderer replaces a disconnected browser once for concurrent callers', async t => {
+  const { initializePlaywright, renderScreen, shutdownPlaywright } = await import('../dist/render/playwright.js');
+  t.after(shutdownPlaywright);
+  const launch = t.mock.method(chromium, 'launch', chromium.launch.bind(chromium));
+  const first = await initializePlaywright();
+  await first.close();
+  const [second, shared] = await Promise.all([initializePlaywright(), initializePlaywright()]);
+  assert(second.isConnected());
+  assert.notEqual(second, first);
+  assert.equal(second, shared);
+  const shutdown = shutdownPlaywright();
+  await assert.rejects(renderScreen('unused', {}), /Renderer is shutting down/);
+  await shutdown;
+  assert.equal(launch.mock.callCount(), 2);
+});
+
 test('Calendar views honor local days, timing options and literal event titles', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());

@@ -63,7 +63,20 @@ test('font migration replaces retired selections and preserves other font stacks
 test('admin can publish a screen and a failed render preserves the current PNG', { timeout: 150_000 }, async t => {
   const workspace = process.cwd();
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-test-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  let calendar;
+  let browser;
+  let server;
+  let serverClosed;
+  t.after(async () => {
+    const results = await Promise.allSettled([
+      browser?.close(),
+      stopServer(),
+      calendar?.listening && new Promise((resolve, reject) => calendar.close(error => error ? reject(error) : resolve())),
+    ]);
+    await rm(directory, { recursive: true, force: true });
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+    if (failures.length) throw new AggregateError(failures, 'Could not stop the Inkstack fixtures');
+  });
   const app = path.join(directory, 'app');
   const config = path.join(directory, 'config');
   const providerDir = path.join(config, 'providers', 'fixture_provider');
@@ -144,7 +157,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   ]);
 
   let sourceAvailable = true;
-  const calendar = createServer((request, response) => {
+  calendar = createServer((request, response) => {
     if (request.url === '/landscape.png') {
       response.setHeader('Content-Type', 'image/png');
       response.end(landscape);
@@ -164,39 +177,38 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   });
   calendar.listen(0, '127.0.0.1');
   await once(calendar, 'listening');
-  t.after(() => new Promise(resolve => calendar.close(resolve)));
 
-  let server;
   async function stopServer() {
-    if (server && server.exitCode === null && server.signalCode === null) {
-      const exited = once(server, 'exit');
-      server.kill();
-      await exited;
-    }
+    if (server?.pid && server.exitCode === null && server.signalCode === null) server.kill();
+    await serverClosed;
   }
-  t.after(stopServer);
 
   async function startServer(port = 0) {
     server = spawn(process.execPath, ['dist/index.js'], {
       env: { ...process.env, CONFIG_DIR: config, APP_DIR: app, PORT: String(port) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    let startError;
+    server.on('error', error => { startError = error; });
+    serverClosed = new Promise(resolve => server.once('close', resolve));
     let serverLog = '';
     server.stdout.on('data', chunk => { serverLog += chunk; });
     server.stderr.on('data', chunk => { serverLog += chunk; });
     for (let i = 0; i < 100; i++) {
       const listening = /InkStack running on port (\d+)/.exec(serverLog)?.[1];
       if (listening) return Number(listening);
-      if (server.exitCode !== null) break;
+      if (startError) throw startError;
+      if (server.exitCode !== null || server.signalCode !== null) break;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.fail('Inkstack did not start: ' + serverLog);
   }
 
   const port = await startServer();
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
+  browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
+  // Exercise the hardware UI on browsers without AbortSignal.any.
+  await context.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }));
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const request = csrfRequests(context.request);
@@ -239,6 +251,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     headers: { 'X-CSRF-Token': oldToken },
   });
   assert.equal(staleToken.status(), 403);
+  for (const [data, status] of [['{', 400], [JSON.stringify('x'.repeat(110_000)), 413]]) {
+    const response = await context.request.post('/api/devices', { data, headers: { 'Content-Type': 'application/json' } });
+    assert.equal(response.status(), status);
+  }
   const rejectedWrite = await request.post('/api/devices', {
     data: { name: 'Untrusted request' },
     headers: { Origin: 'https://different-origin.invalid' },
@@ -297,12 +313,22 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await drawer.getByRole('menuitem', { name: 'Change Password' }).click();
   await drawer.waitFor({ state: 'hidden' });
   await passwordDialog.waitFor();
+  const otherContext = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
+  const otherRequest = csrfRequests(otherContext.request);
+  assert((await otherRequest.post('/auth/login', { data: credentials })).ok());
+  assert((await otherRequest.get('/api/settings')).ok());
+  const sessionBeforeChange = await signedInCookie();
   const nextPassword = randomBytes(18).toString('hex');
   await passwordDialog.getByLabel('Current Password').fill(password);
   await passwordDialog.getByLabel('New Password', { exact: true }).fill(nextPassword);
   await passwordDialog.getByLabel('Confirm New Password').fill(nextPassword);
   await passwordDialog.getByRole('button', { name: 'Change Password' }).click();
   await passwordDialog.getByRole('status').getByText('Password changed successfully').waitFor();
+  assert.notEqual(await signedInCookie(), sessionBeforeChange);
+  assert((await request.get('/api/settings')).ok());
+  assert.equal((await otherRequest.get('/auth/me')).status(), 401);
+  assert.equal((await otherRequest.get('/api/settings')).status(), 401);
+  await otherContext.close();
   assert.equal(page.url(), landingUrl);
   await page.keyboard.press('Escape');
   await passwordDialog.waitFor({ state: 'hidden' });
@@ -332,7 +358,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
   const device = (await (await request.get('/api/devices')).json()).find(item => item.name === 'Test Display');
   assert(device);
+  await page.route('**/api/plugins/providers', route => route.fulfill({ status: 503, json: { error: 'Providers temporarily unavailable' } }), { times: 1 });
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Sources' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Providers temporarily unavailable' }).waitFor();
+  assert.equal(await page.getByText('No sources configured yet').count(), 0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByText('No sources configured yet').waitFor();
   const addSource = page.getByRole('button', { name: 'Add Source', exact: true });
   const addDialog = page.getByRole('dialog', { name: 'Add Source' });
   await addSource.click();
@@ -664,7 +695,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert(desktopClockBounds.x > desktopCalendarBounds.x);
   const disableSource = calendarCard.getByRole('button', { name: 'Disable source: Test Calendar' });
   const enableSource = calendarCard.getByRole('button', { name: 'Enable source: Test Calendar' });
-  await disableSource.click();
+  await calendarTitle.click();
+  await page.route('**/api/plugins/providers', route => route.fulfill({ status: 503, json: { error: 'Could not refresh providers' } }), { times: 1 });
+  await calendarEditor.getByRole('button', { name: 'Save source' }).click();
+  await calendarEditor.waitFor({ state: 'hidden' });
+  const retrySources = page.getByRole('button', { name: 'Try again' });
+  await retrySources.waitFor();
+  const toggle = Promise.withResolvers();
+  await page.route('**/api/sources/' + source.id, async route => {
+    await toggle.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await disableSource.click();
+    assert(await retrySources.isDisabled());
+  } finally {
+    toggle.resolve();
+  }
+  await enableSource.waitFor();
+  await retrySources.click();
   await enableSource.waitFor();
   assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, false);
   await enableSource.click();
@@ -1223,7 +1272,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(status.firmwareVersion, bench.firmwareVersion);
     assert(status.lastSeenAt);
     assert.equal(status.assignments[0].status, 'received');
-    assert(!JSON.stringify(status).includes(token));
+    for (const secret of [token, replacementToken]) assert(!JSON.stringify(status).includes(secret));
     await page.getByText('-61 dBm', { exact: true }).waitFor();
     await page.getByText('PNG received', { exact: true }).waitFor();
     const displayed = await post({
@@ -1290,11 +1339,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.deepEqual((await dailySave.json()).dailyWake, { time: '01:00', timezone: 'Europe/London' });
     assert.equal((await request.put(hardwarePath + '/daily-wake', { data: { time: '01:00', timezone: 'Unknown/Zone' } })).status(), 400);
     const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
-    const beforeDailyCheckIn = Date.now();
     const dailyResponse = await (await post()).json();
     const firstWakeCheckIn = await (await request.get(hardwarePath)).json();
     assert.deepEqual(firstWakeCheckIn.wakeComparison, { expectedAt: planned, checkedInAt: firstWakeCheckIn.lastSeenAt });
-    assert(Math.abs(dailyResponse.wakeIntervalSeconds - dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, beforeDailyCheckIn)) <= 60);
+    assert.equal(dailyResponse.wakeIntervalSeconds,
+      dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, Date.parse(firstWakeCheckIn.lastSeenAt)));
     await page.getByLabel('Wake schedule').selectOption('interval');
     const [fixedSave] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith(hardwarePath + '/wake-interval')),
@@ -1314,7 +1363,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const timelineResponse = await request.get(timelinePath);
     assert.equal(timelineResponse.headers()['cache-control'], 'no-store');
     const timeline = await timelineResponse.json();
-    assert(!JSON.stringify(timeline).includes(token));
+    for (const secret of [token, replacementToken]) assert(!JSON.stringify(timeline).includes(secret));
     const [sleepEntry, wakeEntry] = timeline.entries;
     assert.equal(sleepEntry.kind, 'check-in');
     assert.equal(sleepEntry.checkIn.nextWakeAt, afterSleepReport.nextWakeAt);
@@ -1362,9 +1411,11 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await wizard.getByText('Manual USB setup', { exact: true }).click();
     await wizard.getByRole('button', { name: 'Replace setup credential' }).click();
     const credentialDialog = page.getByRole('alertdialog', { name: 'Replace setup credential' });
+    await page.route('**' + hardwarePath, route => route.abort(), { times: 1 });
     await credentialDialog.getByRole('button', { name: 'Replace credential' }).click();
     await credentialDialog.waitFor({ state: 'hidden' });
     await page.getByLabel('USB setup command').waitFor();
+    await wizard.getByRole('alert').filter({ hasText: 'The setup credential is ready' }).waitFor();
     assert.equal((await post()).status(), 401);
     assert.equal((await (await request.get(hardwarePath)).json()).wakeComparison, null);
     const unpair = wizard.getByRole('button', { name: 'Unpair board' });
@@ -2169,12 +2220,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal((await request.get('/api/screens/' + customScreen.id)).status(), 404);
   assert.equal((await request.get('/images/' + customScreen.publicToken + '.png')).status(), 404);
 
-  const runsUrl = '/api/devices/' + device.id + '/runs';
-  const getLatest = async () => (await (await request.get(runsUrl)).json())[0];
-  const waitForRunAfter = async oldId => {
+  const getLatest = async (deviceId = device.id) =>
+    (await (await request.get('/api/devices/' + deviceId + '/runs')).json())[0];
+  const waitForRunAfter = async (oldId, deviceId) => {
     for (let attempt = 0; attempt < 40; attempt++) {
-      const latest = await getLatest();
-      if (latest.id !== oldId && latest.status === 'success') return latest.id;
+      const latest = await getLatest(deviceId);
+      if (latest?.status === 'success' && latest.id !== oldId) return latest.id;
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     assert.fail('Expected a scheduled render');
@@ -2192,22 +2243,32 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const hardwarePath = '/api/hardware/devices/' + device.id;
   const boardId = 'seeed-ee04';
   const { credential } = await save('POST', hardwarePath + '/credential', { boardId });
-  const reportWake = sleepSeconds => request.post('/api/firmware/v1/check-in', {
-    headers: { Authorization: 'Bearer ' + credential },
+  const reportWake = (sleepSeconds, boardCredential = credential) => request.post('/api/firmware/v1/check-in', {
+    headers: { Authorization: 'Bearer ' + boardCredential },
     data: { boardId, firmwareVersion: 'fixture', sleepSeconds },
   });
 
   assert((await reportWake(3600)).ok());
-  await save('PUT', '/api/devices/' + device.id, { scheduleCron: '*/2 * * * * *' });
-  await new Promise(resolve => setTimeout(resolve, 2500));
+  const probe = await save('POST', '/api/devices', { name: 'ZZ scheduler probe', enabled: false });
+  const probePath = '/api/devices/' + probe.id;
+  await save('POST', probePath + '/screens', { name: 'Probe', width: 400, height: 240, templateId: 'hub' });
+  await save('PUT', '/api/settings', { globalCron: '*/2 * * * * *' });
+  await save('PUT', '/api/devices/' + device.id, { scheduleMode: 'global' });
+  await save('PUT', probePath, { enabled: true });
+  // The scheduler visits the devices by name, so the probe proves it processed the target first.
+  const probeRun = await waitForRunAfter(undefined, probe.id);
   assert.equal((await getLatest()).id, latest, 'a future wake suppresses the fixed schedule');
+  await save('PUT', probePath, { scheduleMode: 'override', scheduleCron: '0 0 1 1 *', smartGeneration: true });
   assert((await reportWake(60)).ok());
   const upcoming = await (await request.get(hardwarePath)).json();
   assert.equal(upcoming.wakeComparison, null, 'an early sleep report revises the pending estimate');
   latest = await waitForRunAfter(latest);
   assert((await getLatest()).startedAt < upcoming.nextWakeAt);
-  await new Promise(resolve => setTimeout(resolve, 5500));
+  const { credential: probeCredential } = await save('POST', '/api/hardware/devices/' + probe.id + '/credential', { boardId });
+  assert((await reportWake(60, probeCredential)).ok());
+  await waitForRunAfter(probeRun, probe.id);
   assert.equal((await getLatest()).id, latest, 'the same estimate triggers only one generation');
+  await save('DELETE', probePath, {});
   const missedWake = new Date(Date.now() - 120_000).toISOString();
   const schedulerDb = new Database(path.join(config, 'inkstack.db'));
   try {

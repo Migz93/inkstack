@@ -140,9 +140,6 @@ export function updateSource(
 }
 
 export function deleteSource(id: string): boolean {
-  const db = getDb();
-  // Delete screen source links first
-  db.prepare('DELETE FROM screen_source_links WHERE source_id = ?').run(id);
-  const result = db.prepare('DELETE FROM sources WHERE id = ?').run(id);
+  const result = getDb().prepare('DELETE FROM sources WHERE id = ?').run(id);
   return result.changes > 0;
 }

@@ -36,6 +36,21 @@ test('iCal expands longstanding recurrence, cancellations, moves and all-day dat
   });
 });
 
+test('iCal keeps detached instances when a filtered calendar omits the master', () => {
+  const calendar = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Inkstack//Fixture//EN',
+    'BEGIN:VEVENT', 'UID:detached', 'RECURRENCE-ID:20260403T090000Z',
+    'DTSTART:20260403T150000Z', 'DTEND:20260403T160000Z', 'SUMMARY:Moved', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:detached', 'RECURRENCE-ID:20260404T090000Z',
+    'DTSTART:20260404T090000Z', 'STATUS:CANCELLED', 'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  assert.deepEqual(parseCalendar(calendar, 'Fixture', new Date('2026-04-01T12:00:00Z')), [{
+    title: 'Moved', start: '2026-04-03T15:00:00.000Z', end: '2026-04-03T16:00:00.000Z',
+    allDay: false, sourceName: 'Fixture', uid: 'detached',
+  }]);
+});
+
 test('weather providers send the correct units and return normalized conditions', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async url => {
     const request = new URL(url);
@@ -60,6 +75,15 @@ test('weather providers send the correct units and return normalized conditions'
     temperature: 12, temperatureUnit: '°C', humidity: 65, status: 'Clouds', windSpeed: 7.2, windSpeedUnit: 'km/h', windDirection: 180,
   });
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test('Open-Meteo reports heavy thunderstorms and preserves heavy hail', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    current: { weather_code: 97 }, daily: { weather_code: [99] },
+  }));
+  const config = { lat: 0, lon: 0, units: 'metric' };
+  assert.equal((await fetchMeteo(config)).status, 'Heavy Thunderstorm');
+  assert.equal((await forecastMeteo(config)).forecast.status, 'Thunderstorm with Heavy Hail');
 });
 
 test('weather providers keep missing values distinct from zero', async t => {
@@ -239,6 +263,25 @@ test('SMB connection validates server and share paths before opening the network
   await assert.rejects(testSmb({ ...config, share: 'one/two' }), /share name/);
   await assert.rejects(testSmb({ ...config, folder: 'one/../two' }), /subfolder/);
   await assert.rejects(testSmb({ ...config, password: '' }), /username and password/);
+});
+
+test('provider defaults ignore inherited properties with the same name', () => {
+  const manifest = { id: 'fixture', fields: [{ id: 'toString', label: 'Label', type: 'string', default: 'default' }] };
+  assert.deepEqual(resolveProviderConfig(manifest, {}), { config: { toString: 'default' } });
+  assert.deepEqual(resolveProviderConfig(manifest, { toString: 'explicit' }), { config: { toString: 'explicit' } });
+});
+
+test('plugin registration retains the first provider and template with a given ID', async () => {
+  const registry = await import('../dist/plugins/registry.js');
+  for (const [type, register, lookup] of [
+    ['provider', registry.registerProviderPlugin, registry.getProviderPlugin],
+    ['template', registry.registerTemplatePlugin, registry.getTemplatePlugin],
+  ]) {
+    const builtIn = { id: 'registry_fixture', type, isBuiltIn: true };
+    register(builtIn);
+    register({ ...builtIn, isBuiltIn: false });
+    assert.equal(lookup(builtIn.id), builtIn);
+  }
 });
 
 test('provider manifests reject reserved credential property names', async () => {

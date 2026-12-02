@@ -75,7 +75,7 @@ export function AddScreenDialog({ deviceId, templates, disabled, onCreated }: {
               </Button>
             </Dialog.Close>
           </div>
-          <form onSubmit={create} className="flex min-h-0 flex-col">
+          <form onSubmit={create} onChange={() => setError('')} className="flex min-h-0 flex-col">
             <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5">
               <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-4">
                 <div className="col-span-2 min-w-0 space-y-2 sm:col-span-1">

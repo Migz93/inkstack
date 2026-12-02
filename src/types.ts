@@ -79,6 +79,7 @@ export interface User {
   id: number;
   username: string;
   passwordHash: string;
+  sessionVersion: number;
   createdAt: string;
 }
 
@@ -159,16 +160,14 @@ export interface GlobalSettings {
 }
 
 // Session data
-export interface SessionData {
+export interface AuthenticatedUser {
   userId: number;
   username: string;
+  sessionVersion?: number;
 }
 
 declare module 'express-session' {
   interface SessionData {
-    user?: {
-      userId: number;
-      username: string;
-    };
+    user?: AuthenticatedUser;
   }
 }

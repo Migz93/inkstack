@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { csrfSynchronisedProtection, generateToken } from '../../auth/csrf.js';
-import { getUserByUsername } from '../../db/repos/usersRepo.js';
+import { startUserSession } from '../../auth/sessions.js';
+import { getUserById, getUserByUsername, updateUserPassword } from '../../db/repos/usersRepo.js';
 import { verifyPassword, hashPassword } from '../../auth/password.js';
 import { needsSetup, performSetup } from '../../auth/setupWizard.js';
-import { updateUserPassword, getUserById } from '../../db/repos/usersRepo.js';
 
 export const authRouter = Router();
 
@@ -69,13 +69,7 @@ authRouter.post('/login', passwordRequestLimit, async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  await new Promise<void>((resolve, reject) => {
-    req.session.regenerate(error => error ? reject(error) : resolve());
-  });
-  req.session.user = {
-    userId: user.id,
-    username: user.username,
-  };
+  await startUserSession(req, user);
 
   res.json({
     success: true,
@@ -138,7 +132,10 @@ authRouter.post('/change-password', passwordRequestLimit, async (req, res) => {
   }
 
   const newHash = await hashPassword(newPassword);
-  updateUserPassword(user.id, newHash);
+  if (!updateUserPassword(user, newHash)) {
+    return res.status(409).json({ error: 'Password changed in another session. Sign in again.' });
+  }
+  await startUserSession(req, { ...user, sessionVersion: user.sessionVersion + 1 });
 
   res.json({ success: true });
 });

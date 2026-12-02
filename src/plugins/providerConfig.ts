@@ -15,7 +15,8 @@ export function smbLogin(config: Record<string, unknown>) {
 export function resolveProviderConfig(manifest: ProviderManifest, input: Record<string, unknown>) {
   const config = { ...input };
   for (const field of manifest.fields) {
-    const value = config[field.id] ?? field.default;
+    const supplied = Object.hasOwn(config, field.id) ? config[field.id] : undefined;
+    const value = supplied ?? field.default;
     if (value === undefined || value === '') {
       if (field.required) return { error: field.label + ' is required' } as const;
       delete config[field.id];

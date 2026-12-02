@@ -44,12 +44,18 @@ export function parseCalendar(text, sourceName, now = new Date()) {
     });
   };
 
+  const masterUids = new Set();
   for (const component of components) {
-    if (component.hasProperty('recurrence-id') || !component.hasProperty('dtstart')) continue;
+    if (component.hasProperty('recurrence-id')) continue;
     const uid = component.getFirstPropertyValue('uid');
+    if (component.getFirstPropertyValue('status') === 'CANCELLED') {
+      masterUids.add(uid);
+      continue;
+    }
+    if (!component.hasProperty('dtstart')) continue;
+    masterUids.add(uid);
     const exceptions = exceptionsByUid.get(uid) ?? [];
     const event = new ICAL.Event(component, { exceptions });
-    if (component.getFirstPropertyValue('status') === 'CANCELLED') continue;
     if (!event.isRecurring()) {
       addEvent(event, event.startDate, event.endDate);
       continue;
@@ -75,5 +81,10 @@ export function parseCalendar(text, sourceName, now = new Date()) {
     }
   }
 
+  // Filtered exports may include a moved instance without the series master.
+  for (const [uid, exceptions] of exceptionsByUid) {
+    if (masterUids.has(uid)) continue;
+    for (const exception of exceptions) addEvent(exception, exception.startDate, exception.startDate && exception.endDate);
+  }
   return nextEvents.sort((a, b) => a.start.localeCompare(b.start));
 }

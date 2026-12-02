@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { boardServerAddress } from '../src/types/hardwareNetwork.ts';
 import { connectionStatus, formatUptime, timeAgo, wakeDifference, OFFLINE_AFTER_MS } from '../ui/src/lib/hardwareStatus.ts';
+
+test('board network setup rejects IPv4 loopback addresses across the whole range', () => {
+  assert.equal(boardServerAddress('http://127.0.0.1:9305'), undefined);
+  assert.equal(boardServerAddress('http://127.8.9.10:9305'), undefined);
+  assert.equal(boardServerAddress('http://127.1:9305'), undefined);
+  assert.equal(boardServerAddress('http://127.example.test:9305'), 'http://127.example.test:9305');
+  assert.equal(boardServerAddress('http://192.168.1.2:9305'), 'http://192.168.1.2:9305');
+});
 
 test('connection status distinguishes first pairing, current check-ins and an offline board', () => {
   const now = Date.parse('2026-01-01T12:00:00Z');
