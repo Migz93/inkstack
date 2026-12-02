@@ -153,7 +153,7 @@ export interface CheckIn {
   results: { outputId: string; screenId: string; status: DownloadStatus }[];
 }
 
-export function saveCheckIn(deviceId: string, input: CheckIn) {
+export function saveCheckIn(deviceId: string, input: CheckIn): number {
   const db = getDb();
   const now = Date.now();
   const reportedAt = new Date(now).toISOString();
@@ -185,4 +185,5 @@ export function saveCheckIn(deviceId: string, input: CheckIn) {
       report.run(result.status, reportedAt, deviceId, result.outputId, result.screenId);
     }
   })();
+  return now;
 }

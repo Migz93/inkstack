@@ -398,7 +398,8 @@ function sourceConfig(config: Record<string, unknown>, existing: Source | null) 
   }
   const resolved = { ...config };
   for (const field of secretFields(existing.providerId)) {
-    if (resolved[field] === undefined || resolved[field] === '') resolved[field] = openSourceCredential(existing, field);
+    const supplied = Object.hasOwn(resolved, field) ? resolved[field] : undefined;
+    if (supplied === undefined || supplied === '') resolved[field] = openSourceCredential(existing, field);
   }
   return resolved;
 }

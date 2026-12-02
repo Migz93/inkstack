@@ -227,10 +227,7 @@ export function updateScreen(id: string, input: UpdateScreenInput): Screen | nul
 }
 
 export function deleteScreen(id: string): boolean {
-  const db = getDb();
-  // Delete source links first
-  db.prepare('DELETE FROM screen_source_links WHERE screen_id = ?').run(id);
-  const result = db.prepare('DELETE FROM screens WHERE id = ?').run(id);
+  const result = getDb().prepare('DELETE FROM screens WHERE id = ?').run(id);
   return result.changes > 0;
 }
 

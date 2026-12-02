@@ -49,7 +49,7 @@ export function ChangePasswordForm({ initialFocus, onCancel, onSavingChange }: {
   }
 
   return (
-    <form onSubmit={handleChangePassword} className="space-y-4">
+    <form onSubmit={handleChangePassword} onChange={() => setError('')} className="space-y-4">
       {error && (
         <div role="alert" className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
           {error}

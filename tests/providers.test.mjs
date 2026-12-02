@@ -77,6 +77,15 @@ test('weather providers send the correct units and return normalized conditions'
   assert.equal(mock.mock.callCount(), 2);
 });
 
+test('Open-Meteo reports heavy thunderstorms and preserves heavy hail', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    current: { weather_code: 97 }, daily: { weather_code: [99] },
+  }));
+  const config = { lat: 0, lon: 0, units: 'metric' };
+  assert.equal((await fetchMeteo(config)).status, 'Heavy Thunderstorm');
+  assert.equal((await forecastMeteo(config)).forecast.status, 'Thunderstorm with Heavy Hail');
+});
+
 test('weather providers keep missing values distinct from zero', async t => {
   t.mock.method(globalThis, 'fetch', async url => Response.json(
     new URL(url).hostname === 'api.open-meteo.com'
@@ -254,6 +263,12 @@ test('SMB connection validates server and share paths before opening the network
   await assert.rejects(testSmb({ ...config, share: 'one/two' }), /share name/);
   await assert.rejects(testSmb({ ...config, folder: 'one/../two' }), /subfolder/);
   await assert.rejects(testSmb({ ...config, password: '' }), /username and password/);
+});
+
+test('provider defaults ignore inherited properties with the same name', () => {
+  const manifest = { id: 'fixture', fields: [{ id: 'toString', label: 'Label', type: 'string', default: 'default' }] };
+  assert.deepEqual(resolveProviderConfig(manifest, {}), { config: { toString: 'default' } });
+  assert.deepEqual(resolveProviderConfig(manifest, { toString: 'explicit' }), { config: { toString: 'explicit' } });
 });
 
 test('plugin registration retains the first provider and template with a given ID', async () => {

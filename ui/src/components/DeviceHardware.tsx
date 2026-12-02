@@ -150,9 +150,14 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
         deviceId, manualBoard.id, manualPanel.id, connection?.dailyWake ? undefined : setupWake,
       );
       setCredential(credential);
-      const paired = await api.getHardware(deviceId);
-      receiveConnection(paired);
-      setWizard(current => current && { ...current, connection: paired });
+      try {
+        const paired = await api.getHardware(deviceId);
+        receiveConnection(paired);
+        setWizard(current => current && { ...current, connection: paired });
+      } catch {
+        setManualError('The setup credential is ready. Inkstack could not refresh board status.');
+        setPollError(true);
+      }
     } finally {
       setBusy(false);
     }

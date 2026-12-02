@@ -380,6 +380,7 @@ function SourceUsageDialog({ source, onClose, restoreFocus }: {
 
 export function SourcesPage() {
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [sources, setSources] = useState<Source[]>([]);
   const [plugins, setPlugins] = useState<ProviderPlugin[]>([]);
   const [loading, setLoading] = useState(true);
@@ -410,8 +411,9 @@ export function SourcesPage() {
       setSources(sourcesData);
       setPlugins(pluginsData);
       setError('');
+      setLoadError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load sources.');
+      setLoadError(err instanceof Error ? err.message : 'Could not load sources.');
     } finally {
       setLoading(false);
     }
@@ -447,9 +449,13 @@ export function SourcesPage() {
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      {loadError && <div className="flex flex-wrap items-center gap-3">
+        <p role="alert" className="text-destructive">{loadError}</p>
+        <Button variant="outline" onClick={() => { setLoading(true); void loadData(); }}>Try again</Button>
+      </div>}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Sources</h1>
-        <Button id="add-source" ref={addButton} aria-haspopup="dialog" onClick={openAdd} disabled={mutating}>
+        <Button id="add-source" ref={addButton} aria-haspopup="dialog" onClick={openAdd} disabled={mutating || (!!loadError && plugins.length === 0)}>
           <Plus className="mr-2 h-4 w-4" aria-hidden />
           Add Source
         </Button>
@@ -462,7 +468,7 @@ export function SourcesPage() {
         restoreFocus={() => restoreFocus(usage.trigger)} />}
       {confirmationDialog}
 
-      {sources.length === 0 ? (
+      {sources.length === 0 ? !loadError && (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="mb-4 text-muted-foreground">No sources configured yet</p>

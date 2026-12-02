@@ -26,7 +26,8 @@ export function boardServerAddress(value: string): string | undefined {
     const url = new URL(trimmed);
     if (url.protocol !== 'http:' || url.pathname !== '/' || url.search || url.hash ||
         url.username || url.password || url.origin.length > 200 ||
-        ['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '[::]'].includes(url.hostname)) return;
+        /^127(?:\.\d{1,3}){3}$/.test(url.hostname) ||
+        ['localhost', '[::1]', '0.0.0.0', '[::]'].includes(url.hostname)) return;
     return url.origin;
   } catch {
     return;
