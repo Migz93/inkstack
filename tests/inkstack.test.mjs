@@ -695,7 +695,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert(desktopClockBounds.x > desktopCalendarBounds.x);
   const disableSource = calendarCard.getByRole('button', { name: 'Disable source: Test Calendar' });
   const enableSource = calendarCard.getByRole('button', { name: 'Enable source: Test Calendar' });
-  await disableSource.click();
+  await calendarTitle.click();
+  await page.route('**/api/plugins/providers', route => route.fulfill({ status: 503, json: { error: 'Could not refresh providers' } }), { times: 1 });
+  await calendarEditor.getByRole('button', { name: 'Save source' }).click();
+  await calendarEditor.waitFor({ state: 'hidden' });
+  const retrySources = page.getByRole('button', { name: 'Try again' });
+  await retrySources.waitFor();
+  const toggle = Promise.withResolvers();
+  await page.route('**/api/sources/' + source.id, async route => {
+    await toggle.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await disableSource.click();
+    assert(await retrySources.isDisabled());
+  } finally {
+    toggle.resolve();
+  }
+  await enableSource.waitFor();
+  await retrySources.click();
   await enableSource.waitFor();
   assert.equal((await (await request.get('/api/sources/' + source.id)).json()).enabled, false);
   await enableSource.click();

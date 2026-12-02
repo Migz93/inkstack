@@ -39,8 +39,12 @@ async function embedHubPhotoSelection(selection: ImageSelectionData) {
   return { photos: available, fit };
 }
 
-async function getBrowser(): Promise<Browser> {
+function assertRendererRunning(): void {
   if (shuttingDown) throw new Error('Renderer is shutting down');
+}
+
+async function getBrowser(): Promise<Browser> {
+  assertRendererRunning();
   if (browser?.isConnected()) return browser;
   if (!launch) {
     if (browser) console.warn('Render browser disconnected. Starting a replacement.');
@@ -70,7 +74,7 @@ interface RenderScreenResult {
 }
 
 export async function renderScreen(templateId: string, model: RenderModel): Promise<RenderScreenResult> {
-  const activeBrowser = await getBrowser();
+  assertRendererRunning();
   const template = getTemplatePlugin(templateId);
   if (!template?.enabled) throw new Error('Template is missing or disabled');
 
@@ -98,6 +102,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const font = (await discoverFonts()).find(candidate => candidate.name === model.fontFamily);
   const fontBase64 = font ? (await readFile(font.path)).toString('base64') : null;
   const { width, height } = model.screen;
+  const activeBrowser = await getBrowser();
   const page = await activeBrowser.newPage({
     viewport: { width, height }, locale, timezoneId: resolveAppTimezone(app),
   });

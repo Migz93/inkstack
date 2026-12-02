@@ -451,7 +451,7 @@ export function SourcesPage() {
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {loadError && <div className="flex flex-wrap items-center gap-3">
         <p role="alert" className="text-destructive">{loadError}</p>
-        <Button variant="outline" onClick={() => { setLoading(true); void loadData(); }}>Try again</Button>
+        <Button variant="outline" disabled={mutating} onClick={() => { setLoading(true); void loadData(); }}>Try again</Button>
       </div>}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Sources</h1>
