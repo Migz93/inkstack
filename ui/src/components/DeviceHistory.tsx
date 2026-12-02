@@ -132,13 +132,23 @@ export function DeviceHistory({ deviceId, screens }: { deviceId: string; screens
 
   useEffect(() => {
     const controller = new AbortController();
+    let refreshTimer: number | undefined;
     void api.getDeviceHistoryTimeline(deviceId, page, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setHistory(result); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setHistory(result);
+        if (result.refreshAfterMs !== undefined) {
+          refreshTimer = window.setTimeout(() => setRetry(value => value + 1), result.refreshAfterMs);
+        }
+      })
       .catch(error => {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load history.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(refreshTimer);
+    };
   }, [deviceId, page, retry]);
 
   function changePage(next: number) {

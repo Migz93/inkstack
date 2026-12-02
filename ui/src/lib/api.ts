@@ -299,6 +299,7 @@ export interface BoardCheckIn {
 }
 
 export interface HistoryTimeline {
+  refreshAfterMs?: number;
   page: number;
   pageSize: number;
   total: number;

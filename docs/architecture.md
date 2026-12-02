@@ -86,8 +86,10 @@ the telemetry recorded when the board contacted Inkstack. When consecutive
 wake and sleep reports match by uptime, History combines them in one row
 with the first check-in time and the next wake estimate. The latest wake
 report with uptime is held for up to two minutes to allow the sleep report
-to arrive. Unmatched reports remain available. A first check-in that matches
-a pending wake records the estimate for timing comparison.
+to arrive. While the timeline has a pending report, the open History tab
+refreshes to show the completed cycle or the standalone report when the wait
+expires. A first check-in that matches a pending wake records the estimate for
+timing comparison.
 
 Board history belongs to the Inkstack device and survives unpairing. Inkstack
 deletes it when the device is deleted. Upgrades preserve the previously

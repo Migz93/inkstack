@@ -1344,7 +1344,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const dailyResponse = await (await post()).json();
     const firstWakeCheckIn = await (await request.get(hardwarePath)).json();
     assert.deepEqual(firstWakeCheckIn.wakeComparison, { expectedAt: planned, checkedInAt: firstWakeCheckIn.lastSeenAt });
-    const whileAwake = await (await request.get(timelinePath)).json();
+    const { refreshAfterMs, ...whileAwake } = await (await request.get(timelinePath)).json();
+    assert(refreshAfterMs > 0 && refreshAfterMs <= 5000);
     assert.deepEqual(whileAwake, beforeWake, 'the first report waits for the sleep report in History');
     assert.equal(dailyResponse.wakeIntervalSeconds,
       dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, Date.parse(firstWakeCheckIn.lastSeenAt)));
@@ -1412,12 +1413,20 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       };
     });
     const isTimelineRequest = url => url.pathname === timelinePath;
-    await page.route(isTimelineRequest, route => route.fulfill({
-      json: { ...timeline, entries: [{ ...cycleEntry, checkIn: {
-        ...cycleEntry.checkIn, wakeCheckInAt: sameDay.wake, expectedWakeAt: sameDay.expected, nextWakeAt: sameDay.next,
-      } }] },
-    }));
+    let timelineRequests = 0;
+    await page.route(isTimelineRequest, route => {
+      timelineRequests++;
+      return route.fulfill({
+        json: timelineRequests === 1 ? { ...beforeWake, refreshAfterMs: 250 } : {
+          ...timeline, entries: [{ ...cycleEntry, checkIn: {
+            ...cycleEntry.checkIn, wakeCheckInAt: sameDay.wake, expectedWakeAt: sameDay.expected, nextWakeAt: sameDay.next,
+          } }],
+        },
+      });
+    });
     await page.getByRole('tab', { name: 'History' }).click();
+    await wakeRow.locator(`summary time[datetime="${sameDay.wake}"]`).waitFor();
+    assert.equal(timelineRequests, 2, 'History refreshes while a board report is pending');
     await wakeRow.locator('summary').click();
     await wakeRow.getByText('40m 7s early', { exact: true }).waitFor();
     const expectedWake = wakeRow.getByText('Expected Wake', { exact: true }).locator('..');
