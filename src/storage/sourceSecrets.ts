@@ -194,12 +194,9 @@ export function openSourceConfig(source: SourceConfig): Record<string, unknown> 
 }
 
 export function redactSourceConfig(source: SourceConfig): Record<string, unknown> {
-  const config = { ...source.config };
-  for (const field of secretFields(source.providerId)) delete config[field];
-  for (const [field, value] of Object.entries(config)) {
-    if (isEnvelope(value)) delete config[field];
-  }
-  return config;
+  const secretNames = new Set(secretFields(source.providerId));
+  return Object.fromEntries(Object.entries(source.config).filter(([field, value]) =>
+    !secretNames.has(field) && !isEnvelope(value)));
 }
 
 function importLegacyKey(sources: SourceConfig[]): Buffer | undefined {

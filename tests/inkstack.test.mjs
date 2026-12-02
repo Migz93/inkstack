@@ -22,6 +22,21 @@ test('restoring a plaintext SMB password requires the migration-capable release'
   );
 });
 
+test('redaction omits declared secrets and stored credential envelopes', async () => {
+  const { registerProviderPlugin } = await import('../dist/plugins/registry.js');
+  const { redactSourceConfig } = await import('../dist/storage/sourceSecrets.js');
+  const providerId = 'redaction_fixture';
+  registerProviderPlugin({
+    id: providerId,
+    manifest: { fields: [{ id: 'declaredCredential', type: 'secret' }] },
+  });
+  const encrypted = { version: 2, iv: 'fixture', tag: 'fixture', data: 'fixture' };
+  const config = { ordinary: false, count: 0, declaredCredential: 'example', legacyCredential: encrypted };
+  assert.deepEqual(redactSourceConfig({ id: 'fixture', providerId, config }), { ordinary: false, count: 0 });
+  assert.equal(config.declaredCredential, 'example');
+  assert.equal(config.legacyCredential, encrypted);
+});
+
 test('font migration replaces retired selections and preserves other font stacks', async () => {
   const db = new Database(':memory:');
   try {
@@ -215,6 +230,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert(repeatLogin.ok());
   const refreshedSession = await signedInCookie();
   assert(originalSession && refreshedSession && refreshedSession !== originalSession);
+  const unverifiedPasswordChange = await context.request.post('/auth/change-password', {
+    data: { currentPassword: password, newPassword: 'unused-fixture-password' },
+  });
+  assert.equal(unverifiedPasswordChange.status(), 403);
   const staleToken = await context.request.post('/api/devices', {
     data: { name: 'Old token fixture' },
     headers: { 'X-CSRF-Token': oldToken },
