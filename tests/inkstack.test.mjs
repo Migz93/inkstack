@@ -1391,7 +1391,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await wakeRow.getByText('Board Voltage', { exact: true }).waitFor();
     assert.equal(await wakeRow.getByText('Sleep reported', { exact: true }).count(), 0);
     assert.equal(await wakeRow.getByText('Check-in is recorded over Wi-Fi', { exact: false }).count(), 0);
-    await wakeRow.getByText('Wake Timing', { exact: true }).waitFor();
+    await wakeRow.getByText('Expected Wake', { exact: true }).waitFor();
     await wakeRow.getByText(/ early$/).waitFor();
     const expectedNextWake = await page.evaluate(timestamp => new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium', timeStyle: 'medium',
@@ -1420,6 +1420,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByRole('tab', { name: 'History' }).click();
     await wakeRow.locator('summary').click();
     await wakeRow.getByText('40m 7s early', { exact: true }).waitFor();
+    const expectedWake = wakeRow.getByText('Expected Wake', { exact: true }).locator('..');
+    assert.deepEqual(await expectedWake.locator('dd').allTextContents(),
+      [sameDay.expectedLabel, '40m 7s early']);
     assert.deepEqual(await wakeRow.locator('time').allTextContents().then(values => values.slice(1)),
       [sameDay.expectedLabel, sameDay.nextLabel]);
     await page.getByRole('tab', { name: 'Hardware' }).click();

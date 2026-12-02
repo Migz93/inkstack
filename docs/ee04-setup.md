@@ -128,8 +128,9 @@ The Hardware tab shows connection status separately from image delivery:
 In **History**, each **Board Check-In** row shows when the board first
 checked in. Expand it to see the wake schedule, uptime, board voltage and
 Wi-Fi signal.
-**Wake Timing** shows how early or late the first check-in was compared with
-the expected time. Same-day wake times share the date in the row heading.
+**Expected Wake** shows the time the board was expected to wake, followed by
+how early or late it first checked in. Same-day wake times share the date in
+the row heading.
 Hardware flags overdue pending wakes.
 
 After updating the panel, the board reports that it is going to sleep.

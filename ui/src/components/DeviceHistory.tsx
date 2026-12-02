@@ -89,11 +89,11 @@ function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
           {expectedWakeAt && (
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Wake Timing</dt>
-              <dd className="text-base font-semibold capitalize">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
-              <dd className="text-muted-foreground">
-                Expected at <HistoryTime timestamp={expectedWakeAt} sameDayAs={firstCheckInAt} />
+              <dt className="text-muted-foreground">Expected Wake</dt>
+              <dd className="text-base font-semibold">
+                <HistoryTime timestamp={expectedWakeAt} sameDayAs={firstCheckInAt} />
               </dd>
+              <dd className="text-muted-foreground capitalize">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
             </div>
           )}
           <div className="space-y-1">
