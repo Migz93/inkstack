@@ -48,6 +48,12 @@ Node major aligned with `.nvmrc` and review base-image changes through the
 
 ## Live replacement and verification
 
+For implementation work, replace the live Inkstack rebuild by default after
+the required checks and disposable smoke test pass. Use the exact tested image
+ID. Stop at validation when the maintainer asks to skip deployment or a
+required check fails or remains incomplete. Documentation-only and review-only
+work stays at validation.
+
 Before replacing the live rebuild, smoke-test the exact candidate image using
 [disposable storage](../TESTING.md#docker-smoke-test). Create a private
 `Live recovery` record before stopping the rebuild.
