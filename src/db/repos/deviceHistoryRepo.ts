@@ -28,7 +28,8 @@ const visibleCheckIns = `WITH reports AS (
     LEAD(id) OVER report_order AS following_id
   FROM cycles WINDOW report_order AS (ORDER BY reported_at, id)
 ), visible_check_ins AS (
-  SELECT id, reported_at, wake_id FROM entries
+  SELECT id, CASE WHEN wake_id IS NOT NULL THEN previous_reported_at ELSE reported_at END AS event_at,
+    wake_id FROM entries
   WHERE following_wake_id IS NOT id
     AND (next_wake_at IS NOT NULL OR following_id IS NOT NULL
       OR uptime_seconds IS NULL OR reported_at <= @pendingAfter)
@@ -46,7 +47,7 @@ export function getDeviceHistoryTimeline(deviceId: string, requestedPage: number
     const refs = db.prepare(visibleCheckIns + ` SELECT 'generation' AS kind, id, started_at AS event_at,
       NULL AS wakeId FROM runs WHERE device_id = @deviceId
       UNION ALL
-      SELECT 'check-in', id, reported_at, wake_id FROM visible_check_ins
+      SELECT 'check-in', id, event_at, wake_id FROM visible_check_ins
       ORDER BY event_at DESC, kind, id DESC LIMIT @limit OFFSET @offset`)
       .all({ ...scope, limit: HISTORY_PAGE_SIZE, offset: (page - 1) * HISTORY_PAGE_SIZE }) as EventRef[];
     // The count, page of IDs and corresponding records come from the same SQLite snapshot.

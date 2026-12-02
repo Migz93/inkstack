@@ -1382,10 +1382,15 @@ test('admin can publish a screen and a failed render preserves the current PNG',
 
     await page.getByRole('tab', { name: 'History' }).click();
     const wakeRow = page.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
-    await wakeRow.locator('summary').click();
-    await wakeRow.getByText('First check-in for that wake', { exact: true }).waitFor();
-    await wakeRow.getByText('Sleep reported', { exact: true }).waitFor();
-    await wakeRow.getByText('Next expected wake', { exact: true }).waitFor();
+    const summary = wakeRow.locator('summary');
+    await summary.getByText('Board Check-In', { exact: true }).waitFor();
+    assert.equal(await summary.locator('time').getAttribute('datetime'), firstWakeCheckIn.lastSeenAt);
+    await summary.click();
+    await wakeRow.getByText('Next Expected Wake', { exact: true }).waitFor();
+    await wakeRow.getByText('Uptime', { exact: true }).waitFor();
+    await wakeRow.getByText('Board Voltage', { exact: true }).waitFor();
+    assert.equal(await wakeRow.getByText('Sleep reported', { exact: true }).count(), 0);
+    assert.equal(await wakeRow.getByText('Check-in is recorded over Wi-Fi', { exact: false }).count(), 0);
     await wakeRow.getByText(/possible reset or early wake/).waitFor();
     await wakeRow.getByText('-61 dBm', { exact: true }).waitFor();
     await wakeRow.getByText('5s', { exact: true }).waitFor();
@@ -1489,7 +1494,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     combinedEntries.push(...(await (await request.get(timelinePath + '?page=' + number)).json()).entries);
   }
   assert.equal(combinedEntries.length, timeline.total);
-  const timestamps = combinedEntries.map(entry => entry.kind === 'generation' ? entry.run.startedAt : entry.checkIn.reportedAt);
+  const timestamps = combinedEntries.map(entry => entry.kind === 'generation'
+    ? entry.run.startedAt : entry.checkIn.wakeCheckInAt ?? entry.checkIn.reportedAt);
   assert.deepEqual(timestamps, [...timestamps].sort().reverse());
   const archiveIndex = combinedEntries.findIndex(entry => entry.kind === 'generation' && entry.run.id === newestAgenda.id);
   assert(archiveIndex >= 0);
@@ -1531,7 +1537,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const archivePath = await archiveImage.getAttribute('src');
   assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), 'none');
   assert.equal(await previewDialog.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
-  assert.equal(await previewDialog.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), archivePath);
+  assert.equal(await previewDialog.getByRole('link', { name: 'Open Original PNG' }).getAttribute('href'), archivePath);
   const archiveResponse = await request.get(archivePath);
   assert.deepEqual(await archiveResponse.body(), png);
   assert.equal((await fetch('http://127.0.0.1:' + port + archivePath)).status, 401);
@@ -2195,7 +2201,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const rotatedImage = rotatedArchive.getByRole('img', { name: 'Archived PNG for Fixture screen' });
     assert.equal(await rotatedImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
     assert.equal(await rotatedArchive.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
-    const originalPath = await rotatedArchive.getByRole('link', { name: 'Open original PNG' }).getAttribute('href');
+    const originalPath = await rotatedArchive.getByRole('link', { name: 'Open Original PNG' }).getAttribute('href');
     assert.deepEqual(await (await request.get(originalPath)).body(), flippedPng);
   } finally {
     await historyView.close();

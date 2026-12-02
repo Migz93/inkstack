@@ -45,9 +45,9 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
   const status = hasWarnings ? 'warning' : run.status;
 
   return (
-    <HistoryRow title="Image generation" timestamp={run.startedAt} status={
+    <HistoryRow title="Image Generation" timestamp={run.startedAt} status={
       <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusColors[status]}`}>
-        {hasWarnings ? 'With warnings' : run.status}
+        {hasWarnings ? 'With Warnings' : run.status}
       </span>
     }>
       {run.errorMessage && <p className={`break-words ${hasWarnings ? 'text-foreground' : 'text-destructive'}`}>{run.errorMessage}</p>}
@@ -61,7 +61,7 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
                 src={archive} rotated={run.previewRotations[screenId]}
                 imageAlt={`Archived PNG for ${name}`}
                 footer={<a className="inline-flex items-center underline underline-offset-4 touch-ui:min-h-11" href={archive} target="_blank" rel="noreferrer">
-                  Open original PNG
+                  Open Original PNG
                 </a>}
                 description={<span className="block text-sm text-muted-foreground"><HistoryTime timestamp={run.startedAt} /></span>}
                 trigger={<button type="button" className="min-w-0 break-words text-left font-medium underline underline-offset-4 touch-ui:min-h-11">
@@ -79,22 +79,25 @@ function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
   const { reportedAt, wakeCheckInAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
   const firstCheckInAt = wakeCheckInAt ?? reportedAt;
   return (
-    <HistoryRow title="Board check-in" timestamp={reportedAt}>
-      <dl className="grid gap-3 break-words sm:grid-cols-2 lg:grid-cols-3">
-        <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
-        <div><dt className="text-muted-foreground">Wi-Fi signal</dt><dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd></div>
-        <div><dt className="text-muted-foreground">Uptime at check-in</dt><dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd></div>
-        {(wakeCheckInAt || expectedWakeAt) &&
-          <div><dt className="text-muted-foreground">First check-in for that wake</dt><dd><HistoryTime timestamp={firstCheckInAt} /></dd></div>}
-        {nextWakeAt &&
-          <div><dt className="text-muted-foreground">Sleep reported</dt><dd><HistoryTime timestamp={reportedAt} /></dd></div>}
-        <div><dt className="text-muted-foreground">Next expected wake</dt><dd>{nextWakeAt ? <HistoryTime timestamp={nextWakeAt} /> : 'No estimate reported'}</dd></div>
-        {expectedWakeAt && <>
-          <div><dt className="text-muted-foreground">Previous expected wake</dt><dd><HistoryTime timestamp={expectedWakeAt} /></dd></div>
-          <div><dt className="text-muted-foreground">Difference</dt><dd>{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd></div>
-        </>}
+    <HistoryRow title="Board Check-In" timestamp={firstCheckInAt}>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3 break-words tabular-nums">
+        <div>
+          <dt className="text-muted-foreground">Next Expected Wake</dt>
+          <dd>{nextWakeAt ? <HistoryTime timestamp={nextWakeAt} /> : 'No estimate reported'}</dd>
+        </div>
+        {expectedWakeAt && (
+          <div>
+            <dt className="text-muted-foreground">Previous Expected Wake</dt>
+            <dd><HistoryTime timestamp={expectedWakeAt} /></dd>
+            <dd className="text-muted-foreground">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
+          </div>
+        )}
       </dl>
-      {expectedWakeAt && <p className="text-muted-foreground">Check-in is recorded over Wi-Fi, so the difference includes connection time.</p>}
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 border-t pt-2 break-words tabular-nums">
+        <div><dt className="text-muted-foreground">Uptime</dt><dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd></div>
+        <div><dt className="text-muted-foreground">Board Voltage</dt><dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
+        <div><dt className="text-muted-foreground">Wi-Fi Signal</dt><dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd></div>
+      </dl>
     </HistoryRow>
   );
 }
