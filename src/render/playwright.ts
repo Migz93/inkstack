@@ -20,6 +20,7 @@ const IMAGE_TYPES: Record<string, string> = {
 };
 let browser: Browser | undefined;
 let launch: Promise<Browser> | undefined;
+let shuttingDown = false;
 
 async function embedImages(data: unknown): Promise<unknown> {
   if (Array.isArray(data)) return Promise.all(data.map(embedImages));
@@ -38,7 +39,8 @@ async function embedHubPhotoSelection(selection: ImageSelectionData) {
   return { photos: available, fit };
 }
 
-export async function initializePlaywright(): Promise<Browser> {
+async function getBrowser(): Promise<Browser> {
+  if (shuttingDown) throw new Error('Renderer is shutting down');
   if (browser?.isConnected()) return browser;
   if (!launch) {
     if (browser) console.warn('Render browser disconnected. Starting a replacement.');
@@ -50,7 +52,13 @@ export async function initializePlaywright(): Promise<Browser> {
   return launch;
 }
 
+export function initializePlaywright(): Promise<Browser> {
+  shuttingDown = false;
+  return getBrowser();
+}
+
 export async function shutdownPlaywright(): Promise<void> {
+  shuttingDown = true;
   await launch?.catch(() => undefined);
   await browser?.close();
   browser = undefined;
@@ -62,6 +70,7 @@ interface RenderScreenResult {
 }
 
 export async function renderScreen(templateId: string, model: RenderModel): Promise<RenderScreenResult> {
+  const activeBrowser = await getBrowser();
   const template = getTemplatePlugin(templateId);
   if (!template?.enabled) throw new Error('Template is missing or disabled');
 
@@ -89,7 +98,6 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const font = (await discoverFonts()).find(candidate => candidate.name === model.fontFamily);
   const fontBase64 = font ? (await readFile(font.path)).toString('base64') : null;
   const { width, height } = model.screen;
-  const activeBrowser = await initializePlaywright();
   const page = await activeBrowser.newPage({
     viewport: { width, height }, locale, timezoneId: resolveAppTimezone(app),
   });

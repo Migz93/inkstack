@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 
 test('the renderer replaces a disconnected browser once for concurrent callers', async t => {
-  const { initializePlaywright, shutdownPlaywright } = await import('../dist/render/playwright.js');
+  const { initializePlaywright, renderScreen, shutdownPlaywright } = await import('../dist/render/playwright.js');
   t.after(shutdownPlaywright);
   const launch = t.mock.method(chromium, 'launch', chromium.launch.bind(chromium));
   const first = await initializePlaywright();
@@ -13,6 +13,9 @@ test('the renderer replaces a disconnected browser once for concurrent callers',
   assert(second.isConnected());
   assert.notEqual(second, first);
   assert.equal(second, shared);
+  const shutdown = shutdownPlaywright();
+  await assert.rejects(renderScreen('unused', {}), /Renderer is shutting down/);
+  await shutdown;
   assert.equal(launch.mock.callCount(), 2);
 });
 
