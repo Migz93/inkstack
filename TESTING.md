@@ -66,6 +66,7 @@ iOS Safari and Android Chrome on a phone when validating mobile UI changes.
 | [USB](tests/usb-firmware.test.mjs) and [hardware status](tests/hardware-status.test.mjs) | Serial timeouts, acknowledgements, port release, diagnostic redaction and connection status |
 | [Daily wake](tests/daily-wake.test.mjs) | Local calendar scheduling and daylight saving transitions |
 | [Providers](tests/providers.test.mjs) and [templates](tests/templates.test.mjs) | Local fixtures, mocked external data and Chromium rendering of Hub and Calendar |
+| [Browser API client](tests/api-client.test.mjs) | Request cancellation while sharing a CSRF token request |
 | [Development launcher](.devcontainer/test_manage.py) | Container lifecycle and ownership safeguards |
 
 To enable the authenticated SMB test, build the disposable Samba fixture

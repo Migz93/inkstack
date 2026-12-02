@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { tsImport } from 'tsx/esm/api';
+
+const { api } = await tsImport('../ui/src/lib/api.ts', import.meta.url);
+
+test('a write can time out while another write waits for the shared CSRF token', { timeout: 2000 }, async t => {
+  const first = new AbortController();
+  const second = new AbortController();
+  const signals = [first.signal, second.signal].values();
+  t.mock.method(AbortSignal, 'timeout', () => signals.next().value);
+
+  const { promise, resolve } = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/auth/csrf-token') {
+      assert.equal(options.signal, undefined);
+      return promise;
+    }
+    assert.equal(url, '/api/hardware/setup-defaults/password');
+    assert.deepEqual(JSON.parse(options.body), { ssid: 'Second Wi-Fi' });
+    assert.equal(options.headers.get('X-CSRF-Token'), 'fixture-token');
+    assert.equal(options.signal, second.signal);
+    return Response.json({ password: 'fixture-password' });
+  });
+
+  const timedOut = api.getHardwareSetupPassword('First Wi-Fi');
+  const stillWaiting = api.getHardwareSetupPassword('Second Wi-Fi');
+  const reason = new DOMException('Request timed out', 'TimeoutError');
+  first.abort(reason);
+  try {
+    await assert.rejects(timedOut, error => error === reason);
+    assert.equal(fetch.mock.callCount(), 1);
+  } finally {
+    resolve(Response.json({ token: 'fixture-token' }));
+  }
+  assert.deepEqual(await stillWaiting, { password: 'fixture-password' });
+  assert.equal(fetch.mock.callCount(), 2);
+});

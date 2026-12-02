@@ -12,11 +12,19 @@ export class ApiError extends Error {
 
 let csrfRequest: Promise<string> | undefined;
 
-function requestCsrfToken(): Promise<string> {
-  csrfRequest ??= fetchApi<{ token: string }>('/auth/csrf-token', { cache: 'no-store' })
+function requestCsrfToken(signal?: AbortSignal | null): Promise<string> {
+  signal?.throwIfAborted();
+  const pending = csrfRequest ??= fetchApi<{ token: string }>('/auth/csrf-token', { cache: 'no-store' })
     .then(({ token }) => token)
     .finally(() => { csrfRequest = undefined; });
-  return csrfRequest;
+  if (!signal) return pending;
+
+  // Stop waiting for this caller while the shared request serves other writes.
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    void pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }
 
 async function fetchApi<T>(
@@ -27,7 +35,7 @@ async function fetchApi<T>(
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const method = options.method?.toUpperCase() ?? 'GET';
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    headers.set('X-CSRF-Token', await requestCsrfToken());
+    headers.set('X-CSRF-Token', await requestCsrfToken(options.signal));
   }
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
