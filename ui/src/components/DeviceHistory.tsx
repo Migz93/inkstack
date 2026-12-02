@@ -6,6 +6,7 @@ import { ImagePreviewDialog } from './ImagePreviewDialog';
 import { Button } from './ui/button';
 
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+const formatTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 const statusColors = {
   success: 'bg-success/10 text-success',
   failed: 'bg-destructive/10 text-destructive',
@@ -13,8 +14,12 @@ const statusColors = {
   warning: 'bg-warning/10 text-warning',
 };
 
-function HistoryTime({ timestamp }: { timestamp: string }) {
-  return <time dateTime={timestamp}>{formatDate.format(new Date(timestamp))}</time>;
+function HistoryTime({ timestamp, sameDayAs }: { timestamp: string; sameDayAs?: string }) {
+  const date = new Date(timestamp);
+  const formatter = sameDayAs && date.toDateString() === new Date(sameDayAs).toDateString()
+    ? formatTime
+    : formatDate;
+  return <time dateTime={timestamp}>{formatter.format(date)}</time>;
 }
 
 function HistoryRow({ title, timestamp, status, children }: {
@@ -80,24 +85,39 @@ function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
   const firstCheckInAt = wakeCheckInAt ?? reportedAt;
   return (
     <HistoryRow title="Board Check-In" timestamp={firstCheckInAt}>
-      <dl className="flex flex-wrap gap-x-8 gap-y-3 break-words tabular-nums">
-        <div>
-          <dt className="text-muted-foreground">Next Expected Wake</dt>
-          <dd>{nextWakeAt ? <HistoryTime timestamp={nextWakeAt} /> : 'No estimate reported'}</dd>
-        </div>
-        {expectedWakeAt && (
-          <div>
-            <dt className="text-muted-foreground">Previous Expected Wake</dt>
-            <dd><HistoryTime timestamp={expectedWakeAt} /></dd>
-            <dd className="text-muted-foreground">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
+      <div className="space-y-5 pt-3 pb-2 tabular-nums">
+        <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          {expectedWakeAt && (
+            <div className="space-y-1">
+              <dt className="text-muted-foreground">Wake Timing</dt>
+              <dd className="text-base font-semibold capitalize">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
+              <dd className="text-muted-foreground">
+                Expected at <HistoryTime timestamp={expectedWakeAt} sameDayAs={firstCheckInAt} />
+              </dd>
+            </div>
+          )}
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Next Expected Wake</dt>
+            <dd className="text-base font-semibold">
+              {nextWakeAt ? <HistoryTime timestamp={nextWakeAt} sameDayAs={firstCheckInAt} /> : 'No estimate reported'}
+            </dd>
           </div>
-        )}
-      </dl>
-      <dl className="flex flex-wrap gap-x-8 gap-y-2 border-t pt-2 break-words tabular-nums">
-        <div><dt className="text-muted-foreground">Uptime</dt><dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd></div>
-        <div><dt className="text-muted-foreground">Board Voltage</dt><dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
-        <div><dt className="text-muted-foreground">Wi-Fi Signal</dt><dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd></div>
-      </dl>
+        </dl>
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 border-t pt-5 sm:grid-cols-3">
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Uptime</dt>
+            <dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Board Voltage</dt>
+            <dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Wi-Fi Signal</dt>
+            <dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd>
+          </div>
+        </dl>
+      </div>
     </HistoryRow>
   );
 }

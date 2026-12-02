@@ -1391,10 +1391,39 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await wakeRow.getByText('Board Voltage', { exact: true }).waitFor();
     assert.equal(await wakeRow.getByText('Sleep reported', { exact: true }).count(), 0);
     assert.equal(await wakeRow.getByText('Check-in is recorded over Wi-Fi', { exact: false }).count(), 0);
-    await wakeRow.getByText(/possible reset or early wake/).waitFor();
+    await wakeRow.getByText('Wake Timing', { exact: true }).waitFor();
+    await wakeRow.getByText(/ early$/).waitFor();
+    const expectedNextWake = await page.evaluate(timestamp => new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'medium',
+    }).format(new Date(timestamp)), afterSleepReport.nextWakeAt);
+    assert.equal(await wakeRow.locator('time').last().textContent(), expectedNextWake);
     await wakeRow.getByText('-61 dBm', { exact: true }).waitFor();
     await wakeRow.getByText('5s', { exact: true }).waitFor();
     await page.getByRole('tab', { name: 'Hardware' }).click();
+
+    const sameDay = await page.evaluate(() => {
+      const wake = new Date(2026, 11, 2, 15, 23, 47);
+      const expected = new Date(2026, 11, 2, 16, 3, 54);
+      const next = new Date(2026, 11, 2, 16, 24, 23);
+      const formatTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+      return {
+        wake: wake.toISOString(), expected: expected.toISOString(), next: next.toISOString(),
+        expectedLabel: formatTime.format(expected), nextLabel: formatTime.format(next),
+      };
+    });
+    const isTimelineRequest = url => url.pathname === timelinePath;
+    await page.route(isTimelineRequest, route => route.fulfill({
+      json: { ...timeline, entries: [{ ...cycleEntry, checkIn: {
+        ...cycleEntry.checkIn, wakeCheckInAt: sameDay.wake, expectedWakeAt: sameDay.expected, nextWakeAt: sameDay.next,
+      } }] },
+    }));
+    await page.getByRole('tab', { name: 'History' }).click();
+    await wakeRow.locator('summary').click();
+    await wakeRow.getByText('40m 7s early', { exact: true }).waitFor();
+    assert.deepEqual(await wakeRow.locator('time').allTextContents().then(values => values.slice(1)),
+      [sameDay.expectedLabel, sameDay.nextLabel]);
+    await page.getByRole('tab', { name: 'Hardware' }).click();
+    await page.unroute(isTimelineRequest);
 
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));

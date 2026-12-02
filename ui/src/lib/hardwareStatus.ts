@@ -40,7 +40,5 @@ export function wakeDifference(expectedAt: string, checkedInAt: string) {
   const parts = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60];
   const units = ['d', 'h', 'm', 's'];
   const duration = parts.map((value, index) => value ? value + units[index] : '').filter(Boolean).join(' ');
-  if (difference < -OFFLINE_AFTER_MS) return duration + ' early · possible reset or early wake';
-  if (difference > OFFLINE_AFTER_MS) return duration + ' late · overdue check-in';
   return duration + (difference < 0 ? ' early' : ' late');
 }

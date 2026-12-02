@@ -35,10 +35,10 @@ test('relative times and reported uptime stay readable across time boundaries', 
   assert.equal(formatUptime(90000), '1d 1h');
 });
 
-test('wake differences distinguish ordinary delay, a possible reset and an overdue check-in', () => {
+test('wake differences describe how far ahead of or behind schedule the board checked in', () => {
   const expected = '2026-01-01T12:00:00.000Z';
   assert.equal(wakeDifference(expected, expected), 'Within 1 second');
   assert.equal(wakeDifference(expected, '2026-01-01T12:00:08.000Z'), '8s late');
-  assert.equal(wakeDifference(expected, '2026-01-01T11:57:00.000Z'), '3m early · possible reset or early wake');
-  assert.equal(wakeDifference(expected, '2026-01-01T12:01:32.000Z'), '1m 32s late · overdue check-in');
+  assert.equal(wakeDifference(expected, '2026-01-01T11:57:00.000Z'), '3m early');
+  assert.equal(wakeDifference(expected, '2026-01-01T12:01:32.000Z'), '1m 32s late');
 });
