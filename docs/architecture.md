@@ -42,17 +42,24 @@ that changes persistently stored data.
 ## Auth And Setup
 
 First run creates a local admin account. Express stores sessions in SQLite
-and protects administrative APIs with the signed-in session. Screen image
-URLs and board check-ins use separate credentials. See
+and protects administrative APIs with the signed-in session. Changing the
+password refreshes the current session and signs out other sessions for that
+account. Screen image URLs and board check-ins use separate credentials. See
 [Security](../SECURITY.md) for the network and sharing assumptions.
 
 ## Major Subsystems
+
+### Plugins
+
+Custom providers and templates need their own IDs. Inkstack retains the
+bundled plugin when a custom plugin uses the same ID and logs the duplicate.
 
 ### Generation
 
 Providers return data for named slots. Chromium renders the selected template
 and Inkstack applies the screen's rotation and e-paper palette settings.
 A device run can publish its successful screens when another screen fails.
+If Chromium disconnects, the next render starts a replacement browser.
 
 ### Scheduling
 

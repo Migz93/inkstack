@@ -197,6 +197,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
+  // Exercise the hardware UI on browsers without AbortSignal.any.
+  await context.addInitScript(() => Object.defineProperty(AbortSignal, 'any', { value: undefined }));
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const request = csrfRequests(context.request);
@@ -239,6 +241,10 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     headers: { 'X-CSRF-Token': oldToken },
   });
   assert.equal(staleToken.status(), 403);
+  for (const [data, status] of [['{', 400], [JSON.stringify('x'.repeat(110_000)), 413]]) {
+    const response = await context.request.post('/api/devices', { data, headers: { 'Content-Type': 'application/json' } });
+    assert.equal(response.status(), status);
+  }
   const rejectedWrite = await request.post('/api/devices', {
     data: { name: 'Untrusted request' },
     headers: { Origin: 'https://different-origin.invalid' },
@@ -297,12 +303,22 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   await drawer.getByRole('menuitem', { name: 'Change Password' }).click();
   await drawer.waitFor({ state: 'hidden' });
   await passwordDialog.waitFor();
+  const otherContext = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
+  const otherRequest = csrfRequests(otherContext.request);
+  assert((await otherRequest.post('/auth/login', { data: credentials })).ok());
+  assert((await otherRequest.get('/api/settings')).ok());
+  const sessionBeforeChange = await signedInCookie();
   const nextPassword = randomBytes(18).toString('hex');
   await passwordDialog.getByLabel('Current Password').fill(password);
   await passwordDialog.getByLabel('New Password', { exact: true }).fill(nextPassword);
   await passwordDialog.getByLabel('Confirm New Password').fill(nextPassword);
   await passwordDialog.getByRole('button', { name: 'Change Password' }).click();
   await passwordDialog.getByRole('status').getByText('Password changed successfully').waitFor();
+  assert.notEqual(await signedInCookie(), sessionBeforeChange);
+  assert((await request.get('/api/settings')).ok());
+  assert.equal((await otherRequest.get('/auth/me')).status(), 401);
+  assert.equal((await otherRequest.get('/api/settings')).status(), 401);
+  await otherContext.close();
   assert.equal(page.url(), landingUrl);
   await page.keyboard.press('Escape');
   await passwordDialog.waitFor({ state: 'hidden' });

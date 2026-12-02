@@ -8,7 +8,7 @@ import {
   CUSTOM_TEMPLATES_DIR,
 } from '../storage/paths.js';
 import { validateProviderManifest, validateTemplateManifest } from './validateManifest.js';
-import { registerProviderPlugin, registerTemplatePlugin, clearRegistry } from './registry.js';
+import { registerProviderPlugin, registerTemplatePlugin, clearRegistry, getAllProviderPlugins, getAllTemplatePlugins } from './registry.js';
 import { syncPluginEnablement } from './enablement.js';
 import type { DiscoveredPlugin } from '../types.js';
 
@@ -135,5 +135,5 @@ export async function discoverPlugins(): Promise<void> {
   // Sync enablement state from database
   syncPluginEnablement();
 
-  console.log(`🔌 Discovered ${builtInProviders.length + customProviders.length} providers, ${builtInTemplates.length + customTemplates.length} templates`);
+  console.log(`🔌 Discovered ${getAllProviderPlugins().length} providers, ${getAllTemplatePlugins().length} templates`);
 }

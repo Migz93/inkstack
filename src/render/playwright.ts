@@ -19,6 +19,7 @@ const IMAGE_TYPES: Record<string, string> = {
   '.bmp': 'image/bmp',
 };
 let browser: Browser | undefined;
+let launch: Promise<Browser> | undefined;
 
 async function embedImages(data: unknown): Promise<unknown> {
   if (Array.isArray(data)) return Promise.all(data.map(embedImages));
@@ -37,11 +38,20 @@ async function embedHubPhotoSelection(selection: ImageSelectionData) {
   return { photos: available, fit };
 }
 
-export async function initializePlaywright(): Promise<void> {
-  if (!browser?.isConnected()) browser = await chromium.launch({ headless: true });
+export async function initializePlaywright(): Promise<Browser> {
+  if (browser?.isConnected()) return browser;
+  if (!launch) {
+    if (browser) console.warn('Render browser disconnected. Starting a replacement.');
+    launch = chromium.launch({ headless: true }).then(connected => {
+      browser = connected;
+      return connected;
+    }).finally(() => { launch = undefined; });
+  }
+  return launch;
 }
 
 export async function shutdownPlaywright(): Promise<void> {
+  await launch?.catch(() => undefined);
   await browser?.close();
   browser = undefined;
 }
@@ -52,7 +62,6 @@ interface RenderScreenResult {
 }
 
 export async function renderScreen(templateId: string, model: RenderModel): Promise<RenderScreenResult> {
-  if (!browser?.isConnected()) throw new Error('Renderer is unavailable');
   const template = getTemplatePlugin(templateId);
   if (!template?.enabled) throw new Error('Template is missing or disabled');
 
@@ -80,7 +89,8 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const font = (await discoverFonts()).find(candidate => candidate.name === model.fontFamily);
   const fontBase64 = font ? (await readFile(font.path)).toString('base64') : null;
   const { width, height } = model.screen;
-  const page = await browser.newPage({
+  const activeBrowser = await initializePlaywright();
+  const page = await activeBrowser.newPage({
     viewport: { width, height }, locale, timezoneId: resolveAppTimezone(app),
   });
   const pageErrors: Error[] = [];

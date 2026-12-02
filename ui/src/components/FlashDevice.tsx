@@ -80,7 +80,7 @@ export function FlashDevice({ deviceId, deviceName, boards, connection, wakeInte
 
   useEffect(() => {
     const controller = new AbortController();
-    api.getHardwareSetupDefaults(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])).then(defaults => {
+    api.getHardwareSetupDefaults(controller.signal).then(defaults => {
       if (controller.signal.aborted) return;
       setSsid(current => defaults.ssid || current);
       setServer(current => defaults.server || current);
@@ -128,9 +128,7 @@ export function FlashDevice({ deviceId, deviceName, boards, connection, wakeInte
       if (controller.signal.aborted) return;
       try {
         const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
-        const connection = await api.getHardware(deviceId, AbortSignal.any([
-          controller.signal, AbortSignal.timeout(Math.min(5000, remaining)),
-        ]));
+        const connection = await api.getHardware(deviceId, controller.signal, Math.min(5000, remaining));
         if (controller.signal.aborted) return;
         onConnection(connection);
         if (unavailable) log('Inkstack status requests are working again.');
@@ -195,7 +193,7 @@ export function FlashDevice({ deviceId, deviceName, boards, connection, wakeInte
         setStage('flashing');
         await flashFirmware(port, board.id, screen, setPercentage, observe, alreadyPaired ? async () => {
           // Read the last check-in before reboot, while the USB bootloader still holds the board.
-          const previous = await api.getHardware(deviceId, AbortSignal.timeout(3000)).catch(() => null);
+          const previous = await api.getHardware(deviceId, undefined, 3000).catch(() => null);
           if (previous?.boardId === board.id &&
               (previous.screenProfileId === screen.id || (previous.screenProfileId === null && board.screens.length === 1)) &&
               previous.wakeIntervalSeconds === wakeIntervalSeconds) {

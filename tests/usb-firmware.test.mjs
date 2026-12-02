@@ -77,13 +77,16 @@ test('USB diagnostics hide split credential echoes and retain useful firmware me
   globalThis.window = { setTimeout };
   const wifi = { ssid: 'private-ssid', password: 'private-password', server: 'http://private-host:9305' };
   const token = 'private-token';
-  const board = fakeBoard('seeed-ee04', JSON.stringify({ ...wifi, token }) + '\r\nInkstack check-in failed (401).\r\n');
+  const board = fakeBoard('seeed-ee04', [JSON.stringify({ ...wifi, token }), 'Inkstack check-in failed (401).',
+    'display image: displayed', 'display-2 image: display_failed', 'display-1 image: ' + token, ''].join('\r\n'));
   const events = [];
   await provisionFirmware(board.port, 'seeed-ee04', wifi, async () => token, event => events.push(event));
   const log = JSON.stringify(events);
   for (const secret of [...Object.values(wifi), token]) assert(!log.includes(secret));
   assert.match(log, /content hidden for privacy/);
   assert.match(log, /check-in failure \(code 401\)/);
+  assert.match(log, /Board reported display image: displayed\./);
+  assert.match(log, /Board reported display-2 image: display_failed\./);
   assert.deepEqual(events.filter(event => event.phase).map(event => event.phase), ['opening', 'handshake', 'sending', 'saved']);
   assert.match(events.at(-1).message, /USB port released/);
 });

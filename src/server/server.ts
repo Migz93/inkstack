@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module';
-import express from 'express';
+import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import path from 'path';
-import { initializeSessionMiddleware } from '../auth/sessions.js';
+import { initializeSessionMiddleware, invalidateStaleSession } from '../auth/sessions.js';
 import { invalidCsrfTokenError } from '../auth/csrf.js';
 import { publicRouter } from './routes/public.js';
 import { authRouter } from './routes/auth.js';
@@ -49,14 +49,21 @@ export function createServer(): express.Application {
     }
     next();
   });
-  app.use(express.json(), (req, _res, next) => {
+  const rejectInvalidJson: ErrorRequestHandler = (error, _req, res, next) => {
+    const status = error.status;
+    if (!Number.isInteger(status) || status < 400 || status >= 500) return next(error);
+    res.status(status).json({ error: status === 413 ? 'Request body is too large' : 'Invalid JSON request body' });
+  };
+  app.use(express.json());
+  app.use(rejectInvalidJson);
+  app.use((req, _res, next) => {
     // Express 5 leaves the body undefined when there is no payload.
     req.body ??= {};
     next();
   });
 
   // Sessions (initialized after database is ready)
-  app.use(initializeSessionMiddleware());
+  app.use(initializeSessionMiddleware(), invalidateStaleSession);
 
   // Public routes (no auth required)
   app.use('/images', publicRouter);

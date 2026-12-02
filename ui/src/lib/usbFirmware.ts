@@ -29,7 +29,10 @@ function boardMessage(line: string, boardId: string): string {
   if (Object.prototype.hasOwnProperty.call(known, line)) return known[line];
   const failure = /^Inkstack check-in failed \((-?\d{1,4})\)\.$/.exec(line);
   if (failure) return 'Board reported a check-in failure (code ' + failure[1] + ').';
-  if (/^display PNG: (received|unavailable|failed)$/.test(line)) return 'Board reported ' + line + '.';
+  if (/^display PNG: (received|unavailable|failed)$/.test(line) ||
+      /^display(?:-[12])? image: (displayed|unavailable|failed|display_failed)$/.test(line)) {
+    return 'Board reported ' + line + '.';
+  }
   return 'Additional serial output received; content hidden for privacy.';
 }
 

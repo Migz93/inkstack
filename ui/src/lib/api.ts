@@ -51,16 +51,33 @@ async function fetchApi<T>(
   return response.json();
 }
 
+async function withRequestTimeout<T>(request: (signal: AbortSignal) => Promise<T>, timeout: number, parent?: AbortSignal): Promise<T> {
+  parent?.throwIfAborted();
+  const controller = new AbortController();
+  const cancel = () => controller.abort(parent?.reason);
+  parent?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), timeout);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', cancel);
+  }
+}
+
 export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
   getHardwareSetupDefaults: (signal: AbortSignal) =>
-    fetchApi<HardwareSetupDefaults>('/api/hardware/setup-defaults', { signal }),
+    withRequestTimeout(requestSignal => fetchApi<HardwareSetupDefaults>('/api/hardware/setup-defaults', { signal: requestSignal }), 5000, signal),
   getHardwareSetupPassword: (ssid: string) =>
     fetchApi<{ password: string }>('/api/hardware/setup-defaults/password', {
       method: 'POST', body: JSON.stringify({ ssid }), cache: 'no-store', signal: AbortSignal.timeout(5000),
     }),
-  getHardware: (id: string, signal?: AbortSignal) =>
-    fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal }),
+  getHardware: (id: string, signal?: AbortSignal, timeout?: number) => {
+    const request = (requestSignal?: AbortSignal) =>
+      fetchApi<HardwareConnection | null>('/api/hardware/devices/' + id, { signal: requestSignal });
+    return timeout === undefined ? request(signal) : withRequestTimeout(request, timeout, signal);
+  },
   createDeviceCredential: (id: string, boardId: string, screenId?: string, wakeIntervalSeconds?: number) =>
     fetchApi<{ credential: string }>('/api/hardware/devices/' + id + '/credential', {
       method: 'POST', body: JSON.stringify({ boardId, screenId, wakeIntervalSeconds }),
