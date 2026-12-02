@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, open, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import Database from 'better-sqlite3';
 import { PNG } from 'pngjs';
+import { csrfRequests } from './csrf-requests.mjs';
 
 test('restoring a plaintext SMB password requires the migration-capable release', async () => {
   const { openSourceCredential } = await import('../dist/storage/sourceSecrets.js');
@@ -183,7 +184,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:' + port });
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
-  const request = context.request;
+  const request = csrfRequests(context.request);
   const password = randomBytes(18).toString('hex');
   assert.equal((await request.get('/api/fonts/Bitter/file')).status(), 401);
 
@@ -204,10 +205,21 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   assert.equal(new URL(page.url()).pathname, '/devices');
   const signedInCookie = async () => (await context.cookies()).find(cookie => cookie.name === 'inkstack.rebuild.sid')?.value;
   const originalSession = await signedInCookie();
-  const repeatLogin = await request.post('/auth/login', { data: { username: 'test-admin', password } });
+  const beforeLogin = await context.request.get('/auth/csrf-token');
+  assert.equal(beforeLogin.headers()['cache-control'], 'no-store');
+  const { token: oldToken } = await beforeLogin.json();
+  const credentials = { username: 'test-admin', password };
+  const unverifiedLogin = await context.request.post('/auth/login', { data: credentials });
+  assert.equal(unverifiedLogin.status(), 403);
+  const repeatLogin = await request.post('/auth/login', { data: credentials });
   assert(repeatLogin.ok());
   const refreshedSession = await signedInCookie();
   assert(originalSession && refreshedSession && refreshedSession !== originalSession);
+  const staleToken = await context.request.post('/api/devices', {
+    data: { name: 'Old token fixture' },
+    headers: { 'X-CSRF-Token': oldToken },
+  });
+  assert.equal(staleToken.status(), 403);
   const rejectedWrite = await request.post('/api/devices', {
     data: { name: 'Untrusted request' },
     headers: { Origin: 'https://different-origin.invalid' },
@@ -1974,14 +1986,19 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(changedDomain.status(), 400);
     assert.match((await changedDomain.json()).error, /Password is required/);
     assert.equal(storedConfig(source.id).password.version, 1);
-    assert.equal((await stat(databasePath)).mode & 0o777, 0o600);
     const browseSaved = await save('POST', '/api/sources/smb/folders', {
       sourceId: source.id, config: { ...qualifiedConfig, folder: '' },
     });
     assert.deepEqual(browseSaved.folders, ['Album #1']);
 
     await stopServer();
-    assert(!(await readFile(databasePath)).includes(config.password));
+    const database = await open(databasePath, 'r');
+    try {
+      assert.equal((await database.stat()).mode & 0o777, 0o600);
+      assert(!(await database.readFile()).includes(config.password));
+    } finally {
+      await database.close();
+    }
     const keyValue = readKeySetting();
     withDatabase(db => db.prepare('DELETE FROM settings WHERE key = ?').run(keySetting));
     await writeFile(keyPath, randomBytes(32), { mode: 0o600 });

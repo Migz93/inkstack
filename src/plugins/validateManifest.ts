@@ -3,8 +3,10 @@ import type { ProviderManifest, TemplateManifest, ProviderCategory } from '../ty
 
 const providerCategories: ProviderCategory[] = ['weather', 'calendar', 'image', 'date_time', 'custom'];
 
+const reservedFieldNames = new Set(['__proto__', 'constructor', 'prototype']);
+
 const providerFieldSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).refine(id => !reservedFieldNames.has(id), 'Reserved provider field ID'),
   label: z.string().min(1),
   type: z.enum(['string', 'number', 'boolean', 'enum', 'secret']),
   required: z.boolean().optional(),

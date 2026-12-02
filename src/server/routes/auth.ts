@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { csrfSynchronisedProtection, generateToken } from '../../auth/csrf.js';
 import { getUserByUsername } from '../../db/repos/usersRepo.js';
 import { verifyPassword, hashPassword } from '../../auth/password.js';
 import { needsSetup, performSetup } from '../../auth/setupWizard.js';
@@ -13,6 +14,20 @@ const passwordRequestLimit = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Try again later.' },
+});
+
+const tokenRequestLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 180,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+
+authRouter.use(csrfSynchronisedProtection);
+
+authRouter.get('/csrf-token', tokenRequestLimit, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ token: generateToken(req) });
 });
 
 // Check if setup is needed

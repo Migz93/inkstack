@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { rateLimit } from 'express-rate-limit';
+import { csrfSynchronisedProtection } from '../../auth/csrf.js';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
@@ -80,7 +81,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-apiRouter.use(requireAuth);
+apiRouter.use(requireAuth, csrfSynchronisedProtection);
 apiRouter.use('/hardware', hardwareAdminRouter);
 
 const cronExpression = z.string().trim().refine(value => cron.validate(value), 'Enter a valid cron schedule');

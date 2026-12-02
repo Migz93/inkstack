@@ -151,7 +151,8 @@ export function openHardwareWifiPassword(value: unknown): string {
 }
 
 export function sealSourceConfig(source: SourceConfig): Record<string, unknown> {
-  const fields = secretFields(source.providerId).filter(field => typeof source.config[field] === 'string');
+  const fields = secretFields(source.providerId).filter(field =>
+    Object.hasOwn(source.config, field) && typeof source.config[field] === 'string');
   if (!fields.length) return source.config;
   let key: Buffer;
   try {
@@ -159,12 +160,14 @@ export function sealSourceConfig(source: SourceConfig): Record<string, unknown> 
   } catch {
     throw new SourceCredentialError('Could not save the source credential. Restore the database with its credentials key and retry.');
   }
-  const config = { ...source.config };
-  for (const field of fields) config[field] = encryptCredential(source, field, config[field] as string, key);
-  return config;
+  const credentialKey = key;
+  const encrypted = Object.fromEntries(fields.map(field =>
+    [field, encryptCredential(source, field, source.config[field] as string, credentialKey)]));
+  return { ...source.config, ...encrypted };
 }
 
 export function openSourceCredential(source: SourceConfig, field: string): string | undefined {
+  if (!Object.hasOwn(source.config, field)) return;
   const value = source.config[field];
   if (value === undefined) return;
   if (typeof value === 'string' && isSmbPassword(source, field)) {
@@ -184,11 +187,10 @@ export function openSourceCredential(source: SourceConfig, field: string): strin
 }
 
 export function openSourceConfig(source: SourceConfig): Record<string, unknown> {
-  const config = { ...source.config };
-  for (const field of secretFields(source.providerId)) {
-    if (config[field] !== undefined) config[field] = openSourceCredential(source, field);
-  }
-  return config;
+  const fields = secretFields(source.providerId).filter(field =>
+    Object.hasOwn(source.config, field) && source.config[field] !== undefined);
+  const credentials = Object.fromEntries(fields.map(field => [field, openSourceCredential(source, field)]));
+  return { ...source.config, ...credentials };
 }
 
 export function redactSourceConfig(source: SourceConfig): Record<string, unknown> {

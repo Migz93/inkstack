@@ -110,9 +110,10 @@ export function resolveFirmware(boardId: string, screenId: string | undefined, f
   const { boards, readPackageFile } = catalog();
   const board = boards.find(item => item.id === boardId);
   const screen = screenId ? board?.screens.find(item => item.id === screenId) : board?.screens[0];
-  if (!board || !screen || !screen.flash.files.some(entry => entry.name === file) || screen.flash.version !== version) return null;
+  const selectedFile = screen?.flash.files.find(entry => entry.name === file);
+  if (!board || !screen || !selectedFile || screen.flash.version !== version) return null;
   const readFirmware = readPackageFile.get(screen);
   return readFirmware
-    ? { bytes: () => readFirmware(file) }
-    : { path: path.resolve(APP_DIR, 'firmware', board.id, screen.id, file) };
+    ? { bytes: () => readFirmware(selectedFile.name) }
+    : { file: selectedFile.name, root: path.join(APP_DIR, 'firmware', board.id, screen.id) };
 }

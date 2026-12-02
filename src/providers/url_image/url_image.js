@@ -1,18 +1,11 @@
 // URL Image Source Provider
 // Returns normalized ImageData
 
-import { rename, rm, writeFile, mkdir } from 'fs/promises';
-import path from 'path';
-import crypto from 'crypto';
-
-const CACHE_DIR = process.env.CONFIG_DIR ? `${process.env.CONFIG_DIR}/cache` : '/config/cache';
 const VALID_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
 export async function fetchData(config, instanceName) {
   const { url } = config;
-
-  await mkdir(CACHE_DIR, { recursive: true });
 
   const response = await fetch(url, {
     headers: { 'User-Agent': 'InkStack/1.0' },
@@ -48,22 +41,8 @@ export async function fetchData(config, instanceName) {
     throw new Error('Invalid image file signature');
   }
 
-  // Generate cache filename from URL hash
-  const urlHash = crypto.createHash('md5').update(url).digest('hex');
-  const ext = getExtensionFromContentType(contentType);
-  const cachePath = path.join(CACHE_DIR, `${urlHash}${ext}`);
-
-  const temp = cachePath + '.' + crypto.randomUUID() + '.tmp';
-  try {
-    await writeFile(temp, data, { flag: 'wx' });
-    await rename(temp, cachePath);
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined);
-    throw error;
-  }
-
   return {
-    imageLocalPath: cachePath,
+    imageDataUrl: 'data:' + contentType + ';base64,' + data.toString('base64'),
     sourceName: instanceName,
   };
 }
@@ -94,12 +73,4 @@ function isValidImageSignature(buffer) {
   }
 
   return false;
-}
-
-function getExtensionFromContentType(contentType) {
-  if (contentType.includes('png')) return '.png';
-  if (contentType.includes('jpeg') || contentType.includes('jpg')) return '.jpg';
-  if (contentType.includes('webp')) return '.webp';
-  if (contentType.includes('gif')) return '.gif';
-  return '.png';
 }

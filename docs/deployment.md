@@ -81,7 +81,11 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
 
 Keep Inkstack on a trusted network. When using a reverse proxy, serve the
 UI, API, and image paths on the same origin and preserve the original Host
-header so the server can verify browser requests. Use HTTPS for the admin UI
+header so the server can verify browser requests. Cookie-based clients must
+retain the session cookie, fetch a token from `GET /auth/csrf-token`, and
+include it as `X-CSRF-Token` on writes, including sign-in and initial setup.
+Fetch a new token after sign-in or sign-out. Board requests use their own
+credentials and do not need a CSRF token. Use HTTPS for the admin UI
 when it crosses an untrusted network. Image links grant access to anyone
 who holds the URL and can reach Inkstack.
 

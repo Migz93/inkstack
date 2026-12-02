@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -121,7 +121,7 @@ test('today forecasts use the weather location’s local day and requested units
   assert.deepEqual((await forecastWeatherMap(config)).forecast, { low: undefined, high: undefined, status: undefined });
 });
 
-test('folder rotation is per source and remote images stay valid in the cache', async t => {
+test('folder rotation is per source and URL images are validated and bounded', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-providers-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const nested = path.join(directory, 'nested');
@@ -137,12 +137,6 @@ test('folder rotation is per source and remote images stay valid in the cache', 
   assert.equal(await next('alpha', 'first'), 'a.png');
   assert(['a.png', 'b.jpg'].includes(await next('random', 'third')));
 
-  const previousConfig = process.env.CONFIG_DIR;
-  process.env.CONFIG_DIR = directory;
-  t.after(() => {
-    if (previousConfig === undefined) delete process.env.CONFIG_DIR;
-    else process.env.CONFIG_DIR = previousConfig;
-  });
   const image = PNG.sync.write(new PNG({ width: 2, height: 2 }));
   let body = image;
   let contentLength;
@@ -152,12 +146,11 @@ test('folder rotation is per source and remote images stay valid in the cache', 
   const { fetchData } = await import('../src/providers/url_image/url_image.js');
   const url = 'https://example.invalid/photo.png';
   const photo = await fetchData({ url }, 'Fixture');
-  assert.deepEqual(await readFile(photo.imageLocalPath), image);
+  assert.equal(photo.imageDataUrl, 'data:image/png;base64,' + image.toString('base64'));
   body = Buffer.from('invalid payload');
   await assert.rejects(fetchData({ url }, 'Fixture'), /signature/);
   contentLength = String(32 * 1024 * 1024 + 1);
   await assert.rejects(fetchData({ url }, 'Fixture'), /exceeds 32 MiB/);
-  assert.deepEqual(await readFile(photo.imageLocalPath), image);
 });
 
 test('folder photo selection matches screen orientation and consumes distinct pairs', async t => {
@@ -246,4 +239,16 @@ test('SMB connection validates server and share paths before opening the network
   await assert.rejects(testSmb({ ...config, share: 'one/two' }), /share name/);
   await assert.rejects(testSmb({ ...config, folder: 'one/../two' }), /subfolder/);
   await assert.rejects(testSmb({ ...config, password: '' }), /username and password/);
+});
+
+test('provider manifests reject reserved credential property names', async () => {
+  const { validateProviderManifest } = await import('../dist/plugins/validateManifest.js');
+  const manifest = { id: 'fixture', name: 'Fixture', description: '', version: '1', category: 'custom' };
+  for (const id of ['__proto__', 'constructor', 'prototype']) {
+    const result = validateProviderManifest({ ...manifest, fields: [{ id, label: 'Key', type: 'secret' }] });
+    assert.equal(result.valid, false);
+  }
+  assert.equal(validateProviderManifest({
+    ...manifest, fields: [{ id: 'password', label: 'Key', type: 'secret' }],
+  }).valid, true);
 });
