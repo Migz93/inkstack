@@ -89,7 +89,7 @@ const serveFirmware: RequestHandler<{ boardId: string; screenId?: string; file: 
     return;
   }
 
-  res.sendFile(firmware.path, { cacheControl: false }, error => {
+  res.sendFile(firmware.file, { root: firmware.root, cacheControl: false }, error => {
     if (!error) return;
     if ('status' in error && error.status === 404 && !res.headersSent) {
       return res.status(404).json({ error: 'This Inkstack image does not contain the board firmware.' });

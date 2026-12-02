@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import path from 'path';
 import { initializeSessionMiddleware } from '../auth/sessions.js';
+import { invalidCsrfTokenError } from '../auth/csrf.js';
 import { publicRouter } from './routes/public.js';
 import { authRouter } from './routes/auth.js';
 import { apiRouter } from './routes/api.js';
@@ -111,6 +112,10 @@ export function createServer(): express.Application {
 
   // Error handler
   app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err === invalidCsrfTokenError) {
+      res.status(403).json({ error: 'Your session verification expired. Refresh and try again.' });
+      return;
+    }
     console.error('Server error:', err);
     res.status(500).json({ error: 'Internal server error' });
   });

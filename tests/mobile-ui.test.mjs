@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { chromium, devices, webkit } from 'playwright';
+import { csrfRequests } from './csrf-requests.mjs';
 
 async function startApp(t) {
   const app = await mkdtemp(path.join(tmpdir(), 'inkstack-mobile-'));
@@ -125,7 +126,7 @@ for (const { engine, profile, portrait, landscape, skip } of [
     const deviceLink = page.getByRole('link', { name: deviceName, exact: true });
     const deviceApi = '/api' + await deviceLink.getAttribute('href');
     async function save(method, url, data) {
-      const response = await context.request.fetch(url, { method, data });
+      const response = await csrfRequests(context.request).fetch(url, { method, data });
       assert(response.ok(), method + ' ' + url + ' returned ' + response.status());
       return response.json();
     }

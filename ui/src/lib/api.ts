@@ -10,16 +10,28 @@ export class ApiError extends Error {
   }
 }
 
+let csrfRequest: Promise<string> | undefined;
+
+function requestCsrfToken(): Promise<string> {
+  csrfRequest ??= fetchApi<{ token: string }>('/auth/csrf-token', { cache: 'no-store' })
+    .then(({ token }) => token)
+    .finally(() => { csrfRequest = undefined; });
+  return csrfRequest;
+}
+
 async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const method = options.method?.toUpperCase() ?? 'GET';
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    headers.set('X-CSRF-Token', await requestCsrfToken());
+  }
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
+    headers,
     credentials: 'include',
   });
 
