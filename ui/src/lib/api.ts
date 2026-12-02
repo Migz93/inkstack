@@ -290,6 +290,7 @@ export interface ArchivedRun extends Run {
 export interface BoardCheckIn {
   id: number;
   reportedAt: string;
+  wakeCheckInAt: string | null;
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;

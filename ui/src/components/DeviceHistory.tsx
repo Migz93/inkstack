@@ -76,20 +76,22 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
 }
 
 function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
-  const { reportedAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
+  const { reportedAt, wakeCheckInAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
+  const firstCheckInAt = wakeCheckInAt ?? reportedAt;
   return (
-    <HistoryRow title="Board check-in" timestamp={reportedAt} status={
-      nextWakeAt && <span className="text-xs text-muted-foreground">Sleep report</span>
-    }>
+    <HistoryRow title="Board check-in" timestamp={reportedAt}>
       <dl className="grid gap-3 break-words sm:grid-cols-2 lg:grid-cols-3">
         <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
         <div><dt className="text-muted-foreground">Wi-Fi signal</dt><dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd></div>
         <div><dt className="text-muted-foreground">Uptime at check-in</dt><dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd></div>
+        {(wakeCheckInAt || expectedWakeAt) &&
+          <div><dt className="text-muted-foreground">First check-in for that wake</dt><dd><HistoryTime timestamp={firstCheckInAt} /></dd></div>}
+        {nextWakeAt &&
+          <div><dt className="text-muted-foreground">Sleep reported</dt><dd><HistoryTime timestamp={reportedAt} /></dd></div>}
         <div><dt className="text-muted-foreground">Next expected wake</dt><dd>{nextWakeAt ? <HistoryTime timestamp={nextWakeAt} /> : 'No estimate reported'}</dd></div>
         {expectedWakeAt && <>
           <div><dt className="text-muted-foreground">Previous expected wake</dt><dd><HistoryTime timestamp={expectedWakeAt} /></dd></div>
-          <div><dt className="text-muted-foreground">First check-in for that wake</dt><dd><HistoryTime timestamp={reportedAt} /></dd></div>
-          <div><dt className="text-muted-foreground">Difference</dt><dd>{wakeDifference(expectedWakeAt, reportedAt)}</dd></div>
+          <div><dt className="text-muted-foreground">Difference</dt><dd>{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd></div>
         </>}
       </dl>
       {expectedWakeAt && <p className="text-muted-foreground">Check-in is recorded over Wi-Fi, so the difference includes connection time.</p>}

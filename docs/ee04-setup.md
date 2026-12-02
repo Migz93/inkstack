@@ -133,9 +133,10 @@ it takes to connect to Wi-Fi and send the request. More than 90 seconds early
 may indicate a reset or an early wake. More than 90 seconds late is marked
 overdue. Hardware also flags an overdue pending wake.
 
-The firmware sends a separate **Sleep report** after updating the panel. It
-records the next expected wake. An early sleep report can revise a pending
-estimate.
+After updating the panel, the board reports that it is going to sleep.
+History combines that report with the first check-in from the same wake
+cycle, so both times and the next expected wake are available in one row.
+An early sleep report can revise a pending estimate.
 
 Expand **Setup diagnostics** in the Flash & Pair wizard to see the USB
 stage, firmware replies and network verification. Errors open this log
