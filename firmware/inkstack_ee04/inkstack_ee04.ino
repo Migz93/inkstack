@@ -23,7 +23,7 @@ namespace {
 #ifdef INKSTACK_FILE_PANEL
 constexpr char FIRMWARE_VERSION[] = "0.6.0-firebeetle-preview";
 #else
-constexpr char FIRMWARE_VERSION[] = "0.7.0-battery";
+constexpr char FIRMWARE_VERSION[] = "0.7.1-battery";
 #endif
 constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
@@ -101,9 +101,9 @@ uint16_t readBatteryMv() {
 
 bool shouldShowBatteryWarning() {
 #ifdef INKSTACK_HAS_BATTERY_ADC
-  constexpr uint8_t LOW_BATTERY_PERCENT = 3;
+  constexpr uint8_t LOW_BATTERY_PERCENT = 10;
   const uint16_t voltageMv = readBatteryMv();
-  return voltageMv && batteryPercent(voltageMv) < LOW_BATTERY_PERCENT;
+  return voltageMv && batteryPercent(voltageMv) <= LOW_BATTERY_PERCENT;
 #else
   return false;
 #endif

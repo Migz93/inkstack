@@ -100,8 +100,8 @@ which maps 2.91 V to 0%, 3.63 V to 20% and 4.15 V to 100%. Older reports can
 show voltage alone. Compare readings with USB unplugged.
 
 The board samples again just before drawing the image. When the rounded
-percentage is below 3% (roughly 3.1 V), it draws a low-battery icon in the
-panel's lower-right corner in its native orientation. It keeps attempting
+percentage is at or below 10% (about 3.45 V), it draws a low-battery icon in
+the panel's lower-right corner in its native orientation. It keeps attempting
 refreshes at 0%. Inkstack's preview, image links and archives keep the
 original PNG.
 
