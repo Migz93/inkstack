@@ -22,7 +22,7 @@ const downloadLabels = {
 const batteryFilterLabels = {
   accepted: 'Accepted',
   out_of_range: 'Rejected · ADC pin voltage outside 1.35–2.175 V',
-  unstable: 'Rejected · ADC pin varied by more than 15 mV',
+  unstable: 'Rejected · ADC pin readings varied too much',
 };
 
 function diagnosticVoltage(mv: number): string {
@@ -294,7 +294,10 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
                   </div>
                   <div>
                     <dt className="text-muted-foreground">ADC pin range</dt>
-                    <dd>{diagnosticVoltage(batteryDiagnostics.adcMinMv)} to {diagnosticVoltage(batteryDiagnostics.adcMaxMv)}</dd>
+                    <dd>
+                      {diagnosticVoltage(batteryDiagnostics.adcMinMv)} to {diagnosticVoltage(batteryDiagnostics.adcMaxMv)}
+                      {' (' + (batteryDiagnostics.adcMaxMv - batteryDiagnostics.adcMinMv) + ' mV spread)'}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">Filter result</dt>

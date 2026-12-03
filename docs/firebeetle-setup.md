@@ -41,8 +41,8 @@ On the FireBeetle 2 ESP32-E (DFR0654), the firmware measures the battery
 using the [onboard A2 (GPIO34) divider](https://dfimg.dfrobot.com/nobody/wiki/fd28d987619c16281bdc4f40990e5a1c.PDF).
 It checks for a stable reading over five seconds to filter out voltage
 swings from the [USB charger](https://toppwr.com/uploadfile/file/20240913/66e3a33eacaf5.pdf#page=8)
-when the battery connector is empty. **Hardware → Board → Battery** and
-**History** show the accepted voltage and percentage from the pre-sleep
+when the battery connector is empty. The filter rejects a spread over 75 mV
+at the ADC pin. **Hardware → Board → Battery** and **History** show the accepted voltage and percentage from the pre-sleep
 check-in. An absent or unstable battery reading clears the current reading
 after that check-in. Compare the reported voltage with a meter on battery power.
 

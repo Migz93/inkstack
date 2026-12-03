@@ -22,7 +22,7 @@
 namespace {
 
 #ifdef INKSTACK_FILE_PANEL
-constexpr char FIRMWARE_VERSION[] = "0.7.1-firebeetle-battery";
+constexpr char FIRMWARE_VERSION[] = "0.7.2-firebeetle-battery";
 #else
 constexpr char FIRMWARE_VERSION[] = "0.7.1-battery";
 #endif
@@ -94,12 +94,12 @@ uint16_t readLegacyBatteryMv() {
 }
 
 uint16_t readBatteryMv(JsonObject diagnostics) {
-  // The TP4056X cycles every 1–4 seconds on USB with an empty connector.
-  // Its minimum 50 mV recharge drop appears as 25 mV at the 1:1 divider.
+  // USB-only charger cycling can look like a battery reading. The tested
+  // FireBeetle showed 57 mV of ADC spread on battery and 97 mV on USB alone.
   constexpr int SAMPLE_COUNT = 201;
   constexpr int SAMPLE_INTERVAL_MS = 25;
   constexpr int READS_PER_SAMPLE = 16;
-  constexpr uint16_t MAX_ADC_RIPPLE_MV = 15;
+  constexpr uint16_t MAX_ADC_RIPPLE_MV = 75;
 
   analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
   const bool captureDiagnostics = !diagnostics.isNull();
