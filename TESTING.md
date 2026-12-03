@@ -144,9 +144,12 @@ legacy development home.
 
 ### Live replacement and verification
 
-For an authorized live update, follow the
+After the required checks and disposable smoke test pass, deploy the exact
+tested image ID to the live rebuild by default for implementation work.
+Stop at validation when the maintainer requests it or a required check is
+unsuccessful or incomplete. Follow the
 [deployment procedure](docs/deployment.md#live-replacement-and-verification)
-to replace the rebuild with the exact tested image.
+to preserve runtime settings and verify the new container.
 
 ## Physical EE04 Validation
 

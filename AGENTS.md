@@ -47,10 +47,17 @@ physical hardware or changing the legacy service.
 
 ## Rebuilding The Container After Code Changes
 
-Use the [manual smoke test](TESTING.md#manual-smoke-test) to validate a
-runtime image with fresh storage. Follow the maintainer's authorization and
+Build a uniquely tagged candidate and use the
+[manual smoke test](TESTING.md#manual-smoke-test) to validate it with fresh
+storage. For implementation work, replace the running Inkstack rebuild with
+the exact tested image by default after required checks, disposable startup
+and health checks pass. Follow the
 [deployment procedure](docs/deployment.md#live-replacement-and-verification)
-for live replacement. Documentation-only changes need documentation checks.
+to preserve live data and runtime settings and verify the replacement.
+
+Stop at validation if the maintainer asks to skip deployment or a required
+check fails or remains incomplete. Documentation-only and review-only tasks
+do not trigger deployment.
 
 ## Docker cleanup at task closeout
 

@@ -125,17 +125,18 @@ The Hardware tab shows connection status separately from image delivery:
 - **PNG received** indicates a download reported by older bench firmware.
   Use **Flash & Pair** to install the display firmware on a board flashed earlier.
 
-Open **History** and expand a **Board check-in** row to see what the board
-reported at that time, including battery voltage, Wi-Fi signal and uptime.
-When the row contains the first check-in for a previous wake estimate, it also
-shows the expected wake and the difference. That difference includes the time
-it takes to connect to Wi-Fi and send the request. More than 90 seconds early
-may indicate a reset or an early wake. More than 90 seconds late is marked
-overdue. Hardware also flags an overdue pending wake.
+In **History**, each **Board Check-In** row shows when the board first
+checked in. Expand it to see the wake schedule, uptime, board voltage and
+Wi-Fi signal.
+**Expected Wake** shows the time the board was expected to wake, followed by
+how early or late it first checked in. Same-day wake times share the date in
+the row heading.
+Hardware flags overdue pending wakes.
 
-The firmware sends a separate **Sleep report** after updating the panel. It
-records the next expected wake. An early sleep report can revise a pending
-estimate.
+After updating the panel, the board reports that it is going to sleep.
+History combines that report with the first check-in from the same wake
+cycle, so its uptime and next expected wake are available in one row.
+An early sleep report can revise a pending estimate.
 
 Expand **Setup diagnostics** in the Flash & Pair wizard to see the USB
 stage, firmware replies and network verification. Errors open this log
