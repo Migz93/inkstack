@@ -6,6 +6,21 @@ import { outputsForBoard } from './outputs.js';
 
 export type DownloadStatus = 'received' | 'displayed' | 'display_failed' | 'unavailable' | 'failed';
 
+interface BatteryDiagnostics {
+  calibratedMv: number;
+  legacyMv: number;
+  adcMinMv: number;
+  adcMaxMv: number;
+  result: 'accepted' | 'out_of_range' | 'unstable';
+}
+
+// Temporary diagnostic samples live only for the current server process.
+const MAX_BATTERY_DIAGNOSTICS = 32;
+const batteryDiagnosticsByDevice = new Map<string, {
+  firmwareVersion: string;
+  sample: BatteryDiagnostics & { reportedAt: string };
+}>();
+
 interface Hardware {
   deviceId: string;
   boardId: string;
@@ -53,6 +68,7 @@ export function getHardware(deviceId: string) {
   const { dailyWakeTime, dailyWakeTimezone, previousExpectedWakeAt, previousWakeCheckInAt, ...connection } = hardware;
   return {
     ...connection, assignments, outputs: outputsForBoard(hardware.boardId),
+    batteryDiagnostics: batteryDiagnosticsByDevice.get(deviceId)?.sample ?? null,
     wakeComparison: previousExpectedWakeAt && previousWakeCheckInAt
       ? { expectedAt: previousExpectedWakeAt, checkedInAt: previousWakeCheckInAt } : null,
     dailyWake: dailyWakeTime && dailyWakeTimezone ? { time: dailyWakeTime, timezone: dailyWakeTimezone } : null,
@@ -106,6 +122,7 @@ export function issueCredential(deviceId: string, boardId: string, screenProfile
     db.prepare('UPDATE hardware_outputs SET download_status = NULL, reported_at = NULL WHERE device_id = ?')
       .run(deviceId);
   })();
+  batteryDiagnosticsByDevice.delete(deviceId);
   return credential;
 }
 
@@ -142,6 +159,7 @@ export function setDailyWake(deviceId: string, schedule: DailyWake) {
 
 export function removeHardware(deviceId: string) {
   getDb().prepare('DELETE FROM hardware_devices WHERE device_id = ?').run(deviceId);
+  batteryDiagnosticsByDevice.delete(deviceId);
 }
 
 export interface CheckIn {
@@ -151,6 +169,7 @@ export interface CheckIn {
   uptimeSeconds?: number;
   batteryMv?: number;
   batteryPercent?: number;
+  batteryDiagnostics?: BatteryDiagnostics;
   sleepSeconds?: number;
   results: { outputId: string; screenId: string; status: DownloadStatus }[];
 }
@@ -194,5 +213,18 @@ export function saveCheckIn(deviceId: string, input: CheckIn): number {
       report.run(result.status, reportedAt, deviceId, result.outputId, result.screenId);
     }
   })();
+  if (input.batteryDiagnostics) {
+    batteryDiagnosticsByDevice.delete(deviceId);
+    batteryDiagnosticsByDevice.set(deviceId, {
+      firmwareVersion: input.firmwareVersion,
+      sample: { ...input.batteryDiagnostics, reportedAt },
+    });
+    const oldest = batteryDiagnosticsByDevice.keys().next().value;
+    if (batteryDiagnosticsByDevice.size > MAX_BATTERY_DIAGNOSTICS && oldest !== undefined) {
+      batteryDiagnosticsByDevice.delete(oldest);
+    }
+  } else if (nextWakeAt || batteryDiagnosticsByDevice.get(deviceId)?.firmwareVersion !== input.firmwareVersion) {
+    batteryDiagnosticsByDevice.delete(deviceId);
+  }
   return now;
 }

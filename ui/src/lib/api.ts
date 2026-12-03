@@ -386,6 +386,14 @@ export interface HardwareConnection {
   uptimeSeconds: number | null;
   batteryMv: number | null;
   batteryPercent: number | null;
+  batteryDiagnostics: {
+    calibratedMv: number;
+    legacyMv: number;
+    adcMinMv: number;
+    adcMaxMv: number;
+    result: 'accepted' | 'out_of_range' | 'unstable';
+    reportedAt: string;
+  } | null;
   assignments: {
     outputId: string;
     screenId: string | null;

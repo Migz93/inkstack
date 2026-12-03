@@ -46,6 +46,13 @@ when the battery connector is empty. **Hardware → Board → Battery** and
 check-in. An absent or unstable battery reading clears the current reading
 after that check-in. Compare the reported voltage with a meter on battery power.
 
+Expand **Hardware → Board → Battery diagnostics** to see the calibrated
+battery estimate, the comparison using Inkstack v1's raw ADC conversion, the
+ADC pin's minimum and maximum readings, and the first filter rejection if any.
+The board sends these details with the pre-sleep check-in even when it
+withholds the normal battery reading. Inkstack keeps the latest diagnostics
+in memory until the next report or server restart.
+
 The FireBeetle uses the [same percentage curve and 10% warning as the EE04](ee04-setup.md#battery-voltage-and-display-updates).
 Both panels use one reading per wake to decide whether to draw the icon.
 The firmware still attempts refreshes at 0%.
