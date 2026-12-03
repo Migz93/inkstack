@@ -38,6 +38,7 @@ const checkInInput = z.object({
   wifiRssi: z.number().int().min(-127).max(0).optional(),
   uptimeSeconds: z.number().int().nonnegative().max(4_294_967_295).optional(),
   batteryMv: z.number().int().min(1).max(6000).optional(),
+  batteryPercent: z.number().int().min(0).max(100).optional(),
   sleepSeconds: wakeInterval.optional(),
   results: z.array(z.object({
     outputId: z.string().min(1).max(32),

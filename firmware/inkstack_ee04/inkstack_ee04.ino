@@ -10,6 +10,10 @@
 #include "BoardProfile.h"
 #include "Panel.h"
 
+#ifdef INKSTACK_HAS_BATTERY_ADC
+#include "BatteryCurve.h"
+#endif
+
 #ifdef INKSTACK_FILE_PANEL
 #include <LittleFS.h>
 #endif
@@ -19,7 +23,7 @@ namespace {
 #ifdef INKSTACK_FILE_PANEL
 constexpr char FIRMWARE_VERSION[] = "0.6.0-firebeetle-preview";
 #else
-constexpr char FIRMWARE_VERSION[] = "0.6.0-battery";
+constexpr char FIRMWARE_VERSION[] = "0.7.0-battery";
 #endif
 constexpr uint32_t DEFAULT_WAKE_SECONDS = 3600;
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 20000;
@@ -68,35 +72,40 @@ struct DisplayedImage {
 };
 
 RTC_DATA_ATTR DisplayedImage displayedImages[OUTPUT_COUNT] = {};
-RTC_DATA_ATTR bool lowBattery = false;
-uint16_t batteryMv = 0;
 
 void forgetDisplayedImages() {
   for (auto &image : displayedImages) image = {};
 }
 
-void sampleBattery() {
 #ifdef INKSTACK_HAS_BATTERY_ADC
-  constexpr int SAMPLE_COUNT = 8;
-  constexpr uint16_t LOW_BATTERY_MV = 3500;
-  constexpr uint16_t RECOVERED_BATTERY_MV = 3650;
+uint16_t readBatteryMv() {
+  constexpr int SAMPLE_COUNT = 10;
 
   analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
   pinMode(BATTERY_ADC_ENABLE_PIN, OUTPUT);
   digitalWrite(BATTERY_ADC_ENABLE_PIN, HIGH);
-  delay(10);
-  uint32_t total = 0;
-  for (int i = 0; i < SAMPLE_COUNT; ++i) {
+  delay(5);
+  uint32_t total = analogReadMilliVolts(BATTERY_ADC_PIN);
+  for (int i = 1; i < SAMPLE_COUNT; ++i) {
+    delay(25);
     total += analogReadMilliVolts(BATTERY_ADC_PIN);
-    delay(2);
   }
   digitalWrite(BATTERY_ADC_ENABLE_PIN, LOW);
 
   const uint32_t measuredMv = total * 2 / SAMPLE_COUNT;
   // Empty or unstable battery rails can read outside the cell's operating range.
-  if (measuredMv < 2700 || measuredMv > 4350) return;
-  batteryMv = measuredMv;
-  lowBattery = batteryMv < (lowBattery ? RECOVERED_BATTERY_MV : LOW_BATTERY_MV);
+  if (measuredMv < 2700 || measuredMv > 4350) return 0;
+  return measuredMv;
+}
+#endif
+
+bool shouldShowBatteryWarning() {
+#ifdef INKSTACK_HAS_BATTERY_ADC
+  constexpr uint8_t LOW_BATTERY_PERCENT = 3;
+  const uint16_t voltageMv = readBatteryMv();
+  return voltageMv && batteryPercent(voltageMv) < LOW_BATTERY_PERCENT;
+#else
+  return false;
 #endif
 }
 
@@ -285,8 +294,10 @@ const char *downloadImage(size_t output, const String &screenId, const String &p
   if (!beginRequest(http, client, path)) return "failed";
   const char *headers[] = { "ETag" };
   http.collectHeaders(headers, 1);
+  // The icon is baked into the panel update, so reevaluate its state before
+  // reusing an unchanged image.
   const bool cached = screenId == previous.screenId && previous.etag[0] &&
-                      lowBattery == previous.lowBattery;
+                      shouldShowBatteryWarning() == previous.lowBattery;
   if (cached) http.addHeader("If-None-Match", previous.etag);
   const int status = http.GET();
   const int expected = http.getSize();
@@ -315,6 +326,7 @@ const char *downloadImage(size_t output, const String &screenId, const String &p
   const int copied = http.writeToStream(&file);
   file.close();
   http.end();
+  const bool lowBattery = copied == expected && shouldShowBatteryWarning();
   const bool refreshed = copied == expected && refreshPanelFile(IMAGE_FILE, output, lowBattery);
   LittleFS.remove(IMAGE_FILE);
   if (copied != expected) return "failed";
@@ -332,6 +344,7 @@ const char *downloadImage(size_t output, const String &screenId, const String &p
   const int copied = http.writeToStream(&sink);
   http.end();
   if (!sink.complete(copied)) return "failed";
+  const bool lowBattery = shouldShowBatteryWarning();
   if (!refreshPanel(png.get(), copied, lowBattery)) return "display_failed";
 #endif
 
@@ -356,9 +369,17 @@ bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
   const char *hostname = WiFi.STA.getHostname();
   if (hostname && validHostname(hostname, strlen(hostname))) checkIn["hostname"] = hostname;
   checkIn["wifiRssi"] = WiFi.RSSI();
+  if (sleepSeconds) {
+    checkIn["sleepSeconds"] = sleepSeconds;
+#ifdef INKSTACK_HAS_BATTERY_ADC
+    const uint16_t voltageMv = readBatteryMv();
+    if (voltageMv) {
+      checkIn["batteryMv"] = voltageMv;
+      checkIn["batteryPercent"] = batteryPercent(voltageMv);
+    }
+#endif
+  }
   checkIn["uptimeSeconds"] = millis() / 1000;
-  if (batteryMv) checkIn["batteryMv"] = batteryMv;
-  if (sleepSeconds) checkIn["sleepSeconds"] = sleepSeconds;
   JsonArray results = checkIn["results"].to<JsonArray>();
   for (size_t i = 0; i < OUTPUT_COUNT; ++i) {
     if (!reports[i].status) continue;
@@ -424,9 +445,7 @@ void setup() {
   command.reserve(MAX_COMMAND);
   if (esp_reset_reason() != ESP_RST_DEEPSLEEP || esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
     forgetDisplayedImages();
-    lowBattery = false;
   }
-  sampleBattery();
   if (!storage.begin("inkstack")) {
     Serial.println("Could not open configuration storage.");
     return;

@@ -92,14 +92,18 @@ For an upside-down installation, see [display rotation and image links](screens-
 
 ## Battery Voltage and Display Updates
 
-With the bundled EE04 firmware, **Hardware → Board → Battery voltage** shows
-the last voltage reported by the board when it has a usable reading. Use this
-as an estimate, especially with USB connected.
+The bundled EE04 firmware averages ten voltage readings before its pre-sleep
+check-in. **Hardware → Board → Battery** and the board check-in details in
+**History** show the voltage and estimated percentage. The percentage uses
+[Seeed's XIAO battery curve](https://github.com/Seeed-Projects/OSHW-reTerminal-Series-E-D/blob/a32b1ab74c58ceb3ad1f1ccac7f1f232cee0ba8e/examples/official/SenseCraft_HMI/src/boards/xiao_diy/config.h#L6-L37),
+which maps 2.91 V to 0%, 3.63 V to 20% and 4.15 V to 100%. Older reports can
+show voltage alone. Compare readings with USB unplugged.
 
-Below about 3.50 V, the board draws a low-battery icon in the panel's lower-right
-corner in its native orientation. At 3.65 V or above it clears the icon. The
-board adds the icon at refresh time. Inkstack's preview, image links and
-archives keep the original PNG.
+The board samples again just before drawing the image. When the rounded
+percentage is below 3% (roughly 3.1 V), it draws a low-battery icon in the
+panel's lower-right corner in its native orientation. It keeps attempting
+refreshes at 0%. Inkstack's preview, image links and archives keep the
+original PNG.
 
 On a timed wake, the board checks in and skips the download and panel refresh
 when the PNG and warning state are unchanged. A reset or a failed image

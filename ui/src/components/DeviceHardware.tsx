@@ -257,7 +257,13 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
               {connection.wifiRssi !== null && <div><dt className="text-muted-foreground">Wi-Fi signal at check-in</dt><dd>
                 <span>{connection.wifiRssi} dBm</span> · {connection.wifiRssi >= -67 ? 'Good' : connection.wifiRssi >= -75 ? 'Fair' : 'Weak'}
               </dd></div>}
-              {connection.batteryMv !== null && <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{(connection.batteryMv / 1000).toFixed(2)} V</dd></div>}
+              {connection.batteryMv !== null && (
+                <div><dt className="text-muted-foreground">Battery</dt>
+                  <dd>{(connection.batteryMv / 1000).toFixed(2)} V
+                    {connection.batteryPercent == null ? '' : ' (about ' + connection.batteryPercent + '%)'}
+                  </dd>
+                </div>
+              )}
               <div><dt className="text-muted-foreground">Next expected wake</dt><dd>{connection.nextWakeAt
                 ? <><time dateTime={connection.nextWakeAt}>{new Date(connection.nextWakeAt).toLocaleString()}</time>
                   {!pollError && now - Date.parse(connection.nextWakeAt) > OFFLINE_AFTER_MS && ' · check-in overdue'}</>
