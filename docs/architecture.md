@@ -81,10 +81,15 @@ and share the per-device queue with scheduled generation.
 ### Device History
 
 The History tab pages through generation runs and board check-ins together,
-newest first. Expand an entry to see run details and its archived PNGs, or
-the telemetry recorded when the board contacted Inkstack. Sleep reports
-appear as check-ins with the next wake estimate. A first check-in that
-matches a pending wake records the estimate for timing comparison.
+newest first by the time shown on each row. Expand an entry to see run details and its archived PNGs, or
+the telemetry recorded when the board contacted Inkstack. When consecutive
+wake and sleep reports match by uptime, History combines them in one row
+with the first check-in time and the next wake estimate. The latest wake
+report with uptime is held for up to two minutes to allow the sleep report
+to arrive. While the timeline has a pending report, the open History tab
+refreshes to show the completed cycle or the standalone report when the wait
+expires. A first check-in that matches a pending wake records the estimate for
+timing comparison.
 
 Board history belongs to the Inkstack device and survives unpairing. Inkstack
 deletes it when the device is deleted. Upgrades preserve the previously
@@ -93,7 +98,7 @@ keeps up to 25,000 check-ins.
 
 The run history tracks generation results and retains the generated PNGs.
 Each new archive records the output rotation for its images. History uses
-that setting to orient the preview, and **Open original PNG** opens the retained
+that setting to orient the preview, and **Open Original PNG** opens the retained
 output file. Older archives without a recorded orientation display as stored.
 
 After generation, Inkstack prunes archive directories that exceed the

@@ -245,7 +245,7 @@ for (const { engine, profile, portrait, landscape, skip } of [
     await historyRow.locator('summary').tap();
     await historyRow.getByRole('button', { name: name + ' · PNG' }).tap();
     const archive = page.getByRole('dialog', { name: 'Preview: ' + name });
-    await assertInViewport(archive.getByRole('link', { name: 'Open original PNG' }));
+    await assertInViewport(archive.getByRole('link', { name: 'Open Original PNG' }));
     await archive.getByRole('button', { name: 'Close preview' }).tap();
     await assertNoPageOverflow(page);
     await page.getByRole('tab', { name: 'Settings' }).tap();

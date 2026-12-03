@@ -6,6 +6,7 @@ import { ImagePreviewDialog } from './ImagePreviewDialog';
 import { Button } from './ui/button';
 
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+const formatTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 const statusColors = {
   success: 'bg-success/10 text-success',
   failed: 'bg-destructive/10 text-destructive',
@@ -13,8 +14,12 @@ const statusColors = {
   warning: 'bg-warning/10 text-warning',
 };
 
-function HistoryTime({ timestamp }: { timestamp: string }) {
-  return <time dateTime={timestamp}>{formatDate.format(new Date(timestamp))}</time>;
+function HistoryTime({ timestamp, sameDayAs }: { timestamp: string; sameDayAs?: string }) {
+  const date = new Date(timestamp);
+  const formatter = sameDayAs && date.toDateString() === new Date(sameDayAs).toDateString()
+    ? formatTime
+    : formatDate;
+  return <time dateTime={timestamp}>{formatter.format(date)}</time>;
 }
 
 function HistoryRow({ title, timestamp, status, children }: {
@@ -45,9 +50,9 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
   const status = hasWarnings ? 'warning' : run.status;
 
   return (
-    <HistoryRow title="Image generation" timestamp={run.startedAt} status={
+    <HistoryRow title="Image Generation" timestamp={run.startedAt} status={
       <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusColors[status]}`}>
-        {hasWarnings ? 'With warnings' : run.status}
+        {hasWarnings ? 'With Warnings' : run.status}
       </span>
     }>
       {run.errorMessage && <p className={`break-words ${hasWarnings ? 'text-foreground' : 'text-destructive'}`}>{run.errorMessage}</p>}
@@ -61,7 +66,7 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
                 src={archive} rotated={run.previewRotations[screenId]}
                 imageAlt={`Archived PNG for ${name}`}
                 footer={<a className="inline-flex items-center underline underline-offset-4 touch-ui:min-h-11" href={archive} target="_blank" rel="noreferrer">
-                  Open original PNG
+                  Open Original PNG
                 </a>}
                 description={<span className="block text-sm text-muted-foreground"><HistoryTime timestamp={run.startedAt} /></span>}
                 trigger={<button type="button" className="min-w-0 break-words text-left font-medium underline underline-offset-4 touch-ui:min-h-11">
@@ -76,23 +81,43 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
 }
 
 function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
-  const { reportedAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
+  const { reportedAt, wakeCheckInAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
+  const firstCheckInAt = wakeCheckInAt ?? reportedAt;
   return (
-    <HistoryRow title="Board check-in" timestamp={reportedAt} status={
-      nextWakeAt && <span className="text-xs text-muted-foreground">Sleep report</span>
-    }>
-      <dl className="grid gap-3 break-words sm:grid-cols-2 lg:grid-cols-3">
-        <div><dt className="text-muted-foreground">Battery voltage</dt><dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd></div>
-        <div><dt className="text-muted-foreground">Wi-Fi signal</dt><dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd></div>
-        <div><dt className="text-muted-foreground">Uptime at check-in</dt><dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd></div>
-        <div><dt className="text-muted-foreground">Next expected wake</dt><dd>{nextWakeAt ? <HistoryTime timestamp={nextWakeAt} /> : 'No estimate reported'}</dd></div>
-        {expectedWakeAt && <>
-          <div><dt className="text-muted-foreground">Previous expected wake</dt><dd><HistoryTime timestamp={expectedWakeAt} /></dd></div>
-          <div><dt className="text-muted-foreground">First check-in for that wake</dt><dd><HistoryTime timestamp={reportedAt} /></dd></div>
-          <div><dt className="text-muted-foreground">Difference</dt><dd>{wakeDifference(expectedWakeAt, reportedAt)}</dd></div>
-        </>}
-      </dl>
-      {expectedWakeAt && <p className="text-muted-foreground">Check-in is recorded over Wi-Fi, so the difference includes connection time.</p>}
+    <HistoryRow title="Board Check-In" timestamp={firstCheckInAt}>
+      <div className="space-y-5 pt-3 pb-2 tabular-nums">
+        <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          {expectedWakeAt && (
+            <div className="space-y-1">
+              <dt className="text-muted-foreground">Expected Wake</dt>
+              <dd className="text-base font-semibold">
+                <HistoryTime timestamp={expectedWakeAt} sameDayAs={firstCheckInAt} />
+              </dd>
+              <dd className="text-muted-foreground capitalize">{wakeDifference(expectedWakeAt, firstCheckInAt)}</dd>
+            </div>
+          )}
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Next Expected Wake</dt>
+            <dd className="text-base font-semibold">
+              {nextWakeAt ? <HistoryTime timestamp={nextWakeAt} sameDayAs={firstCheckInAt} /> : 'No estimate reported'}
+            </dd>
+          </div>
+        </dl>
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 border-t pt-5 sm:grid-cols-3">
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Uptime</dt>
+            <dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Board Voltage</dt>
+            <dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground">Wi-Fi Signal</dt>
+            <dd>{wifiRssi === null ? 'Not reported' : wifiRssi + ' dBm'}</dd>
+          </div>
+        </dl>
+      </div>
     </HistoryRow>
   );
 }
@@ -107,13 +132,23 @@ export function DeviceHistory({ deviceId, screens }: { deviceId: string; screens
 
   useEffect(() => {
     const controller = new AbortController();
+    let refreshTimer: number | undefined;
     void api.getDeviceHistoryTimeline(deviceId, page, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setHistory(result); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setHistory(result);
+        if (result.refreshAfterMs !== undefined) {
+          refreshTimer = window.setTimeout(() => setRetry(value => value + 1), result.refreshAfterMs);
+        }
+      })
       .catch(error => {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load history.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(refreshTimer);
+    };
   }, [deviceId, page, retry]);
 
   function changePage(next: number) {

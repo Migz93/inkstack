@@ -1339,9 +1339,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.deepEqual((await dailySave.json()).dailyWake, { time: '01:00', timezone: 'Europe/London' });
     assert.equal((await request.put(hardwarePath + '/daily-wake', { data: { time: '01:00', timezone: 'Unknown/Zone' } })).status(), 400);
     const { dailyWakeDelay } = await import('../dist/hardware/dailyWake.js');
+    const timelinePath = '/api/devices/' + device.id + '/history/timeline';
+    const beforeWake = await (await request.get(timelinePath)).json();
     const dailyResponse = await (await post()).json();
     const firstWakeCheckIn = await (await request.get(hardwarePath)).json();
     assert.deepEqual(firstWakeCheckIn.wakeComparison, { expectedAt: planned, checkedInAt: firstWakeCheckIn.lastSeenAt });
+    const { refreshAfterMs, ...whileAwake } = await (await request.get(timelinePath)).json();
+    assert(refreshAfterMs > 0 && refreshAfterMs <= 5000);
+    assert.deepEqual(whileAwake, beforeWake, 'the first report waits for the sleep report in History');
     assert.equal(dailyResponse.wakeIntervalSeconds,
       dailyWakeDelay({ time: '01:00', timezone: 'Europe/London' }, Date.parse(firstWakeCheckIn.lastSeenAt)));
     await page.getByLabel('Wake schedule').selectOption('interval');
@@ -1358,35 +1363,79 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const boardDetails = page.getByRole('region', { name: 'Device connection' });
     await boardDetails.getByText('Next expected wake').waitFor();
     assert.equal(await boardDetails.getByText('Uptime at check-in').count(), 0);
-    const timelinePath = '/api/devices/' + device.id + '/history/timeline';
     assert.equal((await fetch('http://127.0.0.1:' + port + timelinePath)).status, 401);
     const timelineResponse = await request.get(timelinePath);
     assert.equal(timelineResponse.headers()['cache-control'], 'no-store');
     const timeline = await timelineResponse.json();
     for (const secret of [token, replacementToken]) assert(!JSON.stringify(timeline).includes(secret));
-    const [sleepEntry, wakeEntry] = timeline.entries;
-    assert.equal(sleepEntry.kind, 'check-in');
-    assert.equal(sleepEntry.checkIn.nextWakeAt, afterSleepReport.nextWakeAt);
-    assert.equal(sleepEntry.checkIn.expectedWakeAt, null);
-    assert.equal(wakeEntry.kind, 'check-in');
-    assert.equal(wakeEntry.checkIn.reportedAt, firstWakeCheckIn.lastSeenAt);
-    assert.equal(wakeEntry.checkIn.expectedWakeAt, planned);
-    assert.equal(wakeEntry.checkIn.wifiRssi, -61);
-    assert.equal(wakeEntry.checkIn.uptimeSeconds, 5);
-    assert.equal(wakeEntry.checkIn.batteryMv, null);
+    assert.equal(timeline.total, beforeWake.total + 1);
+    const [cycleEntry] = timeline.entries;
+    assert.equal(cycleEntry.kind, 'check-in');
+    assert.equal(cycleEntry.checkIn.reportedAt, afterSleepReport.lastSeenAt);
+    assert.equal(cycleEntry.checkIn.wakeCheckInAt, firstWakeCheckIn.lastSeenAt);
+    assert.equal(cycleEntry.checkIn.nextWakeAt, afterSleepReport.nextWakeAt);
+    assert.equal(cycleEntry.checkIn.expectedWakeAt, planned);
+    assert.equal(cycleEntry.checkIn.wifiRssi, -61);
+    assert.equal(cycleEntry.checkIn.uptimeSeconds, 5);
+    assert.equal(cycleEntry.checkIn.batteryMv, null);
     assert(timeline.entries.some(entry => entry.kind === 'check-in' &&
       entry.checkIn.nextWakeAt === planned && entry.checkIn.batteryMv === 3480));
 
     await page.getByRole('tab', { name: 'History' }).click();
-    const checkIns = page.getByRole('list', { name: 'Device history' }).getByRole('listitem');
-    await checkIns.first().locator('summary').getByText('Sleep report').waitFor();
-    const wakeRow = checkIns.nth(1);
-    await wakeRow.locator('summary').click();
-    await wakeRow.getByText('First check-in for that wake', { exact: true }).waitFor();
-    await wakeRow.getByText(/possible reset or early wake/).waitFor();
+    const wakeRow = page.getByRole('list', { name: 'Device history' }).getByRole('listitem').first();
+    const summary = wakeRow.locator('summary');
+    await summary.getByText('Board Check-In', { exact: true }).waitFor();
+    assert.equal(await summary.locator('time').getAttribute('datetime'), firstWakeCheckIn.lastSeenAt);
+    await summary.click();
+    await wakeRow.getByText('Next Expected Wake', { exact: true }).waitFor();
+    await wakeRow.getByText('Uptime', { exact: true }).waitFor();
+    await wakeRow.getByText('Board Voltage', { exact: true }).waitFor();
+    assert.equal(await wakeRow.getByText('Sleep reported', { exact: true }).count(), 0);
+    assert.equal(await wakeRow.getByText('Check-in is recorded over Wi-Fi', { exact: false }).count(), 0);
+    await wakeRow.getByText('Expected Wake', { exact: true }).waitFor();
+    await wakeRow.getByText(/ early$/).waitFor();
+    const expectedNextWake = await page.evaluate(timestamp => new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'medium',
+    }).format(new Date(timestamp)), afterSleepReport.nextWakeAt);
+    assert.equal(await wakeRow.locator('time').last().textContent(), expectedNextWake);
     await wakeRow.getByText('-61 dBm', { exact: true }).waitFor();
     await wakeRow.getByText('5s', { exact: true }).waitFor();
     await page.getByRole('tab', { name: 'Hardware' }).click();
+
+    const sameDay = await page.evaluate(() => {
+      const wake = new Date(2026, 11, 2, 15, 23, 47);
+      const expected = new Date(2026, 11, 2, 16, 3, 54);
+      const next = new Date(2026, 11, 2, 16, 24, 23);
+      const formatTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+      return {
+        wake: wake.toISOString(), expected: expected.toISOString(), next: next.toISOString(),
+        expectedLabel: formatTime.format(expected), nextLabel: formatTime.format(next),
+      };
+    });
+    const isTimelineRequest = url => url.pathname === timelinePath;
+    let timelineRequests = 0;
+    await page.route(isTimelineRequest, route => {
+      timelineRequests++;
+      return route.fulfill({
+        json: timelineRequests === 1 ? { ...beforeWake, refreshAfterMs: 250 } : {
+          ...timeline, entries: [{ ...cycleEntry, checkIn: {
+            ...cycleEntry.checkIn, wakeCheckInAt: sameDay.wake, expectedWakeAt: sameDay.expected, nextWakeAt: sameDay.next,
+          } }],
+        },
+      });
+    });
+    await page.getByRole('tab', { name: 'History' }).click();
+    await wakeRow.locator(`summary time[datetime="${sameDay.wake}"]`).waitFor();
+    assert.equal(timelineRequests, 2, 'History refreshes while a board report is pending');
+    await wakeRow.locator('summary').click();
+    await wakeRow.getByText('40m 7s early', { exact: true }).waitFor();
+    const expectedWake = wakeRow.getByText('Expected Wake', { exact: true }).locator('..');
+    assert.deepEqual(await expectedWake.locator('dd').allTextContents(),
+      [sameDay.expectedLabel, '40m 7s early']);
+    assert.deepEqual(await wakeRow.locator('time').allTextContents().then(values => values.slice(1)),
+      [sameDay.expectedLabel, sameDay.nextLabel]);
+    await page.getByRole('tab', { name: 'Hardware' }).click();
+    await page.unroute(isTimelineRequest);
 
     const oldStatus = { ...status, lastSeenAt: new Date(Date.now() - 120_000).toISOString() };
     await page.route('**' + hardwarePath, route => route.fulfill({ json: oldStatus }));
@@ -1431,7 +1480,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.waitForFunction(button => document.activeElement === button, await flash.elementHandle());
     assert.equal(await (await request.get(hardwarePath)).json(), null);
     const unpairedTimeline = await (await request.get(timelinePath)).json();
-    assert(unpairedTimeline.entries.some(entry => entry.kind === 'check-in' && entry.checkIn.id === wakeEntry.checkIn.id));
+    assert(unpairedTimeline.entries.some(entry => entry.kind === 'check-in' && entry.checkIn.id === cycleEntry.checkIn.id));
     await save('DELETE', '/api/devices/' + other.id, {});
     const defaults = await (await request.get('/api/hardware/setup-defaults')).json();
     assert.deepEqual(defaults, { ssid: 'Fixture Wi-Fi', server: 'http://inkstack.example:9305', hasPassword: true });
@@ -1486,7 +1535,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     combinedEntries.push(...(await (await request.get(timelinePath + '?page=' + number)).json()).entries);
   }
   assert.equal(combinedEntries.length, timeline.total);
-  const timestamps = combinedEntries.map(entry => entry.kind === 'generation' ? entry.run.startedAt : entry.checkIn.reportedAt);
+  const timestamps = combinedEntries.map(entry => entry.kind === 'generation'
+    ? entry.run.startedAt : entry.checkIn.wakeCheckInAt ?? entry.checkIn.reportedAt);
   assert.deepEqual(timestamps, [...timestamps].sort().reverse());
   const archiveIndex = combinedEntries.findIndex(entry => entry.kind === 'generation' && entry.run.id === newestAgenda.id);
   assert(archiveIndex >= 0);
@@ -1528,7 +1578,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
   const archivePath = await archiveImage.getAttribute('src');
   assert.equal(await archiveImage.evaluate(image => getComputedStyle(image).rotate), 'none');
   assert.equal(await previewDialog.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
-  assert.equal(await previewDialog.getByRole('link', { name: 'Open original PNG' }).getAttribute('href'), archivePath);
+  assert.equal(await previewDialog.getByRole('link', { name: 'Open Original PNG' }).getAttribute('href'), archivePath);
   const archiveResponse = await request.get(archivePath);
   assert.deepEqual(await archiveResponse.body(), png);
   assert.equal((await fetch('http://127.0.0.1:' + port + archivePath)).status, 401);
@@ -2192,7 +2242,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const rotatedImage = rotatedArchive.getByRole('img', { name: 'Archived PNG for Fixture screen' });
     assert.equal(await rotatedImage.evaluate(image => getComputedStyle(image).rotate), '180deg');
     assert.equal(await rotatedArchive.getByRole('button', { name: 'Rotate preview 180°' }).count(), 0);
-    const originalPath = await rotatedArchive.getByRole('link', { name: 'Open original PNG' }).getAttribute('href');
+    const originalPath = await rotatedArchive.getByRole('link', { name: 'Open Original PNG' }).getAttribute('href');
     assert.deepEqual(await (await request.get(originalPath)).body(), flippedPng);
   } finally {
     await historyView.close();
