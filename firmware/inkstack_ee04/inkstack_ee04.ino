@@ -5,6 +5,7 @@
 #include <esp_heap_caps.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
+#include <algorithm>
 #include <memory>
 
 #include "BoardProfile.h"
@@ -21,7 +22,7 @@
 namespace {
 
 #ifdef INKSTACK_FILE_PANEL
-constexpr char FIRMWARE_VERSION[] = "0.6.0-firebeetle-preview";
+constexpr char FIRMWARE_VERSION[] = "0.7.0-firebeetle-battery";
 #else
 constexpr char FIRMWARE_VERSION[] = "0.7.1-battery";
 #endif
@@ -77,7 +78,35 @@ void forgetDisplayedImages() {
   for (auto &image : displayedImages) image = {};
 }
 
-#ifdef INKSTACK_HAS_BATTERY_ADC
+#if defined(INKSTACK_BATTERY_ADC_RIPPLE_CHECK)
+uint16_t readBatteryMv() {
+  // The TP4056X cycles every 1–4 seconds on USB with an empty connector.
+  // Its minimum 50 mV recharge drop appears as 25 mV at the 1:1 divider.
+  constexpr int SAMPLE_COUNT = 201;
+  constexpr int SAMPLE_INTERVAL_MS = 25;
+  constexpr int READS_PER_SAMPLE = 16;
+  constexpr uint16_t MAX_ADC_RIPPLE_MV = 15;
+
+  analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
+  uint16_t minimumMv = UINT16_MAX;
+  uint16_t maximumMv = 0;
+  uint32_t total = 0;
+  for (int i = 0; i < SAMPLE_COUNT; ++i) {
+    if (i > 0) delay(SAMPLE_INTERVAL_MS);
+    uint32_t sampleTotal = 0;
+    for (int reading = 0; reading < READS_PER_SAMPLE; ++reading) {
+      sampleTotal += analogReadMilliVolts(BATTERY_ADC_PIN);
+    }
+    const uint16_t sampleMv = sampleTotal / READS_PER_SAMPLE;
+    if (sampleMv < 1350 || sampleMv > 2175) return 0;
+    minimumMv = std::min(minimumMv, sampleMv);
+    maximumMv = std::max(maximumMv, sampleMv);
+    if (maximumMv - minimumMv > MAX_ADC_RIPPLE_MV) return 0;
+    total += sampleMv;
+  }
+  return total * 2 / SAMPLE_COUNT;
+}
+#elif defined(INKSTACK_HAS_BATTERY_ADC)
 uint16_t readBatteryMv() {
   constexpr int SAMPLE_COUNT = 10;
 
@@ -102,7 +131,12 @@ uint16_t readBatteryMv() {
 bool shouldShowBatteryWarning() {
 #ifdef INKSTACK_HAS_BATTERY_ADC
   constexpr uint8_t LOW_BATTERY_PERCENT = 10;
+#ifdef INKSTACK_BATTERY_ADC_RIPPLE_CHECK
+  // Share one presence check across both panels during the same wake.
+  static const uint16_t voltageMv = readBatteryMv();
+#else
   const uint16_t voltageMv = readBatteryMv();
+#endif
   return voltageMv && batteryPercent(voltageMv) <= LOW_BATTERY_PERCENT;
 #else
   return false;

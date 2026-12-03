@@ -22,9 +22,9 @@ its binaries. The FireBeetle firmware also uses PNGdec and adapts the
 Waveshare EPD_7in3e driver. The Waveshare licence is included in the
 bundled driver source.
 
-The bundled EE04 firmware adapts [Seeed's XIAO DIY battery curve](https://github.com/Seeed-Projects/OSHW-reTerminal-Series-E-D/blob/a32b1ab74c58ceb3ad1f1ccac7f1f232cee0ba8e/examples/official/SenseCraft_HMI/src/boards/xiao_diy/config.h#L6-L37).
+Both bundled firmwares adapt [Seeed's XIAO DIY battery curve](https://github.com/Seeed-Projects/OSHW-reTerminal-Series-E-D/blob/a32b1ab74c58ceb3ad1f1ccac7f1f232cee0ba8e/examples/official/SenseCraft_HMI/src/boards/xiao_diy/config.h#L6-L37).
 The [MIT licence](firmware/bundled/seeed-ee04/gdep073e01/Seeed-SenseCraft-HMI-LICENSE.txt)
-is included alongside the EE04 firmware.
+is included alongside both firmware bundles.
 
 Inkstack's six-colour processing in `src/generation/einkProcessorLab.ts`
 draws on [E-Ink-Picture-Processor](https://github.com/asterias42/E-Ink-Picture-Processor).

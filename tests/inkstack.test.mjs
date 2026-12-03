@@ -899,10 +899,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     }
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel', results: [
-        { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
-        { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
-      ] },
+      data: {
+        boardId: board.id, firmwareVersion: '0.7.0-firebeetle-battery', hostname: 'dual-panel',
+        sleepSeconds: 3600, batteryMv: 3450, batteryPercent: 10,
+        results: [
+          { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
+          { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
+        ],
+      },
     });
     assert.equal(checkIn.status(), 200);
     assert.deepEqual((await checkIn.json()).outputs.map(output => [output.id, output.screen.id]),
@@ -911,14 +915,25 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
     assert.equal(savedHardware.hostname, 'dual-panel');
+    assert.equal(savedHardware.batteryMv, 3450);
+    assert.equal(savedHardware.batteryPercent, 10);
     assert.equal((await save('PUT', hardwarePath + '/hostname', { hostname: 'hall-panel' })).requestedHostname, 'hall-panel');
     const rename = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel' },
+      data: { boardId: board.id, firmwareVersion: '0.7.0-firebeetle-battery', hostname: 'dual-panel' },
     });
     const queued = await rename.json();
     assert.equal(queued.hostname, 'hall-panel');
     assert.deepEqual(queued.outputs.map(output => output.id), ids);
+    const usbOnly = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      data: { boardId: board.id, firmwareVersion: '0.7.0-firebeetle-battery', sleepSeconds: 3600 },
+    });
+    assert.equal(usbOnly.status(), 200);
+    const onUsb = await (await request.get(hardwarePath)).json();
+    assert.equal(onUsb.batteryMv, null);
+    assert.equal(onUsb.batteryPercent, null);
+
     const dailyWake = { time: '01:00', timezone: 'Europe/London' };
     await save('PUT', hardwarePath + '/daily-wake', dailyWake);
     await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });

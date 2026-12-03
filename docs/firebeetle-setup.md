@@ -34,3 +34,18 @@ any existing data in that partition before installing the firmware.
 Check the board labels against the [DFRobot pinout](https://wiki.dfrobot.com/dfr0654/#pinout).
 For different GPIOs, compile firmware for your wiring and list the pins in your
 [custom hardware profile](custom-hardware.md#create-a-profile).
+
+## Battery Voltage and Display Updates
+
+On the FireBeetle 2 ESP32-E (DFR0654), the firmware measures the battery
+using the [onboard A2 (GPIO34) divider](https://dfimg.dfrobot.com/nobody/wiki/fd28d987619c16281bdc4f40990e5a1c.PDF).
+It checks for a stable reading over five seconds to filter out voltage
+swings from the [USB charger](https://toppwr.com/uploadfile/file/20240913/66e3a33eacaf5.pdf#page=8)
+when the battery connector is empty. **Hardware → Board → Battery** and
+**History** show the accepted voltage and percentage from the pre-sleep
+check-in. An absent or unstable battery reading clears the current reading
+after that check-in. Compare the reported voltage with a meter on battery power.
+
+The FireBeetle uses the [same percentage curve and 10% warning as the EE04](ee04-setup.md#battery-voltage-and-display-updates).
+Both panels use one reading per wake to decide whether to draw the icon.
+The firmware still attempts refreshes at 0%.
