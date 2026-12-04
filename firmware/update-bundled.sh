@@ -25,6 +25,6 @@ install -m 644 "$ARDUINO_DIRECTORIES_DATA/packages/esp32/hardware/esp32/3.3.11/t
 for library in Seeed_GFX2 PNGdec; do
     install -m 644 "$temporary/ee04/$library-LICENSE.txt" "$ee04/$library-LICENSE.txt"
 done
-for name in application.bin bootloader.bin boot-app.bin partitions.bin Seeed_GFX2-LICENSE.txt PNGdec-LICENSE.txt; do
+for name in application.bin bootloader.bin boot-app.bin partitions.bin Seeed_GFX2-LICENSE.txt PNGdec-LICENSE.txt Seeed-SenseCraft-HMI-LICENSE.txt; do
     install -m 644 "$temporary/firebeetle/firmware/$name" "$firebeetle/$name"
 done

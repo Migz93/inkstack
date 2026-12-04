@@ -182,8 +182,15 @@ reachability, panel refresh and timed wake.
 Use an approved board and separate Inkstack instance. Follow the
 [FireBeetle USB setup guide](docs/firebeetle-setup.md). Pair over USB,
 assign a distinct screen to each connected panel and verify that each
-panel refreshes from its assigned PNG. Verify timed wake and check-in after
-disconnecting USB when the test setup has suitable external power.
+panel refreshes from its assigned PNG. With USB unplugged and a battery
+attached, verify timed wake and check-in, compare the reported voltage with
+a meter, and confirm that the battery icon appears on both panels at or
+below 10%. With USB power and the battery unplugged, reset the board and
+record whether the current Battery reading clears after the pre-sleep
+check-in. The reading should clear if the firmware rejects the USB-only
+sample. A reading can still appear if the charger produces a plausible,
+stable voltage with the battery disconnected. See the
+[FireBeetle battery detection notes](docs/firebeetle-setup.md#battery-voltage-and-display-updates).
 
 ## Physical Hostname Validation
 

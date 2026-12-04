@@ -81,7 +81,7 @@ function GenerationRow({ run, screenNames }: { run: ArchivedRun; screenNames: Ma
 }
 
 function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
-  const { reportedAt, wakeCheckInAt, batteryMv, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
+  const { reportedAt, wakeCheckInAt, batteryMv, batteryPercent, wifiRssi, uptimeSeconds, nextWakeAt, expectedWakeAt } = checkIn;
   const firstCheckInAt = wakeCheckInAt ?? reportedAt;
   return (
     <HistoryRow title="Board Check-In" timestamp={firstCheckInAt}>
@@ -109,8 +109,10 @@ function CheckInRow({ checkIn }: { checkIn: BoardCheckIn }) {
             <dd>{uptimeSeconds === null ? 'Not reported' : formatUptime(uptimeSeconds)}</dd>
           </div>
           <div className="space-y-1">
-            <dt className="text-muted-foreground">Board Voltage</dt>
-            <dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}</dd>
+            <dt className="text-muted-foreground">Battery</dt>
+            <dd>{batteryMv === null ? 'Not reported' : (batteryMv / 1000).toFixed(2) + ' V'}
+              {batteryPercent == null ? '' : ' (about ' + batteryPercent + '%)'}
+            </dd>
           </div>
           <div className="space-y-1">
             <dt className="text-muted-foreground">Wi-Fi Signal</dt>

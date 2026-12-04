@@ -294,6 +294,7 @@ export interface BoardCheckIn {
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;
+  batteryPercent: number | null;
   expectedWakeAt: string | null;
   nextWakeAt: string | null;
 }
@@ -384,6 +385,7 @@ export interface HardwareConnection {
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;
+  batteryPercent: number | null;
   assignments: {
     outputId: string;
     screenId: string | null;

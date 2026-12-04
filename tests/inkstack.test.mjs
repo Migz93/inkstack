@@ -899,10 +899,14 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     }
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel', results: [
-        { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
-        { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
-      ] },
+      data: {
+        boardId: board.id, firmwareVersion: '0.7.3-firebeetle-battery', hostname: 'dual-panel',
+        sleepSeconds: 3600, batteryMv: 3450, batteryPercent: 10,
+        results: [
+          { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
+          { outputId: ids[1], screenId: screens[1].id, status: 'failed', displayStatus: 'failed' },
+        ],
+      },
     });
     assert.equal(checkIn.status(), 200);
     assert.deepEqual((await checkIn.json()).outputs.map(output => [output.id, output.screen.id]),
@@ -911,14 +915,30 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[0]).status, 'displayed');
     assert.equal(savedHardware.assignments.find(assignment => assignment.outputId === ids[1]).status, 'display_failed');
     assert.equal(savedHardware.hostname, 'dual-panel');
+    assert.equal(savedHardware.batteryMv, 3450);
+    assert.equal(savedHardware.batteryPercent, 10);
     assert.equal((await save('PUT', hardwarePath + '/hostname', { hostname: 'hall-panel' })).requestedHostname, 'hall-panel');
     const rename = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.6.0-firebeetle-preview', hostname: 'dual-panel' },
+      data: { boardId: board.id, firmwareVersion: '0.7.3-firebeetle-battery', hostname: 'dual-panel' },
     });
     const queued = await rename.json();
     assert.equal(queued.hostname, 'hall-panel');
     assert.deepEqual(queued.outputs.map(output => output.id), ids);
+    const usbOnly = await request.post('/api/firmware/v1/check-in', {
+      headers: { Authorization: 'Bearer ' + credential },
+      // The temporary diagnostic firmware still checks in after its panel is removed.
+      data: {
+        boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery', sleepSeconds: 3600,
+        batteryDiagnostics: { calibratedMv: 4211, legacyMv: 4332, adcMinMv: 2059, adcMaxMv: 2156, result: 'unstable' },
+      },
+    });
+    assert.equal(usbOnly.status(), 200);
+    const onUsb = await (await request.get(hardwarePath)).json();
+    assert.equal(onUsb.batteryMv, null);
+    assert.equal(onUsb.batteryPercent, null);
+    assert.equal(onUsb.batteryDiagnostics, undefined);
+
     const dailyWake = { time: '01:00', timezone: 'Europe/London' };
     await save('PUT', hardwarePath + '/daily-wake', dailyWake);
     await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
@@ -1324,6 +1344,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await page.getByText('3.48 V', { exact: true }).waitFor();
     const sleeping = await (await request.get(hardwarePath)).json();
     assert.equal(sleeping.batteryMv, 3480);
+    assert.equal(sleeping.batteryPercent, null);
     const planned = sleeping.nextWakeAt;
     assert.equal(sleeping.wakeComparison, null);
     assert(Math.abs(Date.parse(planned) - Date.now() - 172800_000) < 10_000);
@@ -1355,7 +1376,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
       page.getByRole('button', { name: 'Save wake interval' }).click(),
     ]);
     assert.equal((await fixedSave.json()).dailyWake, null);
-    assert.equal((await (await post({ ...bench, sleepSeconds: 172800 })).json()).wakeIntervalSeconds, 172800);
+    const batteryReport = { ...bench, batteryMv: 2910, batteryPercent: 0, sleepSeconds: 172800 };
+    assert.equal((await post({ ...batteryReport, batteryPercent: 101 })).status(), 400);
+    assert.equal((await (await post(batteryReport)).json()).wakeIntervalSeconds, 172800);
     const afterSleepReport = await (await request.get(hardwarePath)).json();
     assert.deepEqual(afterSleepReport.wakeComparison, firstWakeCheckIn.wakeComparison);
     assert(afterSleepReport.nextWakeAt > planned);
@@ -1377,7 +1400,9 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal(cycleEntry.checkIn.expectedWakeAt, planned);
     assert.equal(cycleEntry.checkIn.wifiRssi, -61);
     assert.equal(cycleEntry.checkIn.uptimeSeconds, 5);
-    assert.equal(cycleEntry.checkIn.batteryMv, null);
+    assert.equal(cycleEntry.checkIn.batteryMv, 2910);
+    assert.equal(cycleEntry.checkIn.batteryPercent, 0);
+    await boardDetails.getByText('2.91 V (about 0%)', { exact: true }).waitFor();
     assert(timeline.entries.some(entry => entry.kind === 'check-in' &&
       entry.checkIn.nextWakeAt === planned && entry.checkIn.batteryMv === 3480));
 
@@ -1389,7 +1414,8 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await summary.click();
     await wakeRow.getByText('Next Expected Wake', { exact: true }).waitFor();
     await wakeRow.getByText('Uptime', { exact: true }).waitFor();
-    await wakeRow.getByText('Board Voltage', { exact: true }).waitFor();
+    await wakeRow.getByText('Battery', { exact: true }).waitFor();
+    await wakeRow.getByText('2.91 V (about 0%)', { exact: true }).waitFor();
     assert.equal(await wakeRow.getByText('Sleep reported', { exact: true }).count(), 0);
     assert.equal(await wakeRow.getByText('Check-in is recorded over Wi-Fi', { exact: false }).count(), 0);
     await wakeRow.getByText('Expected Wake', { exact: true }).waitFor();
@@ -1401,6 +1427,12 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     await wakeRow.getByText('-61 dBm', { exact: true }).waitFor();
     await wakeRow.getByText('5s', { exact: true }).waitFor();
     await page.getByRole('tab', { name: 'Hardware' }).click();
+
+    assert((await post()).ok());
+    const waking = await (await request.get(hardwarePath)).json();
+    assert.equal(waking.batteryPercent, 0, 'the last pre-sleep sample stays visible during the next refresh');
+    assert((await post({ ...bench, sleepSeconds: 172800 })).ok());
+    assert.equal((await (await request.get(hardwarePath)).json()).batteryPercent, null);
 
     const sameDay = await page.evaluate(() => {
       const wake = new Date(2026, 11, 2, 15, 23, 47);
