@@ -355,13 +355,15 @@ to `develop`, `main`, or the release PR.
 ### Close Out Finished Or Cancelled Work
 
 After the work PR merges or the owner cancels the work, check that the task
-checkout is clean and available for cleanup. Switch back to the integration
-branch and fast-forward it. Delete leftover branches
-for this task on approved checkouts and GitHub once you have
-verified the work was merged or the owner explicitly discarded it. Check
-squash merges against the reviewed PR head. A PR closed without merging
-requires confirmation that its work was discarded before deleting its branch.
-Preserve unrelated branches and unsynchronized work. Report any client synchronization or cleanup that could not be verified.
+checkout is clean and available for cleanup. Switch back to `develop` and
+fast-forward it. As part of the same closeout, delete leftover branches for
+this task on the server, GitHub and available clients once you have verified
+the work was merged or the owner explicitly discarded it. Check squash merges
+against the reviewed PR head. A PR closed without merging requires
+confirmation that its work was discarded before deleting its branch.
+Preserve unrelated branches and unsynchronized work. Report any cleanup that
+could not be completed or verified, including failed branch deletions and cleanup
+pending on disconnected clients.
 
 After implementation and review validation, stop preview processes, verify
 ownership and concurrent use, and remove the task's devcontainer and its

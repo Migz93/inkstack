@@ -111,7 +111,9 @@ commands and configured browser scenarios.
   `develop` → `main` release PR: `gh pr merge --merge`. Never
   squash a release PR. The merge commit preserves `develop` ancestry on `main`,
   avoiding overlapping, non-identical history and future release conflicts.
-- Delete the branch after merging an ordinary work PR.
+- After merging an ordinary work PR, delete its branch on GitHub and remove
+  the verified local task branches during
+  [task closeout](../AGENTS.md#close-out-finished-or-cancelled-work).
 - PRs are opened as drafts (`gh pr create --draft`). Mark ready for review only
   once the changeset is actually finished — no more fix commits expected — via
   `gh pr ready`. This includes staying in draft through any post-open fix
