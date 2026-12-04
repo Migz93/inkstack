@@ -362,7 +362,8 @@ the work was merged or the owner explicitly discarded it. Check squash merges
 against the reviewed PR head. A PR closed without merging requires
 confirmation that its work was discarded before deleting its branch.
 Preserve unrelated branches and unsynchronized work. Report any cleanup that
-needs to happen on a disconnected client.
+could not be completed or verified, including failed branch deletions and cleanup
+pending on disconnected clients.
 
 After implementation and review validation, stop preview processes, verify
 ownership and concurrent use, and remove the task's devcontainer and its
