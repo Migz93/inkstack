@@ -39,13 +39,6 @@ const checkInInput = z.object({
   uptimeSeconds: z.number().int().nonnegative().max(4_294_967_295).optional(),
   batteryMv: z.number().int().min(1).max(6000).optional(),
   batteryPercent: z.number().int().min(0).max(100).optional(),
-  batteryDiagnostics: z.object({
-    calibratedMv: z.number().int().min(0).max(8000),
-    legacyMv: z.number().int().min(0).max(8000),
-    adcMinMv: z.number().int().min(0).max(4000),
-    adcMaxMv: z.number().int().min(0).max(4000),
-    result: z.enum(['accepted', 'out_of_range', 'unstable']),
-  }).refine(sample => sample.adcMinMv <= sample.adcMaxMv).optional(),
   sleepSeconds: wakeInterval.optional(),
   results: z.array(z.object({
     outputId: z.string().min(1).max(32),

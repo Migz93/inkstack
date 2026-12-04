@@ -19,16 +19,6 @@ const downloadLabels = {
   failed: 'Download failed',
 };
 
-const batteryFilterLabels = {
-  accepted: 'Accepted',
-  out_of_range: 'Rejected · ADC pin voltage outside 1.35–2.175 V',
-  unstable: 'Rejected · ADC pin readings varied too much',
-};
-
-function diagnosticVoltage(mv: number): string {
-  return (mv / 1000).toFixed(3) + ' V';
-}
-
 const wakeUnits = { minutes: 60, hours: 3600, days: 86400 };
 type WakeUnit = keyof typeof wakeUnits;
 
@@ -119,7 +109,6 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
 
   const wakeSeconds = Number(wake.amount) * wakeUnits[wake.unit];
   const validWake = Number.isInteger(Number(wake.amount)) && wakeSeconds >= 60 && wakeSeconds <= 30 * wakeUnits.days;
-  const batteryDiagnostics = connection?.batteryDiagnostics;
   const savedBoard = boards.find(profile => profile.id === connection?.boardId);
   const savedPanel = connection?.screenProfileId
     ? savedBoard?.screens.find(panel => panel.id === connection.screenProfileId)
@@ -280,36 +269,6 @@ export function DeviceHardware({ deviceId, deviceName, screens }: { deviceId: st
                   {!pollError && now - Date.parse(connection.nextWakeAt) > OFFLINE_AFTER_MS && ' · check-in overdue'}</>
                 : 'No estimate reported'}</dd></div>
             </dl> : <p className="text-sm text-muted-foreground">Pair a board to send images to its display.</p>}
-            {batteryDiagnostics && (
-              <details className="border-t pt-3 text-sm">
-                <summary className="cursor-pointer font-medium">Battery diagnostics</summary>
-                <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <div>
-                    <dt className="text-muted-foreground">Calibrated estimate</dt>
-                    <dd>{diagnosticVoltage(batteryDiagnostics.calibratedMv)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Inkstack v1 estimate</dt>
-                    <dd>{diagnosticVoltage(batteryDiagnostics.legacyMv)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">ADC pin range</dt>
-                    <dd>
-                      {diagnosticVoltage(batteryDiagnostics.adcMinMv)} to {diagnosticVoltage(batteryDiagnostics.adcMaxMv)}
-                      {' (' + (batteryDiagnostics.adcMaxMv - batteryDiagnostics.adcMinMv) + ' mV spread)'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Filter result</dt>
-                    <dd>{batteryFilterLabels[batteryDiagnostics.result]}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Sample check-in</dt>
-                    <dd><time dateTime={batteryDiagnostics.reportedAt}>{new Date(batteryDiagnostics.reportedAt).toLocaleString()}</time></dd>
-                  </div>
-                </dl>
-              </details>
-            )}
           </section>
 
           <section aria-label="Device settings" className="space-y-4 rounded-md border p-4">

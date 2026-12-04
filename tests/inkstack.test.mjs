@@ -900,7 +900,7 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     const checkIn = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
       data: {
-        boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery', hostname: 'dual-panel',
+        boardId: board.id, firmwareVersion: '0.7.3-firebeetle-battery', hostname: 'dual-panel',
         sleepSeconds: 3600, batteryMv: 3450, batteryPercent: 10,
         results: [
           { outputId: ids[0], screenId: screens[0].id, status: 'received', displayStatus: 'displayed' },
@@ -920,50 +920,29 @@ test('admin can publish a screen and a failed render preserves the current PNG',
     assert.equal((await save('PUT', hardwarePath + '/hostname', { hostname: 'hall-panel' })).requestedHostname, 'hall-panel');
     const rename = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery', hostname: 'dual-panel' },
+      data: { boardId: board.id, firmwareVersion: '0.7.3-firebeetle-battery', hostname: 'dual-panel' },
     });
     const queued = await rename.json();
     assert.equal(queued.hostname, 'hall-panel');
     assert.deepEqual(queued.outputs.map(output => output.id), ids);
-    const batteryDiagnostics = {
-      calibratedMv: 4210, legacyMv: 4285, adcMinMv: 2058, adcMaxMv: 2155, result: 'unstable',
-    };
-    const diagnosed = await request.post('/api/firmware/v1/check-in', {
+    const usbOnly = await request.post('/api/firmware/v1/check-in', {
       headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery', sleepSeconds: 3600, batteryDiagnostics },
+      // The temporary diagnostic firmware still checks in after its panel is removed.
+      data: {
+        boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery', sleepSeconds: 3600,
+        batteryDiagnostics: { calibratedMv: 4211, legacyMv: 4332, adcMinMv: 2059, adcMaxMv: 2156, result: 'unstable' },
+      },
     });
-    assert.equal(diagnosed.status(), 200);
-    const rejected = await (await request.get(hardwarePath)).json();
-    assert.equal(rejected.batteryMv, null);
-    assert.equal(rejected.batteryPercent, null);
-    assert.deepEqual(rejected.batteryDiagnostics, { ...batteryDiagnostics, reportedAt: rejected.lastSeenAt });
-
-    const returnTo = page.url();
-    await page.goto('/devices/' + device.id);
-    await page.getByRole('tab', { name: 'Hardware' }).click();
-    const boardDetails = page.getByRole('region', { name: 'Device connection' });
-    await boardDetails.getByText('Battery diagnostics', { exact: true }).click();
-    await boardDetails.getByText('4.210 V', { exact: true }).waitFor();
-    await boardDetails.getByText('4.285 V', { exact: true }).waitFor();
-    await boardDetails.getByText('2.058 V to 2.155 V (97 mV spread)', { exact: true }).waitFor();
-    await boardDetails.getByText('Rejected · ADC pin readings varied too much', { exact: true }).waitFor();
-    assert.equal(await boardDetails.getByText('Battery', { exact: true }).count(), 0);
-    await page.goto(returnTo);
-    await page.getByRole('tab', { name: 'Hardware' }).click();
-
-    const waking = await request.post('/api/firmware/v1/check-in', {
-      headers: { Authorization: 'Bearer ' + credential },
-      data: { boardId: board.id, firmwareVersion: '0.7.2-firebeetle-battery' },
-    });
-    assert.equal(waking.status(), 200);
-    assert.deepEqual((await (await request.get(hardwarePath)).json()).batteryDiagnostics, rejected.batteryDiagnostics);
+    assert.equal(usbOnly.status(), 200);
+    const onUsb = await (await request.get(hardwarePath)).json();
+    assert.equal(onUsb.batteryMv, null);
+    assert.equal(onUsb.batteryPercent, null);
+    assert.equal(onUsb.batteryDiagnostics, undefined);
 
     const dailyWake = { time: '01:00', timezone: 'Europe/London' };
     await save('PUT', hardwarePath + '/daily-wake', dailyWake);
     await save('POST', hardwarePath + '/credential', { boardId: board.id, screenId: panel.id });
-    const repaired = await (await request.get(hardwarePath)).json();
-    assert.deepEqual(repaired.dailyWake, dailyWake);
-    assert.equal(repaired.batteryDiagnostics, null);
+    assert.deepEqual((await (await request.get(hardwarePath)).json()).dailyWake, dailyWake);
     await save('POST', hardwarePath + '/credential', {
       boardId: board.id, screenId: panel.id, wakeIntervalSeconds: 1800,
     });

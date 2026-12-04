@@ -42,16 +42,9 @@ using the [onboard A2 (GPIO34) divider](https://dfimg.dfrobot.com/nobody/wiki/fd
 It checks for a stable reading over five seconds to filter out voltage
 swings from the [USB charger](https://toppwr.com/uploadfile/file/20240913/66e3a33eacaf5.pdf#page=8)
 when the battery connector is empty. The filter rejects a spread over 75 mV
-at the ADC pin. **Hardware → Board → Battery** and **History** show the accepted voltage and percentage from the pre-sleep
-check-in. An absent or unstable battery reading clears the current reading
-after that check-in. Compare the reported voltage with a meter on battery power.
-
-Expand **Hardware → Board → Battery diagnostics** to see the calibrated
-battery estimate, the comparison using Inkstack v1's raw ADC conversion, the
-ADC pin's minimum and maximum readings, and the first filter rejection if any.
-The board sends these details with the pre-sleep check-in even when it
-withholds the normal battery reading. Inkstack keeps the latest diagnostics
-in memory until the next report or server restart.
+at the ADC pin. **Hardware → Board → Battery** and **History** show the
+accepted voltage and percentage from the pre-sleep check-in. An absent or
+unstable battery reading clears the current reading after that check-in. Compare the reported voltage with a meter on battery power.
 
 The FireBeetle uses the [same percentage curve and 10% warning as the EE04](ee04-setup.md#battery-voltage-and-display-updates).
 Both panels use one reading per wake to decide whether to draw the icon.

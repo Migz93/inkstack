@@ -22,7 +22,7 @@
 namespace {
 
 #ifdef INKSTACK_FILE_PANEL
-constexpr char FIRMWARE_VERSION[] = "0.7.2-firebeetle-battery";
+constexpr char FIRMWARE_VERSION[] = "0.7.3-firebeetle-battery";
 #else
 constexpr char FIRMWARE_VERSION[] = "0.7.1-battery";
 #endif
@@ -79,35 +79,15 @@ void forgetDisplayedImages() {
 }
 
 #if defined(INKSTACK_BATTERY_ADC_RIPPLE_CHECK)
-uint16_t readLegacyBatteryMv() {
-  // Match the Inkstack v1 estimate for comparison with a calibrated ADC reading.
-  constexpr int SAMPLE_COUNT = 8;
-  constexpr float ADC_REFERENCE_MV = 3300.0f;
-  constexpr float CALIBRATION = 1.0938f;
-  uint32_t total = 0;
-  for (int i = 0; i < SAMPLE_COUNT; ++i) {
-    total += analogRead(BATTERY_ADC_PIN);
-    delay(5);
-  }
-  return static_cast<uint16_t>(total * (ADC_REFERENCE_MV * 2.0f * CALIBRATION)
-                                / (4095.0f * SAMPLE_COUNT) + 0.5f);
-}
-
-uint16_t readBatteryMv(JsonObject diagnostics) {
+uint16_t readBatteryMv() {
   // USB-only charger cycling can look like a battery reading. The tested
-  // FireBeetle showed 57 mV of ADC spread on battery and 97 mV on USB alone.
+  // FireBeetle showed up to 57 mV of ADC spread on battery and 97 mV on USB alone.
   constexpr int SAMPLE_COUNT = 201;
   constexpr int SAMPLE_INTERVAL_MS = 25;
   constexpr int READS_PER_SAMPLE = 16;
   constexpr uint16_t MAX_ADC_RIPPLE_MV = 75;
 
   analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
-  const bool captureDiagnostics = !diagnostics.isNull();
-  if (captureDiagnostics) {
-    analogReadResolution(12);
-    diagnostics["legacyMv"] = readLegacyBatteryMv();
-  }
-  const char *rejection = nullptr;
   uint16_t minimumMv = UINT16_MAX;
   uint16_t maximumMv = 0;
   uint32_t total = 0;
@@ -118,24 +98,13 @@ uint16_t readBatteryMv(JsonObject diagnostics) {
       sampleTotal += analogReadMilliVolts(BATTERY_ADC_PIN);
     }
     const uint16_t sampleMv = sampleTotal / READS_PER_SAMPLE;
+    if (sampleMv < 1350 || sampleMv > 2175) return 0;
     minimumMv = std::min(minimumMv, sampleMv);
     maximumMv = std::max(maximumMv, sampleMv);
-    if (!rejection) {
-      if (sampleMv < 1350 || sampleMv > 2175) rejection = "out_of_range";
-      else if (maximumMv - minimumMv > MAX_ADC_RIPPLE_MV) rejection = "unstable";
-    }
-    if (rejection && !captureDiagnostics) return 0;
+    if (maximumMv - minimumMv > MAX_ADC_RIPPLE_MV) return 0;
     total += sampleMv;
   }
-
-  const uint16_t calibratedMv = total * 2 / SAMPLE_COUNT;
-  if (captureDiagnostics) {
-    diagnostics["calibratedMv"] = calibratedMv;
-    diagnostics["adcMinMv"] = minimumMv;
-    diagnostics["adcMaxMv"] = maximumMv;
-    diagnostics["result"] = rejection ? rejection : "accepted";
-  }
-  return rejection ? 0 : calibratedMv;
+  return total * 2 / SAMPLE_COUNT;
 }
 #elif defined(INKSTACK_HAS_BATTERY_ADC)
 uint16_t readBatteryMv() {
@@ -164,7 +133,7 @@ bool shouldShowBatteryWarning() {
   constexpr uint8_t LOW_BATTERY_PERCENT = 10;
 #ifdef INKSTACK_BATTERY_ADC_RIPPLE_CHECK
   // Share one presence check across both panels during the same wake.
-  static const uint16_t voltageMv = readBatteryMv(JsonObject{});
+  static const uint16_t voltageMv = readBatteryMv();
 #else
   const uint16_t voltageMv = readBatteryMv();
 #endif
@@ -437,11 +406,7 @@ bool fetchAssignments(JsonDocument &assignments, uint32_t sleepSeconds) {
   if (sleepSeconds) {
     checkIn["sleepSeconds"] = sleepSeconds;
 #ifdef INKSTACK_HAS_BATTERY_ADC
-#ifdef INKSTACK_BATTERY_ADC_RIPPLE_CHECK
-    const uint16_t voltageMv = readBatteryMv(checkIn["batteryDiagnostics"].to<JsonObject>());
-#else
     const uint16_t voltageMv = readBatteryMv();
-#endif
     if (voltageMv) {
       checkIn["batteryMv"] = voltageMv;
       checkIn["batteryPercent"] = batteryPercent(voltageMv);
