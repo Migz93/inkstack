@@ -66,6 +66,7 @@ export function getDeviceHistoryTimeline(deviceId: string, requestedPage: number
         expectedWakeAt: wake?.expectedWakeAt ?? report.expectedWakeAt,
         wifiRssi: report.wifiRssi ?? wake?.wifiRssi ?? null,
         batteryMv: report.batteryMv ?? wake?.batteryMv ?? null,
+        batteryPercent: report.batteryMv === null ? wake?.batteryPercent ?? null : report.batteryPercent,
       } };
     });
     const refreshAfterMs = pendingAt === null ? undefined : Math.min(

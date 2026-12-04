@@ -15,6 +15,7 @@ interface Hardware {
   wifiRssi: number | null;
   uptimeSeconds: number | null;
   batteryMv: number | null;
+  batteryPercent: number | null;
   hostname: string | null;
   requestedHostname: string | null;
   wakeIntervalSeconds: number;
@@ -34,7 +35,7 @@ interface Assignment {
 
 const hardwareProjection = `SELECT device_id AS deviceId, board_id AS boardId,
   screen_profile_id AS screenProfileId, last_seen_at AS lastSeenAt, firmware_version AS firmwareVersion, wifi_rssi AS wifiRssi,
-  uptime_seconds AS uptimeSeconds, battery_mv AS batteryMv,
+  uptime_seconds AS uptimeSeconds, battery_mv AS batteryMv, battery_percent AS batteryPercent,
   hostname, requested_hostname AS requestedHostname,
   wake_interval_seconds AS wakeIntervalSeconds, next_wake_at AS nextWakeAt,
   previous_expected_wake_at AS previousExpectedWakeAt, previous_wake_check_in_at AS previousWakeCheckInAt,
@@ -98,7 +99,7 @@ export function issueCredential(deviceId: string, boardId: string, screenProfile
         screen_profile_id = excluded.screen_profile_id, wake_interval_seconds = excluded.wake_interval_seconds,
         daily_wake_time = excluded.daily_wake_time, daily_wake_timezone = excluded.daily_wake_timezone,
         last_seen_at = NULL, firmware_version = NULL, hostname = NULL, requested_hostname = NULL,
-        wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL, next_wake_at = NULL,
+        wifi_rssi = NULL, uptime_seconds = NULL, battery_mv = NULL, battery_percent = NULL, next_wake_at = NULL,
         smart_generation_attempted = 0, previous_expected_wake_at = NULL, previous_wake_check_in_at = NULL`)
       .run(deviceId, boardId, hash(credential), panel, wakeIntervalSeconds ?? saved?.wakeIntervalSeconds ?? 3600,
         dailyWake?.time ?? null, dailyWake?.timezone ?? null);
@@ -149,6 +150,7 @@ export interface CheckIn {
   wifiRssi?: number;
   uptimeSeconds?: number;
   batteryMv?: number;
+  batteryPercent?: number;
   sleepSeconds?: number;
   results: { outputId: string; screenId: string; status: DownloadStatus }[];
 }
@@ -159,25 +161,32 @@ export function saveCheckIn(deviceId: string, input: CheckIn): number {
   const reportedAt = new Date(now).toISOString();
   const nextWakeAt = input.sleepSeconds ? new Date(now + input.sleepSeconds * 1000).toISOString() : null;
   db.transaction(() => {
-    const pending = db.prepare('SELECT next_wake_at AS expectedAt FROM hardware_devices WHERE device_id = ?')
-      .get(deviceId) as { expectedAt: string | null };
+    const pending = db.prepare(`SELECT next_wake_at AS expectedAt, firmware_version AS firmwareVersion,
+      battery_mv AS batteryMv, battery_percent AS batteryPercent FROM hardware_devices WHERE device_id = ?`)
+      .get(deviceId) as Pick<Hardware, 'firmwareVersion' | 'batteryMv' | 'batteryPercent'> & { expectedAt: string | null };
     // An early sleep report can revise the estimate. The firmware's first request has no sleep duration.
     const expectedWakeAt = pending.expectedAt && (!nextWakeAt || pending.expectedAt <= reportedAt)
       ? pending.expectedAt : null;
     const wifiRssi = input.wifiRssi ?? null;
     const uptimeSeconds = input.uptimeSeconds ?? null;
     const batteryMv = input.batteryMv ?? null;
+    const batteryPercent = batteryMv === null ? null : input.batteryPercent ?? null;
+    // Keep the last pre-sleep sample visible until this wake cycle reports its own.
+    const awaitingBatterySample = !nextWakeAt && batteryMv === null && pending.batteryPercent !== null
+      && pending.firmwareVersion === input.firmwareVersion;
     db.prepare(`UPDATE hardware_devices SET last_seen_at = ?, firmware_version = ?,
-      wifi_rssi = ?, uptime_seconds = ?, battery_mv = ?, hostname = ?,
+      wifi_rssi = ?, uptime_seconds = ?, battery_mv = ?, battery_percent = ?, hostname = ?,
       smart_generation_attempted = CASE WHEN next_wake_at IS ? THEN smart_generation_attempted ELSE 0 END,
       next_wake_at = ?,
       previous_expected_wake_at = COALESCE(?, previous_expected_wake_at),
       previous_wake_check_in_at = COALESCE(?, previous_wake_check_in_at) WHERE device_id = ?`)
       .run(reportedAt, input.firmwareVersion, wifiRssi, uptimeSeconds,
-        batteryMv, input.hostname ?? null, nextWakeAt, nextWakeAt,
+        awaitingBatterySample ? pending.batteryMv : batteryMv,
+        awaitingBatterySample ? pending.batteryPercent : batteryPercent,
+        input.hostname ?? null, nextWakeAt, nextWakeAt,
         expectedWakeAt, expectedWakeAt ? reportedAt : null, deviceId);
 
-    addBoardCheckIn(deviceId, { reportedAt, wifiRssi, uptimeSeconds, batteryMv, nextWakeAt, expectedWakeAt });
+    addBoardCheckIn(deviceId, { reportedAt, wifiRssi, uptimeSeconds, batteryMv, batteryPercent, nextWakeAt, expectedWakeAt });
 
     const report = db.prepare(`UPDATE hardware_outputs SET download_status = ?, reported_at = ?
       WHERE device_id = ? AND output_id = ? AND screen_id = ?`);

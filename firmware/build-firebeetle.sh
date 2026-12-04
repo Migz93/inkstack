@@ -23,6 +23,9 @@ node - "$profile/profile.json" > "$sketch/BoardProfile.h" <<'JS'
 const { pins } = require(process.argv[2]);
 console.log(`#pragma once
 #define INKSTACK_FILE_PANEL
+#define INKSTACK_HAS_BATTERY_ADC
+#define INKSTACK_BATTERY_ADC_RIPPLE_CHECK
+constexpr int BATTERY_ADC_PIN = 34;
 constexpr char BOARD_ID[] = "firebeetle-esp32-e";
 constexpr const char *BOARD_OUTPUTS[] = { "display-1", "display-2" };`);
 for (const [name, gpio] of Object.entries(pins)) {
@@ -58,3 +61,5 @@ install -m 644 "$ARDUINO_DIRECTORIES_DATA/packages/esp32/hardware/esp32/3.3.11/t
 for library in Seeed_GFX2 PNGdec; do
     install -m 644 "$libraries/$library/LICENSE" "$package/firmware/$library-LICENSE.txt"
 done
+install -m 644 "$firmware_dir/bundled/seeed-ee04/gdep073e01/Seeed-SenseCraft-HMI-LICENSE.txt" \
+    "$package/firmware/Seeed-SenseCraft-HMI-LICENSE.txt"
