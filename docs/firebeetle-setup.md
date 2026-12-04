@@ -39,12 +39,22 @@ For different GPIOs, compile firmware for your wiring and list the pins in your
 
 On the FireBeetle 2 ESP32-E (DFR0654), the firmware measures the battery
 using the [onboard A2 (GPIO34) divider](https://dfimg.dfrobot.com/nobody/wiki/fd28d987619c16281bdc4f40990e5a1c.PDF).
-It checks for a stable reading over five seconds to filter out voltage
-swings from the [USB charger](https://toppwr.com/uploadfile/file/20240913/66e3a33eacaf5.pdf#page=8)
-when the battery connector is empty. The filter rejects a spread over 75 mV
-at the ADC pin. **Hardware → Board → Battery** and **History** show the
-accepted voltage and percentage from the pre-sleep check-in. An absent or
-unstable battery reading clears the current reading after that check-in. Compare the reported voltage with a meter on battery power.
+The firmware checks the ADC pin over five seconds and rejects readings that
+span more than 75 mV. We chose that threshold after testing one
+[FireBeetle 2 ESP32-E N16R2 (DFR1139)](https://wiki.dfrobot.com/dfr1139/).
+With USB unplugged, the ADC spread was 19–57 mV on battery power. With the
+battery disconnected and USB plugged in, it was 97 mV.
+
+Battery detection is an estimate based on that spread. The
+[USB charger](https://www.toppwr.com/uploadfile/file/20230304/640301d58a097.pdf#page=8)
+can produce a plausible voltage with the battery connector empty. A board
+whose charger produces 75 mV or less of spread at the ADC pin can still
+report a battery reading on USB alone.
+
+**Hardware → Board → Battery** and **History** show the accepted voltage and
+percentage from the pre-sleep check-in. An absent or unstable battery
+reading clears the current reading after that check-in. Compare the
+reported voltage with a meter on battery power.
 
 The FireBeetle uses the [same percentage curve and 10% warning as the EE04](ee04-setup.md#battery-voltage-and-display-updates).
 Both panels use one reading per wake to decide whether to draw the icon.
