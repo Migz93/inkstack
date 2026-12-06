@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { getOpenAiPriceCatalog, readCatalogJson } from '../../ai/openaiPricing.js';
+import { getOpenAiPriceCatalog } from '../../ai/openaiPricing.js';
+import { readResponseText } from '../../ai/remoteData.js';
+import { getAiCostDisplay } from '../../ai/currency.js';
+import { getSetting, setSetting } from '../../db/repos/settingsRepo.js';
 import { aiConnectionInput, artworkConfig } from '../../ai/config.js';
 import { deleteAiConnection, getAiConnection, listAiConnections, readAiApiKey, saveAiConnection } from '../../ai/connections.js';
 import { getAllSources } from '../../db/repos/sourcesRepo.js';
-import { aiArtworkId, aiRemixId, openAiImageModelId, type OpenAiPriceCatalog } from '../../types/aiImages.js';
+import { aiArtworkId, aiCostCurrencies, aiRemixId, openAiImageModelId, type OpenAiPriceCatalog } from '../../types/aiImages.js';
 import { AiCredentialError } from '../../storage/sourceSecrets.js';
 
 export const aiGenerationRouter = Router();
@@ -15,6 +18,19 @@ const modelLookup = z.object({
   apiKey: z.string().trim().max(1024).optional(),
 });
 const modelList = z.object({ data: z.array(z.object({ id: z.string() })) });
+
+const currencyInput = z.object({ currency: z.enum(aiCostCurrencies) });
+
+aiGenerationRouter.get('/cost-display', async (_req, res) => {
+  res.json(await getAiCostDisplay(getSetting('aiCostCurrency')));
+});
+
+aiGenerationRouter.put('/cost-display', async (req, res) => {
+  const input = currencyInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: 'Choose a supported display currency' });
+  setSetting('aiCostCurrency', input.data.currency);
+  res.json(await getAiCostDisplay(input.data.currency));
+});
 
 aiGenerationRouter.get('/openai/prices', async (_req, res) => {
   const catalog = await getOpenAiPriceCatalog();
@@ -36,7 +52,7 @@ aiGenerationRouter.post('/openai/models', rateLimit({ windowMs: 60_000, limit: 2
     const response = await fetch('https://api.openai.com/v1/models', {
       headers: { Authorization: 'Bearer ' + key }, redirect: 'error', signal: AbortSignal.timeout(8_000),
     });
-    const { data } = modelList.parse(await readCatalogJson(response, 1024 * 1024));
+    const { data } = modelList.parse(JSON.parse(await readResponseText(response, 1024 * 1024)));
     const ids = data.map(model => model.id).filter(id => id.length <= 100 && openAiImageModelId.test(id));
     res.json([...new Set(ids)].sort((a, b) => b.localeCompare(a, 'en', { numeric: true })));
   } catch {

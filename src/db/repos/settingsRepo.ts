@@ -2,6 +2,7 @@ import { getDb } from '../db.js';
 import type { GlobalSettings } from '../../types.js';
 
 const DEFAULT_SETTINGS: GlobalSettings = {
+  aiCostCurrency: 'USD',
   globalCron: '0 */6 * * *', // Every 6 hours
   generateOnStartup: true,
   historyRetentionDays: 30,

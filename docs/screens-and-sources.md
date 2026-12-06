@@ -111,7 +111,12 @@ uses the documented quality options and fetches published token rates from
 [LiteLLM's public price catalog](https://docs.litellm.ai/docs/proxy/model_cost_map)
 up to once a day. The catalog receives no credentials, prompts or images.
 Inkstack can use its last successful refresh or bundled rates if the catalog
-is unavailable. The usage estimate uses standard rates in US dollars.
+is unavailable. Estimates use standard OpenAI rates. Use **Display currency**
+on **AI Generation** to show costs in US dollars, British pounds or euros.
+Inkstack stores costs in USD and converts display amounts at the latest
+[ECB reference rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+it can retrieve. The same rate applies to the monthly total and per-image
+quotes. If no rate is available, Inkstack shows USD until it can convert it.
 
 In **Sources**, pick one of the image providers below. Assign the finished
 source to a screen on an enabled device to start its schedule.

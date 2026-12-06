@@ -135,6 +135,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       });
   });
   const catalogRequests = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml') {
+      assert.equal(options.headers, undefined, 'the public exchange rate feed receives no credential');
+      return new Response("<Cube><Cube time='2026-12-04'><Cube currency='USD' rate='1.20'/><Cube currency='GBP' rate='0.90'/></Cube></Cube>");
+    }
     if (url === 'https://api.openai.com/v1/models') {
       assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
       return Response.json({ data: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-3', 'gpt-6', 'gpt-image-1']
@@ -253,6 +257,17 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('button', { name: 'Save connection' }).click();
   await page.getByText('3 of 5 requests this month (UTC)').waitFor();
   await page.getByText('Estimated cost this month: $0.07 · Cost unavailable for 1 of 3 requests').waitFor();
+  await page.getByLabel('Display currency').selectOption('GBP');
+  await page.getByText('Estimated cost this month: £0.06 · Cost unavailable for 1 of 3 requests').waitFor();
+  await page.getByText('ECB reference rate from 4 Dec 2026').waitFor();
+  await page.reload();
+  await page.getByText('Estimated cost this month: £0.06 · Cost unavailable for 1 of 3 requests').waitFor();
+  assert.equal(await page.getByLabel('Display currency').inputValue(), 'GBP');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText(/Estimated output per image: £0\.0263 portrait or landscape/).waitFor();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(listAiConnections()[0].estimatedCostUsd, 0.074184, 'changing display currency preserves stored USD costs');
+  assert.equal(catalogRequests.mock.calls.filter(call => call.arguments[0].includes('eurofxref-daily.xml')).length, 1);
   await page.getByRole('link', { name: 'Sources', exact: true }).click();
   await page.getByRole('button', { name: 'Add Source', exact: true }).click();
   await page.getByLabel('Provider Type').selectOption('ai_photo_remix');

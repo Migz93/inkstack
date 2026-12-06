@@ -14,6 +14,15 @@ export function qualitiesForImageModel(model: string): readonly ImageQuality[] {
 
 export const openAiImageSizes = { portrait: '1024x1536', landscape: '1536x1024', square: '1024x1024' } as const;
 
+export const aiCostCurrencies = ['USD', 'GBP', 'EUR'] as const;
+export type AiCostCurrency = typeof aiCostCurrencies[number];
+
+export interface AiCostDisplay {
+  currency: AiCostCurrency;
+  rateFromUsd: number | null;
+  rateDate: string | null;
+}
+
 export interface AiConnection {
   id: string;
   name: string;

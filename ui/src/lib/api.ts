@@ -1,7 +1,7 @@
 import type { TemplateManifest } from '../../../src/types/pluginManifests';
 import type { CalendarFeedColour } from '../../../src/types/calendarFeedColours';
 
-import type { AiConnection, OpenAiPriceCatalog } from '../../../src/types/aiImages';
+import type { AiConnection, AiCostCurrency, AiCostDisplay, OpenAiPriceCatalog } from '../../../src/types/aiImages';
 
 const API_BASE = '';
 
@@ -183,6 +183,10 @@ export const api = {
 
   // AI Generation
   getAiConnections: (signal?: AbortSignal) => fetchApi<AiConnection[]>('/api/ai-generation/connections', { signal }),
+  getAiCostDisplay: (signal?: AbortSignal) => fetchApi<AiCostDisplay>('/api/ai-generation/cost-display', { signal }),
+  setAiCostCurrency: (currency: AiCostCurrency) => fetchApi<AiCostDisplay>('/api/ai-generation/cost-display', {
+    method: 'PUT', body: JSON.stringify({ currency }),
+  }),
   getOpenAiPrices: (signal?: AbortSignal) => fetchApi<OpenAiPriceCatalog>('/api/ai-generation/openai/prices', { signal }),
   getOpenAiModels: (apiKey: string, connectionId?: string, signal?: AbortSignal) =>
     fetchApi<string[]>('/api/ai-generation/openai/models', {

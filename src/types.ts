@@ -1,4 +1,5 @@
 import type { ProviderCategory, ProviderManifest, TemplateManifest } from './types/pluginManifests.js';
+import type { AiCostCurrency } from './types/aiImages.js';
 import type { CalendarFeedColour } from './types/calendarFeedColours.js';
 
 export type {
@@ -148,6 +149,7 @@ export interface RenderModel {
 
 // Global settings
 export interface GlobalSettings {
+  aiCostCurrency: AiCostCurrency;
   globalCron: string;
   generateOnStartup: boolean;
   historyRetentionDays: number;

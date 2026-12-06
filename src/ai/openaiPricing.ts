@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readResponseText } from './remoteData.js';
 import { openAiImageModelId, type OpenAiPriceCatalog } from '../types/aiImages.js';
 
 const priceMapUrl = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
@@ -23,35 +24,10 @@ const priceEntry = z.object({
   output_cost_per_image_token: tokenPrice.positive(),
 });
 
-export async function readCatalogJson(response: Response, limit: number): Promise<unknown> {
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    throw new Error('Model catalog unavailable');
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.length;
-      if (size > limit) {
-        await reader.cancel();
-        throw new Error('Model catalog too large');
-      }
-      chunks.push(chunk.value);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 async function refreshPrices() {
   try {
     const response = await fetch(priceMapUrl, { redirect: 'error', signal: AbortSignal.timeout(4_000) });
-    const entries = z.record(z.string(), z.unknown()).parse(await readCatalogJson(response, 8 * 1024 * 1024));
+    const entries = z.record(z.string(), z.unknown()).parse(JSON.parse(await readResponseText(response, 8 * 1024 * 1024)));
     const rates = new Map(bundledRates);
     let matches = 0;
     for (const [id, value] of Object.entries(entries)) {

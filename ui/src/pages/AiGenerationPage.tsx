@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  openAIImageModels, openAiImageSizes, qualitiesForImageModel,
-  type AiConnection, type ImageQuality, type OpenAiPriceCatalog,
+  aiCostCurrencies, openAIImageModels, openAiImageSizes, qualitiesForImageModel,
+  type AiConnection, type AiCostCurrency, type AiCostDisplay, type ImageQuality, type OpenAiPriceCatalog,
 } from '../../../src/types/aiImages';
 import { api } from '../lib/api';
 import { useConfirmation } from '../components/ConfirmDialog';
@@ -11,8 +11,20 @@ import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const perImageUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+const defaultCostDisplay: AiCostDisplay = { currency: 'USD', rateFromUsd: 1, rateDate: null };
+const currencyNames = { USD: 'US dollar', GBP: 'British pound', EUR: 'Euro' };
+const currencyLocales = { USD: 'en-US', GBP: 'en-GB', EUR: 'en-IE' };
+const rateDateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function formatCost(amountUsd: number, display: AiCostDisplay, perImage = false) {
+  const currency = display.rateFromUsd === null ? 'USD' : display.currency;
+  const amount = amountUsd * (display.rateFromUsd ?? 1);
+  const formatter = new Intl.NumberFormat(currencyLocales[currency], {
+    style: 'currency', currency, maximumFractionDigits: perImage ? 4 : 2,
+  });
+  if (!perImage && amount > 0 && amount < 0.01) return 'less than ' + formatter.format(0.01);
+  return formatter.format(amount);
+}
 
 // Use the OpenAI Docs output calculator for Inkstack's fixed image sizes.
 const grids = {
@@ -35,8 +47,9 @@ function imageOutputCost(model: string, quality: ImageQuality, size: string, pri
 
 const selectClass = 'block w-full rounded-md border bg-background p-2';
 
-function ConnectionEditor({ connection, onSaved, onClose, restoreFocus }: {
+function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFocus }: {
   connection?: AiConnection;
+  costDisplay: AiCostDisplay;
   onSaved: (connection: AiConnection) => void;
   onClose: () => void;
   restoreFocus: () => void;
@@ -153,7 +166,7 @@ function ConnectionEditor({ connection, onSaved, onClose, restoreFocus }: {
               }}>
               {modelOptions.map(value => {
                 const cost = imageOutputCost(value, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[value]);
-                return <option key={value} value={value}>{value}{cost !== undefined ? ' · ' + perImageUsd.format(cost) : ''}</option>;
+                return <option key={value} value={value}>{value}{cost !== undefined ? ' · ' + formatCost(cost, costDisplay, true) : ''}</option>;
               })}
             </select>
           </div>
@@ -165,7 +178,7 @@ function ConnectionEditor({ connection, onSaved, onClose, restoreFocus }: {
             </select>
             <p role="status" className="text-xs text-muted-foreground">
               {landscapePrice !== undefined && squarePrice !== undefined
-                ? `Estimated output per image: ${perImageUsd.format(landscapePrice)} portrait or landscape · ${perImageUsd.format(squarePrice)} square. Prompts and reference photos cost extra.`
+                ? `Estimated output per image: ${formatCost(landscapePrice, costDisplay, true)} portrait or landscape · ${formatCost(squarePrice, costDisplay, true)} square. Prompts and reference photos cost extra.`
                 : quality === 'auto' ? 'Output cost varies with automatic quality.' : 'No output estimate is available for this model and quality.'}
               {prices?.source === 'bundled' && ' Using bundled rates.'}
             </p>
@@ -192,6 +205,9 @@ export function AiGenerationPage() {
   const [editor, setEditor] = useState<{ trigger: HTMLElement; connection?: AiConnection }>();
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [costDisplay, setCostDisplay] = useState(defaultCostDisplay);
+  const [currencyBusy, setCurrencyBusy] = useState(true);
+  const [currencyError, setCurrencyError] = useState('');
   const addButton = useRef<HTMLButtonElement>(null);
   const { confirmationDialog, requestConfirmation } = useConfirmation();
 
@@ -203,12 +219,48 @@ export function AiGenerationPage() {
     return () => controller.abort();
   }, [reload]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    api.getAiCostDisplay(controller.signal).then(setCostDisplay, () => {
+      if (!controller.signal.aborted) setCurrencyError('Could not load the saved currency.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setCurrencyBusy(false);
+    });
+    return () => controller.abort();
+  }, []);
+
+  async function changeCurrency(currency: AiCostCurrency) {
+    setCurrencyBusy(true);
+    setCurrencyError('');
+    try {
+      setCostDisplay(await api.setAiCostCurrency(currency));
+    } catch (cause) {
+      setCurrencyError(cause instanceof Error ? cause.message : 'Could not save the currency.');
+    } finally {
+      setCurrencyBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">AI Generation</h1>
         <Button ref={addButton} onClick={event => setEditor({ trigger: event.currentTarget })}>Add AI connection</Button>
       </header>
+      <div className="flex flex-wrap items-center gap-3">
+        <Label htmlFor="ai-cost-currency">Display currency</Label>
+        <select id="ai-cost-currency" className={selectClass + ' !w-auto'} value={costDisplay.currency} disabled={currencyBusy}
+          onChange={event => changeCurrency(event.target.value as AiCostCurrency)}>
+          {aiCostCurrencies.map(currency => <option key={currency} value={currency}>{currencyNames[currency]} ({currency})</option>)}
+        </select>
+        {costDisplay.rateDate && <p className="text-xs text-muted-foreground" role="status">
+          ECB reference rate from {rateDateFormat.format(new Date(costDisplay.rateDate))}
+        </p>}
+        {costDisplay.rateFromUsd === null && <p className="text-xs text-muted-foreground" role="status">
+          {costDisplay.currency} exchange rate unavailable. Showing USD.
+        </p>}
+        {currencyError && <p className="text-sm text-destructive" role="alert">{currencyError}</p>}
+      </div>
       {error && <div className="flex flex-wrap items-center gap-3">
         <p role="alert" className="text-destructive">{error}</p>
         <Button variant="outline" onClick={() => { setError(''); setReload(value => value + 1); }}>Try again</Button>
@@ -224,8 +276,7 @@ export function AiGenerationPage() {
               <p className="text-sm text-muted-foreground">{connection.requestsThisMonth} of {connection.monthlyLimit} requests this month (UTC)</p>
               <p className="text-sm text-muted-foreground">
                 Estimated cost this month: {connection.costedRequestsThisMonth || !connection.requestsThisMonth
-                  ? connection.estimatedCostUsd > 0 && connection.estimatedCostUsd < 0.01
-                    ? 'less than $0.01' : usd.format(connection.estimatedCostUsd)
+                  ? formatCost(connection.estimatedCostUsd, costDisplay)
                   : 'unavailable'}
                 {connection.costedRequestsThisMonth < connection.requestsThisMonth &&
                   ` · Cost unavailable for ${connection.requestsThisMonth - connection.costedRequestsThisMonth} of ${connection.requestsThisMonth} requests`}
@@ -251,7 +302,7 @@ export function AiGenerationPage() {
           </CardContent>
         </Card>
       ))}
-      {editor && <ConnectionEditor connection={editor.connection} onClose={() => setEditor(undefined)}
+      {editor && <ConnectionEditor connection={editor.connection} costDisplay={costDisplay} onClose={() => setEditor(undefined)}
         restoreFocus={() => editor.trigger.focus()} onSaved={() => setReload(value => value + 1)} />}
       {confirmationDialog}
     </div>
