@@ -6,7 +6,7 @@ import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
 import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, finishImage, hasAvailableRequests, imageState, markAttempt, type ImageKey } from './imageState.js';
+import { claimImage, finishImage, hasAvailableRequests, imageState, recordPreparationError, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
@@ -274,7 +274,7 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   } catch (error) {
     signal.throwIfAborted();
     const message = error instanceof ImageRequestError ? error.message : 'Could not prepare the image or open the AI connection';
-    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) markAttempt(key, window, chosen.index, message);
+    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, window, message);
     throw new ImageRequestError(message);
   }
   const current = getSourceById(source.id);

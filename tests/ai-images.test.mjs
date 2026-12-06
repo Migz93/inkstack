@@ -60,6 +60,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await mkdir(fixture);
   await writeFile(path.join(fixture, 'test_context.js'), `
     export async function fetchData(config) {
+      if (config.imageDataUrl) {
+        if (globalThis.inkstackFixturePhotoFails) throw new Error('Fixture photo share unavailable');
+        return { imageDataUrl: config.imageDataUrl };
+      }
       if (config.calendar && globalThis.inkstackFixtureCalendarFails) throw new Error('Fixture feed unavailable');
       return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
         end: "2026-12-07", allDay: true, uid: "birthday" }] :
@@ -275,4 +279,25 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     waitForImage.resolve();
     await scheduled;
   }
+
+  holdImage = undefined;
+  editPrompt = 'Restyle the recovered photo.';
+  saveAiConnection({ ...connectionConfig, monthlyLimit: 6 }, getAiConnection(connection.id));
+  const flakyPhoto = createSource({ name: 'Flaky photo source', providerId: 'test_context', category: 'image',
+    config: { imageDataUrl: 'data:image/png;base64,' + green.toString('base64') } });
+  const retryRemix = createSource({ name: 'Retryable remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...configForAi, imageSourceId: flakyPhoto.id, prompts: [{ text: editPrompt, enabled: true }] } });
+  const retry = () => resolveImageSource(retryRemix, portrait, today, 'Europe/London', new AbortController().signal, true);
+  globalThis.inkstackFixturePhotoFails = true;
+  try {
+    await assert.rejects(retry(), /Could not prepare the image/);
+    const row = getDb().prepare('SELECT attempted_window, error FROM ai_images WHERE source_id = ?').get(retryRemix.id);
+    assert.equal(row.attempted_window, null);
+    assert(row.error);
+    assert.equal(requests.mock.callCount(), 5, 'a failed photo read never contacts OpenAI');
+  } finally {
+    delete globalThis.inkstackFixturePhotoFails;
+  }
+  assert.match((await retry()).imageDataUrl, /^data:image\/png;base64,/);
+  assert.equal(requests.mock.callCount(), 6, 'the same period can retry preparation after the photo is available');
 });

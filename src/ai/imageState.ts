@@ -52,7 +52,7 @@ export function claimImage(key: ImageKey, window: string, promptIndex: number, c
   }).immediate();
 }
 
-export function markAttempt(key: ImageKey, window: string, promptIndex: number, error: string | null) {
+function markAttempt(key: ImageKey, window: string, promptIndex: number, error: string | null) {
   getDb().prepare(`
     INSERT INTO ai_images (root_id, source_id, orientation, occurrence, attempted_window, prompt_index, error)
     VALUES (@rootId, @sourceId, @orientation, @occurrence, @window, @promptIndex, @error)
@@ -60,6 +60,16 @@ export function markAttempt(key: ImageKey, window: string, promptIndex: number, 
       SET attempted_window = excluded.attempted_window, prompt_index = excluded.prompt_index,
           error = excluded.error, updated_at = CURRENT_TIMESTAMP
   `).run({ ...key, window, promptIndex, error });
+}
+
+export function recordPreparationError(key: ImageKey, window: string, error: string) {
+  getDb().prepare(`
+    INSERT INTO ai_images (root_id, source_id, orientation, occurrence, error)
+    VALUES (@rootId, @sourceId, @orientation, @occurrence, @error)
+    ON CONFLICT(root_id, source_id, orientation, occurrence) DO UPDATE
+      SET error = excluded.error, updated_at = CURRENT_TIMESTAMP
+      WHERE ai_images.attempted_window IS NOT @window
+  `).run({ ...key, window, error });
 }
 
 export function finishImage(key: ImageKey, window: string, result: Buffer | string) {
