@@ -76,6 +76,7 @@ type ContextResult = Awaited<ReturnType<typeof fetchProviderData>>;
 interface CachedContext {
   updatedAt: string;
   expires: number;
+  lastSuccess: number;
   data: ContextResult;
   pending: Promise<ContextResult>;
 }
@@ -90,16 +91,25 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
   }
   const previous = contextCache.get(id);
   const cached = previous?.updatedAt === source.updatedAt ? previous : undefined;
-  if (cachedOnly) return Promise.resolve(cached?.data ?? null);
-  if (cached && cached.expires > Date.now()) return cached.pending;
+  const now = Date.now();
+  const staleLimit = category === 'calendar' ? 24 * 60 * 60_000 : 30 * 60_000;
+  const retained = cached && now - cached.lastSuccess <= staleLimit ? cached : undefined;
+  if (cachedOnly) return Promise.resolve(retained?.data ?? null);
+  if (cached && cached.expires > now) return cached.pending;
   if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
   const entry: CachedContext = {
     updatedAt: source.updatedAt,
-    expires: Date.now() + 300_000,
-    data: cached?.data ?? null,
+    expires: now + 300_000,
+    lastSuccess: retained?.lastSuccess ?? 0,
+    data: retained?.data ?? null,
     pending: fetchProviderData(source).catch(() => null).then(data => {
-      entry.data = data;
-      return data;
+      if (data !== null) {
+        entry.data = data;
+        entry.lastSuccess = Date.now();
+      } else {
+        entry.expires = Date.now() + 60_000;
+      }
+      return entry.data;
     }),
   };
   contextCache.set(id, entry);

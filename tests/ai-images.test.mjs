@@ -60,6 +60,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await mkdir(fixture);
   await writeFile(path.join(fixture, 'test_context.js'), `
     export async function fetchData(config) {
+      if (config.calendar && globalThis.inkstackFixtureCalendarFails) throw new Error('Fixture feed unavailable');
       return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
         end: "2026-12-07", allDay: true, uid: "birthday" }] :
         { status: "Fog", temperature: 8, temperatureUnit: "°C" };
@@ -129,8 +130,17 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(requests.mock.callCount(), 1, 'the birthday edit is prepared one day early');
   assert.equal((await resolve(rotation, before)).photos.length, 2, 'the upcoming edit does not display early');
   assert.match((await resolve(rotation, today)).imageDataUrl, /^data:image\/png;base64,/);
-  await resolve(rotation, today, true);
-  assert.equal(requests.mock.callCount(), 1, 'the pre-generated edit is reused');
+  const later = Date.now() + 360_000;
+  const clock = t.mock.method(Date, 'now', () => later);
+  globalThis.inkstackFixtureCalendarFails = true;
+  try {
+    await resolve(rotation, today, true);
+    assert.match((await resolve(rotation, today)).imageDataUrl, /^data:image\/png;base64,/);
+  } finally {
+    delete globalThis.inkstackFixtureCalendarFails;
+    clock.mock.restore();
+  }
+  assert.equal(requests.mock.callCount(), 1, 'the pre-generated edit survives a failed calendar refresh');
   assert.equal((await resolve(rotation, tomorrow)).photos.length, 2, 'the next day returns to normal rotation');
 
   await resolve(rotation, tomorrow, true);
