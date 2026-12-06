@@ -1,0 +1,113 @@
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { imageSize } from 'image-size';
+import type { AiConnection } from '../types/aiImages.js';
+import type { ImageData, PhotoSelectionRequest } from '../types.js';
+
+const maxOutputBytes = 12 * 1024 * 1024;
+const maxReferenceBytes = 32 * 1024 * 1024;
+
+export class ImageRequestError extends Error {}
+
+async function referenceBytes(photo: ImageData) {
+  if ('imageLocalPath' in photo) {
+    const file = await open(photo.imageLocalPath, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (info.size > maxReferenceBytes || !info.isFile()) return;
+      const { size } = info;
+      const bytes = Buffer.alloc(size);
+      const { bytesRead } = await file.read(bytes, 0, size, 0);
+      if (bytesRead !== size) throw new ImageRequestError('Reference image changed while being read');
+      return bytes;
+    } finally {
+      await file.close();
+    }
+  }
+  const separator = photo.imageDataUrl.indexOf(',');
+  if (separator >= 0 && photo.imageDataUrl.length - separator - 1 <= Math.ceil(maxReferenceBytes / 3) * 4) {
+    return Buffer.from(photo.imageDataUrl.slice(separator + 1), 'base64');
+  }
+}
+
+export async function prepareReference(photo: ImageData): Promise<Blob> {
+  const bytes = await referenceBytes(photo);
+  if (!bytes?.length || bytes.length > maxReferenceBytes) throw new ImageRequestError('Reference image exceeds the supported size');
+  const { type } = imageSize(bytes);
+  if (type !== 'png' && type !== 'jpg' && type !== 'webp') {
+    throw new ImageRequestError('OpenAI photo remix requires a PNG, JPEG or WebP reference');
+  }
+  return new Blob([new Uint8Array(bytes)], { type: type === 'jpg' ? 'image/jpeg' : 'image/' + type });
+}
+
+interface ImageRequest {
+  connection: Pick<AiConnection, 'model' | 'quality'>;
+  apiKey: string;
+  prompt: string;
+  orientation: PhotoSelectionRequest['orientation'];
+  reference?: Blob;
+  signal: AbortSignal;
+}
+
+const sizes = { portrait: '1024x1536', landscape: '1536x1024', square: '1024x1024' };
+
+export async function requestOpenAiImage({ connection, apiKey, prompt, orientation, reference, signal }: ImageRequest) {
+  const fields = { model: connection.model, quality: connection.quality, size: sizes[orientation],
+    prompt, n: '1', output_format: 'png' };
+  const headers: Record<string, string> = { Authorization: 'Bearer ' + apiKey };
+  let body: BodyInit;
+  if (reference) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    const extension = reference.type === 'image/jpeg' ? 'jpg' : reference.type.slice('image/'.length);
+    form.append('image[]', reference, 'reference.' + extension);
+    body = form;
+  } else {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify({ ...fields, n: 1 });
+  }
+  let response: Response;
+  try {
+    response = await fetch('https://api.openai.com/v1/images/' + (reference ? 'edits' : 'generations'), {
+      method: 'POST', headers, body, redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+    });
+  } catch {
+    throw new ImageRequestError('Could not complete the OpenAI image request');
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new ImageRequestError('OpenAI image request failed (HTTP ' + response.status + ')');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new ImageRequestError('OpenAI returned no image');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.length;
+      if (size > Math.ceil(maxOutputBytes * 4 / 3) + 64 * 1024) {
+        await reader.cancel();
+        throw new ImageRequestError('OpenAI returned an image larger than the supported size');
+      }
+      chunks.push(chunk.value);
+    }
+    const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const encoded = result?.data?.[0]?.b64_json;
+    if (typeof encoded === 'string') {
+      const png = Buffer.from(encoded, 'base64');
+      if (png.length <= maxOutputBytes) {
+        const size = imageSize(png);
+        if (size.type === 'png' && size.width <= 3840 && size.height <= 3840 &&
+          size.width * size.height <= 8_294_400) return png;
+      }
+    }
+  } catch (error) {
+    if (error instanceof ImageRequestError) throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  throw new ImageRequestError('OpenAI did not return a supported PNG image');
+}

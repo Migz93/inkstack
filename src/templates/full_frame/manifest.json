@@ -1,0 +1,39 @@
+{
+  "id": "full_frame",
+  "name": "Full Frame",
+  "description": "Show a single image source across the whole screen",
+  "version": "1.0.0",
+  "slots": [
+    {
+      "slotId": "image",
+      "category": "image",
+      "min": 1,
+      "max": 1,
+      "label": "Image"
+    }
+  ],
+  "settings": [
+    {
+      "id": "photoLayout",
+      "label": "Photo Layout",
+      "type": "enum",
+      "default": "smart",
+      "options": [
+        "smart",
+        "match_screen"
+      ],
+      "group": "Image"
+    },
+    {
+      "id": "imageFit",
+      "label": "Image Fit",
+      "type": "enum",
+      "default": "fill",
+      "options": [
+        "fill",
+        "fit"
+      ],
+      "group": "Image"
+    }
+  ]
+}

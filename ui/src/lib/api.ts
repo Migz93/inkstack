@@ -1,6 +1,8 @@
 import type { TemplateManifest } from '../../../src/types/pluginManifests';
 import type { CalendarFeedColour } from '../../../src/types/calendarFeedColours';
 
+import type { AiConnection } from '../../../src/types/aiImages';
+
 const API_BASE = '';
 
 export class ApiError extends Error {
@@ -160,6 +162,15 @@ export const api = {
   regenerateToken: (id: string) =>
     fetchApi<{ publicToken: string }>(`/api/screens/${id}/regenerate-token`, { method: 'POST' }),
 
+  // AI Generation
+  getAiConnections: (signal?: AbortSignal) => fetchApi<AiConnection[]>('/api/ai-generation/connections', { signal }),
+  saveAiConnection: (input: Omit<AiConnection, 'id' | 'requestsThisMonth'> & { apiKey: string }, id?: string) =>
+    fetchApi<AiConnection>('/api/ai-generation/connections' + (id ? '/' + id : ''), {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(input),
+    }),
+  deleteAiConnection: (id: string) =>
+    fetchApi<{ success: boolean }>('/api/ai-generation/connections/' + id, { method: 'DELETE' }),
+
   // Sources
   browseSmbFolders: (config: Record<string, unknown>, sourceId?: string) =>
     fetchApi<{ folders: string[] }>('/api/sources/smb/folders', {
@@ -260,6 +271,7 @@ export interface Screen {
 }
 
 export interface Source {
+  aiAttempt?: { error: string | null; ready: 0 | 1 | null };
   id: string;
   name: string;
   providerId: string;

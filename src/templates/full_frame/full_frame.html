@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Full Frame</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: white; overflow: hidden; }
+    main { display: grid; width: 100%; height: 100%; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+    main.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    main.contain img { object-fit: contain; }
+    img { width: 100%; height: 100%; object-fit: cover; }
+    @media (max-aspect-ratio: 1/1) {
+      main.pair { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main id="photos"></main>
+  <script>
+    const data = window.__INKSTACK_DATA__?.image;
+    const photos = Array.isArray(data?.photos) ? data.photos : data ? [data] : [];
+    const images = photos.map(photo => photo.imageDataUrl).filter(Boolean).slice(0, 2);
+    if (!images.length) throw new Error('No displayable image');
+    const frame = document.getElementById('photos');
+    frame.classList.toggle('pair', images.length === 2);
+    frame.classList.toggle('contain', data.fit === 'contain' || window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
+    for (const source of images) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = source;
+      frame.append(image);
+    }
+  </script>
+</body>
+</html>

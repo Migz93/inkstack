@@ -5,7 +5,7 @@
 1. In **Sources**, select **Add Source** and configure the provider. Sources
    can be reused across screens.
 2. In **Devices**, open a device and select **Screens → Add screen**. Choose
-   **Hub** or **Calendar** and set the screen dimensions in pixels.
+   **Hub**, **Calendar** or **Full Frame** and set the screen dimensions in pixels.
 3. Select the screen name on its card to open the editor. In **Content**,
    assign sources to slots
    and adjust the template settings. Use **Display** for typography and image
@@ -13,7 +13,10 @@
 
 Hub accepts an image source, weather and system time. Calendar can combine
 multiple iCal feeds in rolling or monthly views. Calendar feeds can have
-individual colours.
+individual colours. Full Frame displays a single image source without overlays.
+It uses the same Smart and Match screen photo layouts as Hub. Choose **Fill**
+for a centre crop or **Fit** to show the full image. In Smart layout, a lone
+unmatched folder photo fits in full and a pair fills the screen in two cells.
 
 ### Calendar readability
 
@@ -85,6 +88,52 @@ Set **Background image → Photo Layout** in the Hub screen editor:
 Single photos and pairs normally use a centred crop to fill their space.
 URL images also use a centred crop. Set **Rotation Mode** when configuring a local folder. The SMB source
 form defaults to random selection.
+
+## AI images
+
+In **AI Generation**, add an OpenAI connection with a project API key, model,
+quality and monthly request limit. All sources on that connection share the
+limit. Inkstack reserves one request before contacting OpenAI, including for a
+request that later fails. The count resets at the start of each UTC month. A
+limit of zero pauses new requests. The key is stored with Inkstack's encrypted
+credentials and is never returned by the admin API.
+
+In **Sources**, pick one of the image providers below. Assign the finished
+source to a screen on an enabled device to start its schedule.
+
+- **AI Artwork** creates artwork from its enabled prompts. Edit the starter
+  prompts or add your own.
+- **AI Photo Remix** uses one PNG, JPEG or WebP from a selected image source as
+  its reference. OpenAI receives the photo and the selected editing prompt.
+  While the edit is unavailable, Inkstack can use the original source selection.
+- **Image Rotation** chooses among sources according to their relative weights.
+  A daily 80/20 choice between an SMB folder and a remix gives the remix a 20%
+  chance per day. The same interval keeps its choice across restarts. A
+  selected AI source follows the rotation's interval. Choose an hourly
+  interval for more frequent changes.
+
+Image preparation runs independently of screen rendering. Previews, manual
+screen generation and board wakes read the cached or fallback image. The board
+shows a new image after Inkstack next renders that screen and the board fetches
+it. If an artwork source has no successful image yet, Full Frame keeps its
+previous published PNG. A source card shows the last AI request error, if any.
+
+### Prompt inputs and calendar overrides
+
+In AI Artwork or AI Photo Remix, select a weather or calendar source in
+**Prompt inputs**. Use `{{weather.condition}}`, `{{weather.temperature}}`
+or `{{calendar.title}}` in your prompt to include that value. The calendar
+title is the first event starting that day when no override applies.
+Inkstack sends only the fields used by the selected prompt. If a selected
+value is unavailable, Inkstack substitutes “unavailable”.
+
+In Image Rotation, select **Add calendar override**, then choose a calendar,
+its exact event title and the image source to show. The first matching rule
+wins when multiple overrides match. For a birthday,
+select a remix source that references a folder of photos of that person.
+Inkstack can prepare the override the day before and selects it on the event's
+start date in the app's time zone. It compares titles without case differences.
+A prompt containing `{{calendar.title}}` uses the matching event on an override.
 
 ## Hub Weather
 

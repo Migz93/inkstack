@@ -1,0 +1,49 @@
+import { randomUUID } from 'node:crypto';
+import { getDb } from '../db/db.js';
+import { openAiApiKey, sealAiApiKey } from '../storage/sourceSecrets.js';
+import type { AiConnection } from '../types/aiImages.js';
+import type { AiConnectionInput } from './config.js';
+
+type ConnectionRow = Omit<AiConnection, 'monthlyLimit' | 'requestsThisMonth'> & {
+  api_key: string; monthly_limit: number;
+};
+
+export function usageMonth(date = new Date()) {
+  return date.toISOString().slice(0, 7);
+}
+
+export function getAiConnection(id: string) {
+  return getDb().prepare('SELECT * FROM ai_connections WHERE id = ?').get(id) as ConnectionRow | undefined;
+}
+
+export function readAiApiKey(connection: ConnectionRow) {
+  return openAiApiKey(connection.id, JSON.parse(connection.api_key));
+}
+
+function publicConnection(row: ConnectionRow): AiConnection {
+  const usage = getDb().prepare('SELECT requests FROM ai_usage WHERE connection_id = ? AND month = ?')
+    .get(row.id, usageMonth()) as { requests: number } | undefined;
+  return { id: row.id, name: row.name, provider: row.provider, model: row.model, quality: row.quality,
+    monthlyLimit: row.monthly_limit, requestsThisMonth: usage?.requests ?? 0 };
+}
+
+export function listAiConnections() {
+  return (getDb().prepare('SELECT * FROM ai_connections ORDER BY name, id').all() as ConnectionRow[]).map(publicConnection);
+}
+
+export function saveAiConnection(input: AiConnectionInput, existing?: ConnectionRow) {
+  const id = existing?.id ?? randomUUID();
+  const apiKey = input.apiKey ? JSON.stringify(sealAiApiKey(id, input.apiKey)) : existing?.api_key;
+  if (!apiKey) throw new Error('Enter an OpenAI API key');
+  getDb().prepare(`
+    INSERT INTO ai_connections (id, name, provider, api_key, model, quality, monthly_limit)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET name = excluded.name, api_key = excluded.api_key,
+      model = excluded.model, quality = excluded.quality, monthly_limit = excluded.monthly_limit
+  `).run(id, input.name, input.provider, apiKey, input.model, input.quality, input.monthlyLimit);
+  return publicConnection(getAiConnection(id)!);
+}
+
+export function deleteAiConnection(id: string) {
+  return getDb().prepare('DELETE FROM ai_connections WHERE id = ?').run(id).changes > 0;
+}

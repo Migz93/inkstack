@@ -1,6 +1,10 @@
 import cron from 'node-cron';
 import { rateLimit } from 'express-rate-limit';
 import { csrfSynchronisedProtection } from '../../auth/csrf.js';
+import { aiGenerationRouter } from './aiGeneration.js';
+import { imageSourceDependents, validateImageSource } from '../../ai/sourceValidation.js';
+import { recentImageAttempt } from '../../ai/imageState.js';
+import { aiArtworkId, aiRemixId } from '../../types/aiImages.js';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
@@ -83,6 +87,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 
 apiRouter.use(requireAuth, csrfSynchronisedProtection);
 apiRouter.use('/hardware', hardwareAdminRouter);
+apiRouter.use('/ai-generation', aiGenerationRouter);
 
 const cronExpression = z.string().trim().refine(value => cron.validate(value), 'Enter a valid cron schedule');
 const label = z.string().trim().min(1);
@@ -381,8 +386,11 @@ apiRouter.post('/screens/:id/regenerate-token', (req, res) => {
 
 // ============ Sources ============
 
-function publicSource(source: Source): Source {
-  return { ...source, config: redactSourceConfig(source) };
+function publicSource(source: Source) {
+  const aiSource = getProviderPlugin(source.providerId)?.isBuiltIn &&
+    (source.providerId === aiArtworkId || source.providerId === aiRemixId);
+  const attempt = aiSource ? recentImageAttempt(source.id) : undefined;
+  return { ...source, config: redactSourceConfig(source), ...(attempt ? { aiAttempt: attempt } : {}) };
 }
 
 function sourceConfig(config: Record<string, unknown>, existing: Source | null) {
@@ -489,8 +497,10 @@ apiRouter.post('/sources', (req, res) => {
   }
   const resolved = resolveProviderConfig(manifest, input.data.config ?? {});
   if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+  const validated = validateImageSource(manifest.id, resolved.config);
+  if ('error' in validated) return res.status(400).json({ error: validated.error });
   try {
-    res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
+    res.status(201).json(publicSource(createSource({ ...input.data, config: validated.config, category: manifest.category })));
   } catch (error) {
     if (!(error instanceof SourceCredentialError)) throw error;
     res.status(400).json({ error: error.message });
@@ -512,7 +522,9 @@ apiRouter.put('/sources/:id', (req, res) => {
     try {
       const resolved = resolveProviderConfig(manifest, sourceConfig(update.config, existing));
       if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-      update.config = resolved.config;
+      const validated = validateImageSource(manifest.id, resolved.config, existing.id);
+      if ('error' in validated) return res.status(400).json({ error: validated.error });
+      update.config = validated.config;
     } catch (error) {
       return res.status(400).json({ error: error instanceof Error ? error.message : 'Could not read source settings' });
     }
@@ -528,6 +540,9 @@ apiRouter.put('/sources/:id', (req, res) => {
 });
 
 apiRouter.delete('/sources/:id', (req, res) => {
+  if (imageSourceDependents(req.params.id).length) {
+    return res.status(409).json({ error: 'Change or remove the image sources that depend on this source first' });
+  }
   const deleted = deleteSource(req.params.id);
 
   if (!deleted) {

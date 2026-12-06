@@ -1,0 +1,272 @@
+import { createHash } from 'node:crypto';
+import { getSourceById } from '../db/repos/sourcesRepo.js';
+import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
+import { fetchProviderData } from '../generation/providersRunner.js';
+import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from '../types/aiImages.js';
+import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
+import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
+import { getAiConnection, readAiApiKey } from './connections.js';
+import { claimImage, finishImage, hasAvailableRequests, imageState, markAttempt } from './imageState.js';
+import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
+
+export type PhotoResult = ImageData | ImageSelectionData;
+
+const imageProviders = { openai: requestOpenAiImage };
+
+interface RotationWindow {
+  key: string;
+  event?: CalendarEvent;
+}
+
+interface ResolveOptions {
+  rootId: string;
+  selection: PhotoSelectionRequest;
+  now: Date;
+  timezone: string | undefined;
+  visited: ReadonlySet<string>;
+  window?: RotationWindow;
+  work?: AbortSignal;
+  needsPhoto?: boolean;
+}
+
+export function isCompositeSource(source: Source) {
+  return compositeImageProviders.includes(source.providerId) && !!getProviderPlugin(source.providerId)?.isBuiltIn;
+}
+
+export function photoSelection(screen: { id: string; width: number; height: number; templateSettings: Record<string, unknown> }): PhotoSelectionRequest {
+  return {
+    screenId: screen.id,
+    orientation: screen.width === screen.height ? 'square' : screen.width > screen.height ? 'landscape' : 'portrait',
+    mode: screen.templateSettings.photoLayout === 'match_screen' ? 'match_screen' : 'smart',
+  };
+}
+
+export function asPhotos(value: unknown): PhotoResult | undefined {
+  if (!value || Array.isArray(value) || typeof value !== 'object') return;
+  if ('photos' in value && Array.isArray(value.photos)) return value.photos.length ? value as ImageSelectionData : undefined;
+  if ('imageLocalPath' in value || 'imageDataUrl' in value) return value as ImageData;
+}
+
+function available(id: string, category: Source['category']) {
+  const source = getSourceById(id);
+  if (source?.enabled && source.category === category && getProviderManifest(source.providerId) &&
+    getProviderPlugin(source.providerId)?.enabled) return source;
+}
+
+function fraction(value: string) {
+  return createHash('sha256').update(value).digest().readUInt32BE(0) / 2 ** 32;
+}
+
+function localDay(now: Date, timezone?: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(now);
+  return ['year', 'month', 'day'].map(part => parts.find(item => item.type === part)?.value).join('-');
+}
+
+function nextDay(day: string) {
+  return new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+}
+
+function windowKey(cadence: Cadence, now: Date, timezone?: string) {
+  const step = cadence.unit === 'hour' ? now.getTime() / 3_600_000 : Date.parse(localDay(now, timezone)) / 86_400_000;
+  return cadence.unit + ':' + cadence.interval + ':' + Math.floor(step / cadence.interval);
+}
+
+type ContextResult = Awaited<ReturnType<typeof fetchProviderData>>;
+interface CachedContext {
+  updatedAt: string;
+  expires: number;
+  data: ContextResult;
+  pending: Promise<ContextResult>;
+}
+
+const contextCache = new Map<string, CachedContext>();
+
+function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = false) {
+  const source = available(id, category);
+  if (!source) {
+    contextCache.delete(id);
+    return Promise.resolve(null);
+  }
+  const previous = contextCache.get(id);
+  const cached = previous?.updatedAt === source.updatedAt ? previous : undefined;
+  if (cachedOnly) return Promise.resolve(cached?.data ?? null);
+  if (cached && cached.expires > Date.now()) return cached.pending;
+  if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
+  const entry: CachedContext = {
+    updatedAt: source.updatedAt,
+    expires: Date.now() + 300_000,
+    data: cached?.data ?? null,
+    pending: fetchProviderData(source).catch(() => null).then(data => {
+      entry.data = data;
+      return data;
+    }),
+  };
+  contextCache.set(id, entry);
+  return entry.pending;
+}
+
+function eventDay(event: CalendarEvent, timezone?: string) {
+  if (event.allDay) return event.start.slice(0, 10);
+  const instant = new Date(event.start);
+  if (Number.isFinite(instant.getTime())) return localDay(instant, timezone);
+}
+
+async function eventWindow(rule: RotationConfig['events'][number], day: string,
+  timezone: string | undefined, cachedOnly: boolean) {
+  const data = await contextData(rule.calendarSourceId, 'calendar', cachedOnly);
+  const title = rule.title.toLowerCase();
+  const event = Array.isArray(data) && data.find(item =>
+    item.title.trim().toLowerCase() === title && eventDay(item, timezone) === day);
+  return event ? { event, key: 'event:' + JSON.stringify([rule.calendarSourceId, event.uid, event.title, event.start]) } : undefined;
+}
+
+async function matchingOverride(config: RotationConfig, day: string, options: ResolveOptions) {
+  for (const rule of config.events) {
+    const target = available(rule.imageSourceId, 'image');
+    if (!target) continue;
+    const window = await eventWindow(rule, day, options.timezone, !options.work);
+    if (window) return { target, window };
+  }
+}
+
+function chooseSource(config: RotationConfig, sourceId: string, key: string) {
+  const eligible = config.choices.flatMap(choice => {
+    const source = available(choice.sourceId, 'image');
+    return source && choice.weight > 0 ? [{ source, weight: choice.weight }] : [];
+  });
+  let cursor = fraction(sourceId + ':' + key) * eligible.reduce((sum, choice) => sum + choice.weight, 0);
+  const index = eligible.findIndex(choice => (cursor -= choice.weight) < 0);
+  if (index < 0) return [];
+  return [eligible[index].source, ...eligible.filter((_, i) => i !== index).map(choice => choice.source)];
+}
+
+async function resolveRotation(source: Source, config: RotationConfig, options: ResolveOptions): Promise<PhotoResult | undefined> {
+  if (config.events.length && !options.window?.event) {
+    const day = localDay(options.now, options.timezone);
+    const today = await matchingOverride(config, day, options);
+    if (today) {
+      const result = options.work && !options.needsPhoto && !isCompositeSource(today.target) ? undefined :
+        await resolvePhoto(today.target, { ...options, window: today.window }).catch(() => undefined);
+      if (result || options.work) return result;
+    } else if (options.work) {
+      const upcoming = await matchingOverride(config, nextDay(day), options);
+      if (upcoming && isCompositeSource(upcoming.target)) {
+        await resolvePhoto(upcoming.target, { ...options, window: upcoming.window });
+      }
+    }
+  }
+  const key = windowKey(config.cadence, options.now, options.timezone);
+  const candidates = chooseSource(config, source.id, key);
+  const window = options.window?.event ? options.window : { key: [options.window?.key, source.id, key].filter(Boolean).join('/') };
+  for (const candidate of candidates) {
+    // The worker visits only the winning source. Display may fall back.
+    if (options.work && !options.needsPhoto && !isCompositeSource(candidate)) return;
+    try {
+      const photo = await resolvePhoto(candidate, { ...options, window });
+      if (photo || options.work) return photo;
+    } catch (error) {
+      if (options.work) throw error;
+    }
+  }
+}
+
+const contextPattern = /\{\{\s*(weather\.(?:condition|temperature)|calendar\.title)\s*\}\}/g;
+
+async function expandPrompt(prompt: string, config: GeneratedConfig, options: ResolveOptions) {
+  const variables = Array.from(prompt.matchAll(contextPattern), item => item[1]);
+  if (!variables.length) return prompt;
+  const weather = config.weatherSourceId && variables.some(value => value.startsWith('weather.'))
+    ? await contextData(config.weatherSourceId, 'weather') as WeatherData | null : null;
+  const day = localDay(options.now, options.timezone);
+  const calendar = !options.window?.event && config.calendarSourceId && variables.includes('calendar.title')
+    ? await contextData(config.calendarSourceId, 'calendar') : null;
+  const event = options.window?.event ?? (Array.isArray(calendar) ? calendar.find(item => eventDay(item, options.timezone) === day) : undefined);
+  const values: Record<string, string | undefined> = {
+    'weather.condition': weather?.forecast?.status ?? weather?.status,
+    'weather.temperature': typeof weather?.temperature === 'number'
+      ? String(weather.temperature) + (weather.temperatureUnit ?? '') : undefined,
+    'calendar.title': event?.title,
+  };
+  return prompt.replace(contextPattern, (_, key: string) => values[key]?.slice(0, 200) ?? 'unavailable');
+}
+
+function savedPhoto(png: Buffer, source: Source): ImageData {
+  return { sourceName: source.name, imageDataUrl: 'data:image/png;base64,' + png.toString('base64') };
+}
+
+async function resolveGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions,
+  referenceId?: string): Promise<PhotoResult | undefined> {
+  const key = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
+    occurrence: Number(!!options.window?.event) };
+  const window = options.window?.key ?? windowKey(config.cadence, options.now, options.timezone);
+  const row = imageState(key);
+  if (row?.png && row.ready_window === window) return savedPhoto(row.png, source);
+
+  const reference = referenceId ? available(referenceId, 'image') : undefined;
+  if (!options.work) {
+    if (reference) {
+      const original = await resolvePhoto(reference, options).catch(() => undefined);
+      if (original) return original;
+    }
+    if (row?.png && !options.window?.event) return savedPhoto(row.png, source);
+    return;
+  }
+  if (options.work.aborted || row?.attempted_window === window) return;
+  const connection = getAiConnection(config.connectionId);
+  if (!connection || !hasAvailableRequests(connection.id, connection.monthly_limit)) return;
+
+  const candidates = config.prompts.map((prompt, index) => ({ ...prompt, index })).filter(prompt => prompt.enabled);
+  const distinct = candidates.filter(prompt => prompt.index !== row?.prompt_index);
+  const choices = distinct.length ? distinct : candidates;
+  const chosen = choices[Math.floor(fraction(source.id + ':' + window) * choices.length)];
+  try {
+    let upload: Blob | undefined;
+    if (referenceId) {
+      if (!reference) return;
+      const photos = await resolvePhoto(reference, { ...options, needsPhoto: true });
+      const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
+      // Nested generated sources may still be preparing their output.
+      if (!photo) return;
+      upload = await prepareReference(photo);
+    }
+    const prompt = await expandPrompt(chosen.text, config, options);
+    options.work.throwIfAborted();
+    const current = getSourceById(source.id);
+    if (!current?.enabled || current.updatedAt !== source.updatedAt ||
+      !getSourceById(options.rootId)?.enabled || !getProviderPlugin(source.providerId)?.enabled) return;
+    const latestConnection = getAiConnection(connection.id);
+    if (!latestConnection) return;
+    const apiKey = readAiApiKey(latestConnection);
+    if (!claimImage(key, window, chosen.index, connection.id)) return;
+    const png = await imageProviders[latestConnection.provider]({ connection: latestConnection, apiKey, prompt, orientation: key.orientation,
+      reference: upload, signal: options.work });
+    if (!options.work.aborted) finishImage(key, window, png);
+  } catch (error) {
+    if (options.work.aborted) return;
+    const message = error instanceof ImageRequestError ? error.message : 'Could not prepare the image or open the AI connection';
+    if (imageState(key)?.attempted_window === window) finishImage(key, window, message);
+    else if (getSourceById(key.rootId) && getSourceById(key.sourceId)) markAttempt(key, window, chosen.index, message);
+  }
+}
+
+async function resolvePhoto(source: Source, options: ResolveOptions): Promise<PhotoResult | undefined> {
+  if (!source.enabled || !getProviderPlugin(source.providerId)?.enabled || options.visited.has(source.id)) return;
+  if (!isCompositeSource(source)) return asPhotos(await fetchProviderData(source, { photoSelection: options.selection }));
+  const travelled = { ...options, visited: new Set(options.visited).add(source.id) };
+  if (source.providerId === imageRotationId) {
+    const config = rotationConfig.safeParse(source.config);
+    if (config.success) return resolveRotation(source, config.data, travelled);
+  } else if (source.providerId === aiRemixId) {
+    const config = remixConfig.safeParse(source.config);
+    if (config.success) return resolveGenerated(source, config.data, travelled, config.data.imageSourceId);
+  } else if (source.providerId === aiArtworkId) {
+    const config = artworkConfig.safeParse(source.config);
+    if (config.success) return resolveGenerated(source, config.data, travelled);
+  }
+}
+
+export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
+  work?: AbortSignal) {
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Set(), work });
+}

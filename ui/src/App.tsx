@@ -8,6 +8,7 @@ import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { DeviceDetailPage } from './pages/DeviceDetailPage';
+import { AiGenerationPage } from './pages/AiGenerationPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountPage } from './pages/AccountPage';
@@ -109,6 +110,7 @@ export default function App() {
         <Route path="/devices" element={<DevicesPage />} />
         <Route path="/devices/:id" element={<DeviceDetailPage />} />
         <Route path="/sources" element={<SourcesPage />} />
+        <Route path="/ai-generation" element={<AiGenerationPage />} />
         <Route path="/settings" element={<SettingsPage version={version} />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<Navigate to="/devices" replace />} />

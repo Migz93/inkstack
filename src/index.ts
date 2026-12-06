@@ -1,5 +1,6 @@
 import { createServer } from './server/server.js';
 import { closeDatabase, initializeDatabase, runMigrations } from './db/db.js';
+import { startImageScheduler, stopImageScheduler } from './ai/imageScheduler.js';
 import { initializeScheduler, stopScheduler } from './scheduler/scheduler.js';
 import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
@@ -40,12 +41,14 @@ async function main() {
   });
 
   initializeScheduler();
+  startImageScheduler();
 
   let stopping = false;
   async function shutdown() {
     if (stopping) return;
     stopping = true;
     stopScheduler();
+    stopImageScheduler();
     const forceExit = setTimeout(() => process.exit(1), 8_000);
     forceExit.unref();
     await new Promise<void>(resolve => server.close(() => resolve()));

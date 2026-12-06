@@ -1,0 +1,8 @@
+{
+  "id": "ai_artwork",
+  "name": "AI Artwork",
+  "description": "Generate images from a list of prompts",
+  "version": "1.0.0",
+  "category": "image",
+  "fields": []
+}

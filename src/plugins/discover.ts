@@ -10,6 +10,7 @@ import {
 import { validateProviderManifest, validateTemplateManifest } from './validateManifest.js';
 import { registerProviderPlugin, registerTemplatePlugin, clearRegistry, getAllProviderPlugins, getAllTemplatePlugins } from './registry.js';
 import { syncPluginEnablement } from './enablement.js';
+import { compositeImageProviders } from '../types/aiImages.js';
 import type { DiscoveredPlugin } from '../types.js';
 
 async function discoverPluginsInDir(
@@ -72,7 +73,7 @@ async function discoverPluginsInDir(
       // Check that required files exist
       if (type === 'provider') {
         const jsPath = path.join(pluginDir, `${manifest.id}.js`);
-        if (!existsSync(jsPath)) {
+        if (!existsSync(jsPath) && !(isBuiltIn && compositeImageProviders.includes(manifest.id))) {
           console.warn(`⚠️  Missing ${manifest.id}.js in ${pluginDir}`);
           continue;
         }

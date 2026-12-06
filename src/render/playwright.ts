@@ -32,7 +32,7 @@ async function embedImages(data: unknown): Promise<unknown> {
   return { ...image, imageDataUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') };
 }
 
-async function embedHubPhotoSelection(selection: ImageSelectionData) {
+async function embedPhotoSelection(selection: ImageSelectionData) {
   const photos = await Promise.all(selection.photos.map(photo => embedImages(photo).catch(() => undefined)));
   const available = photos.filter(Boolean);
   const fit = selection.photos.length > 1 && available.length === 1 ? 'contain' : selection.fit;
@@ -87,8 +87,8 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
     Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
       try {
-        if (isHub && slot === 'image' && data && !Array.isArray(data) && 'photos' in data) {
-          return [slot, await embedHubPhotoSelection(data)];
+        if (data && !Array.isArray(data) && 'photos' in data) {
+          return [slot, await embedPhotoSelection(data)];
         }
         return [slot, await embedImages(data)];
       } catch (error) {

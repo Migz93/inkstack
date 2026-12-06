@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
+
+function coloredPng(width, height, color) {
+  const png = new PNG({ width, height });
+  for (let i = 0; i < png.data.length; i += 4) png.data.set([...color, 255], i);
+  return PNG.sync.write(png);
+}
+
+test('AI rotation, edits, context, limits and Full Frame work together without contacting OpenAI', { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'inkstack-ai-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = process.cwd();
+  process.env.APP_DIR = root;
+  await Promise.all([
+    symlink(path.join(workspace, 'src/providers'), path.join(root, 'providers')),
+    symlink(path.join(workspace, 'src/templates'), path.join(root, 'templates')),
+    symlink(path.join(workspace, 'migrations'), path.join(root, 'migrations')),
+    mkdir(path.join(root, 'photos')),
+  ]);
+  // Empty custom plugin directories are separate from the built-in plugin paths.
+  const config = path.join(root, 'config');
+  await mkdir(config);
+  process.env.CONFIG_DIR = config;
+  await Promise.all([
+    writeFile(path.join(root, 'photos', 'a.png'), coloredPng(40, 20, [255, 0, 0])),
+    writeFile(path.join(root, 'photos', 'b.png'), coloredPng(40, 20, [0, 0, 255])),
+  ]);
+
+  const { initializeDatabase, runMigrations, getDb, closeDatabase } = await import('../dist/db/db.js');
+  const { discoverPlugins } = await import('../dist/plugins/discover.js');
+  const { registerProviderPlugin } = await import('../dist/plugins/registry.js');
+  const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
+  const { createDevice } = await import('../dist/db/repos/devicesRepo.js');
+  const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
+  const { getAiConnection, listAiConnections, saveAiConnection } = await import('../dist/ai/connections.js');
+  const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
+  const { resolveImageSource, photoSelection } = await import('../dist/ai/imageSources.js');
+  const { generateScreen } = await import('../dist/generation/generateScreen.js');
+  const { shutdownPlaywright } = await import('../dist/render/playwright.js');
+  const { ensureDirectories } = await import('../dist/storage/paths.js');
+  await ensureDirectories();
+  initializeDatabase();
+  t.after(closeDatabase);
+  t.after(shutdownPlaywright);
+  runMigrations();
+  await discoverPlugins();
+
+  const fixtureDay = '2026-12-06';
+  const before = new Date('2026-12-05T12:00:00Z');
+  const today = new Date(fixtureDay + 'T12:00:00Z');
+  const tomorrow = new Date('2026-12-07T12:00:00Z');
+  const fixture = path.join(root, 'test_context');
+  await mkdir(fixture);
+  await writeFile(path.join(fixture, 'test_context.js'), `
+    export async function fetchData(config) {
+      return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
+        end: "2026-12-07", allDay: true, uid: "birthday" }] :
+        { status: "Fog", temperature: 8, temperatureUnit: "°C" };
+    }
+  `);
+  registerProviderPlugin({ id: 'test_context', type: 'provider', path: fixture, enabled: true,
+    isBuiltIn: false, manifest: { id: 'test_context', fields: [] } });
+
+  const connectionConfig = { name: 'OpenAI fixture', apiKey: 'synthetic-ai-key',
+    provider: 'openai', model: 'gpt-image-2.6-flare', quality: 'medium', monthlyLimit: 3 };
+  const connection = saveAiConnection(connectionConfig);
+  assert(!JSON.stringify(listAiConnections()).includes(connectionConfig.apiKey));
+  assert(!getAiConnection(connection.id).api_key.includes(connectionConfig.apiKey));
+  const base = createSource({ name: 'Photos', providerId: 'folder_source', category: 'image',
+    config: { path: path.join(root, 'photos'), rotationMode: 'alpha' } });
+  const reference = process.env.INKSTACK_TEST_SMB_HOST ? createSource({
+    name: 'SMB fixture', providerId: 'smb_folder', category: 'image',
+    config: { server: process.env.INKSTACK_TEST_SMB_HOST, share: 'photos', folder: 'Album #1',
+      username: 'fixture', password: 'disposable-smb-test-pass', rotationMode: 'alpha' },
+  }) : base;
+  const calendar = createSource({ name: 'Birthdays', providerId: 'test_context', category: 'calendar', config: { calendar: true } });
+  const weather = createSource({ name: 'Weather', providerId: 'test_context', category: 'weather' });
+  const configForAi = { connectionId: connection.id, cadence: { interval: 1, unit: 'day' },
+    prompts: [{ text: 'Paint {{calendar.title}} in {{weather.condition}}.', enabled: true }],
+    calendarSourceId: calendar.id, weatherSourceId: weather.id };
+  const remix = createSource({ name: 'Remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...configForAi, imageSourceId: reference.id } });
+  const art = createSource({ name: 'Art', providerId: 'ai_artwork', category: 'image', config: configForAi });
+  const rotation = createSource({ name: 'Rotation', providerId: 'image_rotation', category: 'image', config: {
+    cadence: { interval: 1, unit: 'day' },
+    choices: [{ sourceId: base.id, weight: 100 }, { sourceId: remix.id, weight: 0 }],
+    events: [
+      { calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: remix.id },
+      { calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: art.id },
+    ],
+  } });
+  assert('config' in validateImageSource(rotation.providerId, rotation.config, rotation.id));
+  assert.match(validateImageSource(remix.providerId, { ...remix.config, imageSourceId: rotation.id }, remix.id).error, /reference itself/);
+
+  const green = coloredPng(40, 60, [0, 255, 0]);
+  let rejectImage = false;
+  let editPrompt = "Paint Alex's birthday in Fog.";
+  const requests = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
+    if (url.endsWith('/edits')) {
+      const form = options.body;
+      assert.equal(form.get('size'), '1024x1536');
+      assert.equal(form.get('quality'), 'medium');
+      assert.equal(form.get('prompt'), editPrompt);
+      assert.equal(form.get('image[]').type, 'image/png');
+    } else {
+      assert.equal(url, 'https://api.openai.com/v1/images/generations');
+      const body = JSON.parse(options.body);
+      assert.equal(body.n, 1);
+      assert.equal(body.prompt, rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.");
+    }
+    return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
+      Response.json({ data: [{ b64_json: green.toString('base64') }] });
+  });
+
+  const portrait = { screenId: 'portrait-fixture', orientation: 'portrait', mode: 'smart' };
+  const resolve = (source, date, prepare = false) =>
+    resolveImageSource(source, portrait, date, 'Europe/London', prepare ? new AbortController().signal : undefined);
+  await resolve(rotation, before);
+  assert.equal(requests.mock.callCount(), 0, 'reads only display images');
+  await resolve(rotation, before, true);
+  assert.equal(requests.mock.callCount(), 1, 'the birthday edit is prepared one day early');
+  assert.equal((await resolve(rotation, before)).photos.length, 2, 'the upcoming edit does not display early');
+  assert.match((await resolve(rotation, today)).imageDataUrl, /^data:image\/png;base64,/);
+  await resolve(rotation, today, true);
+  assert.equal(requests.mock.callCount(), 1, 'the pre-generated edit is reused');
+  assert.equal((await resolve(rotation, tomorrow)).photos.length, 2, 'the next day returns to normal rotation');
+
+  await resolve(rotation, tomorrow, true);
+  assert.equal(requests.mock.callCount(), 1, 'a zero-weight remix does not get called on a regular day');
+  await resolve(art, today, true);
+  assert.match((await resolve(art, today)).imageDataUrl, /^data:image\/png;base64,/);
+  rejectImage = true;
+  await resolve(art, tomorrow, true);
+  await resolve(art, tomorrow, true);
+  assert.match((await resolve(art, tomorrow)).imageDataUrl, /^data:image\/png;base64,/,
+    'a failed request preserves the last successful artwork');
+  assert.equal(listAiConnections()[0].requestsThisMonth, 3);
+  await resolve(art, new Date('2026-12-08T12:00:00Z'), true);
+  assert.equal(requests.mock.callCount(), 3, 'a failed request is charged to the monthly request limit once');
+  assert.equal(getDb().prepare('SELECT error FROM ai_images WHERE source_id = ?').get(art.id).error,
+    'OpenAI image request failed (HTTP 503)');
+
+  const device = createDevice({ name: 'Panels' });
+  const screen = createScreen({ name: 'Full Frame', deviceId: device.id, templateId: 'full_frame', width: 40, height: 60,
+    einkProcessingEnabled: false });
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: base.id }]);
+  const framed = await generateScreen(device, screen);
+  assert.equal(framed.success, true, framed.error);
+  const png = PNG.sync.read(framed.imageBuffer);
+  const pixel = (x, y) => png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3).toString('hex');
+  assert.notEqual(pixel(20, 15), pixel(20, 45), 'portrait shows two stacked originals');
+  assert([pixel(20, 15), pixel(20, 45)].every(color => color === 'ff0000' || color === '0000ff'));
+  assert.equal(photoSelection(screen).mode, 'smart');
+
+  const paused = updateSource(base.id, { enabled: false });
+  assert.equal(paused.enabled, false);
+  assert.equal((await generateScreen(device, screen)).success, false, 'an empty frame does not publish');
+  assert.equal(requests.mock.callCount(), 3);
+
+  // The production UI makes authenticated edits through the same routes tested above.
+  const { createServer } = await import('../dist/server/server.js');
+  await symlink(path.join(workspace, 'ui'), path.join(root, 'ui'));
+  // The session store starts a cleanup interval without a stop API.
+  const setInterval = globalThis.setInterval;
+  const intervals = [];
+  const trackInterval = t.mock.method(globalThis, 'setInterval', (...args) => {
+    const timer = setInterval(...args);
+    intervals.push(timer);
+    return timer;
+  });
+  let app;
+  try {
+    app = createServer();
+  } finally {
+    trackInterval.mock.restore();
+  }
+  t.after(() => intervals.forEach(clearInterval));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.getByLabel('Username').fill('fixture-admin');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic-admin-password-123');
+  await page.getByLabel('Confirm password').fill('synthetic-admin-password-123');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+  await page.getByLabel('Username').fill('fixture-admin');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic-admin-password-123');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'AI Generation' }).click();
+  await page.getByRole('heading', { name: 'OpenAI fixture' }).waitFor();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.equal(await page.getByLabel('Project API key').inputValue(), '');
+  await page.getByLabel('Monthly request limit').fill('5');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await page.getByText('3 of 5 requests this month (UTC)').waitFor();
+  await page.getByRole('link', { name: 'Sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Source', exact: true }).click();
+  await page.getByLabel('Provider Type').selectOption('ai_photo_remix');
+  await page.getByLabel('Prompt 1', { exact: true }).waitFor();
+  assert.match(await page.getByLabel('Prompt 1', { exact: true }).inputValue(), /hand-painted/);
+  await page.getByLabel('Source Name').fill('Remix from browser');
+  await page.getByLabel('AI connection').selectOption(connection.id);
+  await page.getByLabel('Reference image source').selectOption(base.id);
+  await page.getByLabel('Prompt 1', { exact: true }).fill('Use a charcoal outline.');
+  await page.getByRole('button', { name: 'Create Source', exact: true }).click();
+  await page.getByRole('heading', { name: 'Remix from browser' }).waitFor();
+
+  updateSource(base.id, { enabled: true });
+  rejectImage = false;
+  editPrompt = 'Use ink wash.';
+  const nestedRemix = createSource({ name: 'Remix of a rotation', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...configForAi, imageSourceId: rotation.id, prompts: [{ text: editPrompt, enabled: true }] } });
+  await resolve(nestedRemix, tomorrow, true);
+  assert.equal(requests.mock.callCount(), 4, 'a remix can use the original photo selected by another rotation');
+  assert.match((await resolve(nestedRemix, tomorrow)).imageDataUrl, /^data:image\/png;base64,/);
+});

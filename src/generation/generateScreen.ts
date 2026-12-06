@@ -1,4 +1,7 @@
-import type { Device, Screen, RenderModel, ProviderData, PhotoSelectionRequest } from '../types.js';
+import { isCompositeSource, photoSelection, resolveImageSource } from '../ai/imageSources.js';
+import { getSettings } from '../db/repos/settingsRepo.js';
+import { resolveAppTimezone } from '../time/timezone.js';
+import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
 import { resolveCalendarFeedColour } from '../types/calendarFeedColours.js';
 import { getScreenSourceLinks } from '../db/repos/screensRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
@@ -59,13 +62,6 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-function hubPhotoSelection(screen: Screen): PhotoSelectionRequest {
-  const mode = screen.templateSettings.photoLayout === 'match_screen' ? 'match_screen' : 'smart';
-  const { width, height } = screen;
-  const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
-  return { screenId: screen.id, mode, orientation };
-}
-
 export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
@@ -73,7 +69,10 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
     return { success: false, error: `Template not found: ${screen.templateId}` };
   }
 
-  const isBuiltInHub = screen.templateId === 'hub' && getTemplatePlugin(screen.templateId)?.isBuiltIn;
+  const builtIn = getTemplatePlugin(screen.templateId)?.isBuiltIn;
+  const isBuiltInHub = builtIn && screen.templateId === 'hub';
+  const supportsPhotoSelection = builtIn && (isBuiltInHub || screen.templateId === 'full_frame');
+  const now = new Date();
   const links = getScreenSourceLinks(screen.id);
   const hubSources = new Map<string, string>();
   const warnings = new Map<string, string>();
@@ -89,13 +88,22 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
-      const photoSelection = isBuiltInHub && slot.slotId === 'image'
-        ? hubPhotoSelection(screen)
-        : undefined;
+      const composite = slot.category === 'image' && isCompositeSource(source);
+      const selection = slot.slotId === 'image' && supportsPhotoSelection ? photoSelection(screen) : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
-        const result = await fetchProviderData(source, { forecast, photoSelection });
-        if (result === null) throw new Error('Provider is unavailable');
+        const result = composite
+          ? await resolveImageSource(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
+          : await fetchProviderData(source, { forecast, photoSelection: selection });
+        if (!result) {
+          if (composite) {
+            const message = 'No image ready from "' + source.name + '"';
+            if (slot.min > 0) return { success: false, error: message };
+            if (isBuiltInHub) warnings.set(slot.slotId, message);
+            continue;
+          }
+          throw new Error('Provider is unavailable');
+        }
         sourcesFetched++;
         if (slot.category === 'calendar' && Array.isArray(result)) {
           const feedColour = resolveCalendarFeedColour(source.id, source.calendarColour);
