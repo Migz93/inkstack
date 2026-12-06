@@ -78,8 +78,11 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
   Git ref, and verify that the required build inputs are available for the
   deployment platform. If neither path is usable, stop and resolve the gap
   before replacement. Roll back by pulling the recorded GHCR image reference or
-  rebuilding from the recorded commit. Do not create rollback tags or retain
-  local images or stopped containers solely for rollback.
+  rebuilding from the recorded commit. Build inputs can change independently of
+  Git, so a rebuild can produce a different image. Verify compatibility with the
+  intended data state and smoke-test the exact rebuilt image with disposable
+  storage before using it for live recovery. Do not create rollback tags or
+  retain local images or stopped containers solely for rollback.
 - Assess schema changes and record how to recover with a compatible image or
   [data backup](#backup-and-restore). Obtain the owner's decision if recovery
   is unverified or a restore is needed.
