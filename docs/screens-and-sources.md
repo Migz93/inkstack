@@ -112,10 +112,12 @@ source to a screen on an enabled device to start its schedule.
   selected AI source follows the rotation's interval. Choose an hourly
   interval for more frequent changes.
 
-Image preparation runs independently of screen rendering. Previews, manual
-screen generation and board wakes read the cached or fallback image. The board
-shows a new image after Inkstack next renders that screen and the board fetches
-it. If an artwork source has no successful image yet, Full Frame keeps its
+Image preparation runs independently of scheduled screen rendering. Select
+**Generate** in the admin UI to queue any due AI image for the selected source
+and see **Generating image…** while Inkstack works. The preview updates
+automatically when the image is published. An image already prepared for
+the current interval is reused. If Image Rotation selects an original, the
+manual render uses that choice. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps its
 previous published PNG. A source card shows the last AI request error, if any.
 
 ### Prompt inputs and calendar overrides

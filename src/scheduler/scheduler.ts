@@ -75,12 +75,12 @@ function pollSmartGenerations(): void {
   }
 }
 
-export async function generateAllDevices() {
-  return generateDevices(getEnabledDevices());
+export async function generateAllDevices(prepareAi = false) {
+  return generateDevices(getEnabledDevices(), undefined, prepareAi);
 }
 
 async function generateDevices(
-  devices: Pick<Device, 'id' | 'name'>[], shouldStart?: (device: Device) => boolean,
+  devices: Pick<Device, 'id' | 'name'>[], shouldStart?: (device: Device) => boolean, prepareAi = false,
 ) {
   const failures: { deviceId: string; name: string; error: string }[] = [];
   for (const device of devices) {
@@ -88,6 +88,7 @@ async function generateDevices(
     try {
       const result = await generateDevice(device.id, undefined, {
         onlyEnabled: true,
+        prepareAi,
         shouldStart: current => !stopped && (shouldStart?.(current) ?? true),
       });
       if (!result.success) {

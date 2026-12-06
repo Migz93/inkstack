@@ -67,6 +67,25 @@ async function withRequestTimeout<T>(request: (signal: AbortSignal) => Promise<T
   }
 }
 
+async function generate(path: string) {
+  const started = await fetchApi<{ jobId?: string }>(path, {
+    method: 'POST', headers: { Prefer: 'respond-async' },
+  });
+  if (!started.jobId) return;
+  const deadline = Date.now() + 15 * 60_000;
+  while (Date.now() < deadline) {
+    const job = await fetchApi<{ status: 'pending' | 'complete'; error?: string }>(
+      '/api/generate/jobs/' + encodeURIComponent(started.jobId), { cache: 'no-store' },
+    );
+    if (job.status === 'complete') {
+      if (job.error) throw new Error(job.error);
+      return;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 2_000));
+  }
+  throw new Error('Generation is still running in the background. Check the screen again shortly.');
+}
+
 export const api = {
   getBoardProfiles: () => fetchApi<BoardProfile[]>('/api/hardware/boards'),
   getHardwareSetupDefaults: (signal: AbortSignal) =>
@@ -196,11 +215,9 @@ export const api = {
     fetchApi<{ success: boolean }>(`/api/sources/${id}`, { method: 'DELETE' }),
 
   // Generation
-  generateDevice: (id: string) =>
-    fetchApi<{ success: boolean }>(`/api/generate/device/${id}`, { method: 'POST' }),
-  generateAll: () => fetchApi<{ success: boolean }>('/api/generate/all', { method: 'POST' }),
-  generateScreen: (id: string) =>
-    fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
+  generateDevice: (id: string) => generate(`/api/generate/device/${id}`),
+  generateAll: () => generate('/api/generate/all'),
+  generateScreen: (id: string) => generate(`/api/generate/screen/${id}`),
 
   // History
   getDeviceHistoryTimeline: (id: string, page: number, signal?: AbortSignal) =>

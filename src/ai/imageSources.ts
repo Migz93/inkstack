@@ -6,12 +6,13 @@ import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
 import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, finishImage, hasAvailableRequests, imageState, markAttempt } from './imageState.js';
+import { claimImage, finishImage, hasAvailableRequests, imageState, markAttempt, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
 
 const imageProviders = { openai: requestOpenAiImage };
+const preparing = new Map<string, Promise<Buffer>>();
 
 interface RotationWindow {
   key: string;
@@ -27,6 +28,7 @@ interface ResolveOptions {
   window?: RotationWindow;
   work?: AbortSignal;
   needsPhoto?: boolean;
+  manual?: boolean;
 }
 
 export function isCompositeSource(source: Source) {
@@ -156,10 +158,12 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     const day = localDay(options.now, options.timezone);
     const today = await matchingOverride(config, day, options);
     if (today) {
-      const result = options.work && !options.needsPhoto && !isCompositeSource(today.target) ? undefined :
-        await resolvePhoto(today.target, { ...options, window: today.window }).catch(() => undefined);
-      if (result || options.work) return result;
-    } else if (options.work) {
+      if (options.work && !options.needsPhoto && !isCompositeSource(today.target)) return;
+      const selected = resolvePhoto(today.target, { ...options, window: today.window });
+      if (options.work) return selected;
+      const result = await selected.catch(() => undefined);
+      if (result) return result;
+    } else if (options.work && !options.manual) {
       const upcoming = await matchingOverride(config, nextDay(day), options);
       if (upcoming && isCompositeSource(upcoming.target)) {
         await resolvePhoto(upcoming.target, { ...options, window: upcoming.window });
@@ -222,41 +226,89 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     if (row?.png && !options.window?.event) return savedPhoto(row.png, source);
     return;
   }
-  if (options.work.aborted || row?.attempted_window === window) return;
+  const pendingKey = JSON.stringify([key, window]);
+  let pending = preparing.get(pendingKey);
+  if (!pending) {
+    pending = prepareGenerated(source, config, options, options.work, key, window, referenceId)
+      .finally(() => preparing.delete(pendingKey));
+    preparing.set(pendingKey, pending);
+  }
+  try {
+    return savedPhoto(await pending, source);
+  } catch (error) {
+    if (options.manual) throw error;
+  }
+}
+
+async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
+  key: ImageKey, window: string, referenceId?: string): Promise<Buffer> {
+  signal.throwIfAborted();
+  const row = imageState(key);
+  if (row?.png && row.ready_window === window) return row.png;
+  if (row?.attempted_window === window) {
+    throw new ImageRequestError(row.error ?? 'The AI request for this period was interrupted');
+  }
   const connection = getAiConnection(config.connectionId);
-  if (!connection || !hasAvailableRequests(connection.id, connection.monthly_limit)) return;
+  if (!connection) throw new ImageRequestError('The AI connection is unavailable');
+  if (!hasAvailableRequests(connection.id, connection.monthly_limit)) {
+    throw new ImageRequestError('The AI connection has reached its monthly request limit');
+  }
+  const reference = referenceId ? available(referenceId, 'image') : undefined;
+  if (referenceId && !reference) throw new ImageRequestError('The remix source photo is unavailable');
 
   const candidates = config.prompts.map((prompt, index) => ({ ...prompt, index })).filter(prompt => prompt.enabled);
   const distinct = candidates.filter(prompt => prompt.index !== row?.prompt_index);
   const choices = distinct.length ? distinct : candidates;
   const chosen = choices[Math.floor(fraction(source.id + ':' + window) * choices.length)];
+  let upload: Blob | undefined;
+  let prompt: string;
   try {
-    let upload: Blob | undefined;
     if (referenceId) {
-      if (!reference) return;
-      const photos = await resolvePhoto(reference, { ...options, needsPhoto: true });
+      const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, manual: true });
       const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
-      // Nested generated sources may still be preparing their output.
-      if (!photo) return;
+      if (!photo) throw new ImageRequestError('The remix source has no usable photo');
       upload = await prepareReference(photo);
     }
-    const prompt = await expandPrompt(chosen.text, config, options);
-    options.work.throwIfAborted();
-    const current = getSourceById(source.id);
-    if (!current?.enabled || current.updatedAt !== source.updatedAt ||
-      !getSourceById(options.rootId)?.enabled || !getProviderPlugin(source.providerId)?.enabled) return;
-    const latestConnection = getAiConnection(connection.id);
-    if (!latestConnection) return;
-    const apiKey = readAiApiKey(latestConnection);
-    if (!claimImage(key, window, chosen.index, connection.id)) return;
-    const png = await imageProviders[latestConnection.provider]({ connection: latestConnection, apiKey, prompt, orientation: key.orientation,
-      reference: upload, signal: options.work });
-    if (!options.work.aborted) finishImage(key, window, png);
+    prompt = await expandPrompt(chosen.text, config, options);
+    signal.throwIfAborted();
   } catch (error) {
-    if (options.work.aborted) return;
+    signal.throwIfAborted();
     const message = error instanceof ImageRequestError ? error.message : 'Could not prepare the image or open the AI connection';
-    if (imageState(key)?.attempted_window === window) finishImage(key, window, message);
-    else if (getSourceById(key.rootId) && getSourceById(key.sourceId)) markAttempt(key, window, chosen.index, message);
+    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) markAttempt(key, window, chosen.index, message);
+    throw new ImageRequestError(message);
+  }
+  const current = getSourceById(source.id);
+  if (!current?.enabled || current.updatedAt !== source.updatedAt ||
+    !getSourceById(options.rootId)?.enabled || !getProviderPlugin(source.providerId)?.enabled) {
+    throw new ImageRequestError('The image source changed during preparation. Generate again.');
+  }
+  const latestConnection = getAiConnection(connection.id);
+  if (!latestConnection) throw new ImageRequestError('The AI connection is unavailable');
+  return dispatchImage(key, window, chosen.index, latestConnection, prompt, upload, signal);
+}
+
+async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
+  connection: NonNullable<ReturnType<typeof getAiConnection>>, prompt: string, reference: Blob | undefined, signal: AbortSignal) {
+  let apiKey: string;
+  try {
+    apiKey = readAiApiKey(connection);
+  } catch {
+    throw new ImageRequestError('Could not open the AI connection’s saved key');
+  }
+  if (!claimImage(key, window, promptIndex, connection.id)) {
+    throw new ImageRequestError('The AI request is already reserved or the connection has reached its monthly request limit');
+  }
+  try {
+    const png = await imageProviders[connection.provider]({ connection, apiKey, prompt,
+      orientation: key.orientation, reference, signal });
+    signal.throwIfAborted();
+    finishImage(key, window, png);
+    return png;
+  } catch (error) {
+    signal.throwIfAborted();
+    const message = error instanceof ImageRequestError ? error.message : 'Could not save the generated image';
+    finishImage(key, window, message);
+    throw new ImageRequestError(message);
   }
 }
 
@@ -277,6 +329,6 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 }
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
-  work?: AbortSignal) {
-  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Set(), work });
+  work?: AbortSignal, manual = false) {
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Set(), work, manual });
 }

@@ -44,6 +44,7 @@ import {
 import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
 import { getDeviceHistoryTimeline } from '../../db/repos/deviceHistoryRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
+import { enqueueManualJob, getManualJob } from '../../generation/manualJobs.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Run, Source } from '../../types.js';
@@ -554,8 +555,27 @@ apiRouter.delete('/sources/:id', (req, res) => {
 
 // ============ Generation ============
 
+function respondToManualGeneration(req: Request, res: Response, key: string, action: () => Promise<string | undefined>) {
+  const preferences = req.get('Prefer')?.split(',').map(value => value.trim().toLowerCase());
+  if (!preferences?.includes('respond-async')) return false;
+  const jobId = enqueueManualJob(key, action);
+  if (!jobId) res.status(429).json({ error: 'Too many generation jobs are running. Try again shortly.' });
+  else res.set('Preference-Applied', 'respond-async').status(202).json({ jobId });
+  return true;
+}
+
+apiRouter.get<{ id: string }>('/generate/jobs/:id', adminReadLimit, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const job = getManualJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Generation status has expired. Check the screen or try again.' });
+  res.json(job);
+});
+
 apiRouter.post('/generate/device/:id', async (req, res) => {
-  const result = await generateDevice(req.params.id);
+  const id = req.params.id;
+  if (respondToManualGeneration(req, res, 'device:' + id, async () =>
+    (await generateDevice(id, undefined, { prepareAi: true })).error)) return;
+  const result = await generateDevice(id);
 
   if (result.success) {
     res.json({ success: true });
@@ -565,6 +585,10 @@ apiRouter.post('/generate/device/:id', async (req, res) => {
 });
 
 apiRouter.post('/generate/all', async (req, res) => {
+  if (respondToManualGeneration(req, res, 'all', async () => {
+    const failures = await generateAllDevices(true);
+    return failures.map(failure => failure.name + ': ' + failure.error).join('; ') || undefined;
+  })) return;
   const failures = await generateAllDevices();
   if (failures.length) {
     return res.status(422).json({
@@ -582,6 +606,8 @@ apiRouter.post('/generate/screen/:id', async (req, res) => {
     return;
   }
 
+  if (respondToManualGeneration(req, res, 'screen:' + screen.id, async () =>
+    (await generateDevice(screen.deviceId, screen.id, { prepareAi: true })).error)) return;
   const result = await generateDevice(screen.deviceId, screen.id);
 
   if (result.success) {

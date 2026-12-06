@@ -6,6 +6,7 @@ import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
 import { upgradeSourceCredentials } from './storage/sourceSecrets.js';
 import { failInterruptedRuns } from './db/repos/runsRepo.js';
+import { waitForManualJobs } from './generation/manualJobs.js';
 import { waitForDeviceQueue } from './generation/generateDevice.js';
 import { initializePlaywright, shutdownPlaywright } from './render/playwright.js';
 
@@ -52,6 +53,7 @@ async function main() {
     const forceExit = setTimeout(() => process.exit(1), 8_000);
     forceExit.unref();
     await new Promise<void>(resolve => server.close(() => resolve()));
+    await waitForManualJobs();
     await waitForDeviceQueue();
     await shutdownPlaywright();
     closeDatabase();

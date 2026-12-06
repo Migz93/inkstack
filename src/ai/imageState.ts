@@ -1,10 +1,11 @@
+import type { PhotoSelectionRequest } from '../types.js';
 import { getDb } from '../db/db.js';
 import { getAiConnection, usageMonth } from './connections.js';
 
 export interface ImageKey {
   rootId: string;
   sourceId: string;
-  orientation: string;
+  orientation: PhotoSelectionRequest['orientation'];
   occurrence: number;
 }
 

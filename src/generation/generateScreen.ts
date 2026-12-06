@@ -62,7 +62,7 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
+export async function generateScreen(device: Device, screen: Screen, now = new Date()): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
   if (!templateManifest) {
@@ -72,7 +72,6 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
   const builtIn = getTemplatePlugin(screen.templateId)?.isBuiltIn;
   const isBuiltInHub = builtIn && screen.templateId === 'hub';
   const supportsPhotoSelection = builtIn && (isBuiltInHub || screen.templateId === 'full_frame');
-  const now = new Date();
   const links = getScreenSourceLinks(screen.id);
   const hubSources = new Map<string, string>();
   const warnings = new Map<string, string>();

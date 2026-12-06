@@ -102,6 +102,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
   const green = coloredPng(40, 60, [0, 255, 0]);
   let rejectImage = false;
+  let holdImage;
+  let imageStarted;
   let editPrompt = "Paint Alex's birthday in Fog.";
   const requests = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
@@ -116,6 +118,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       const body = JSON.parse(options.body);
       assert.equal(body.n, 1);
       assert.equal(body.prompt, rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.");
+    }
+    if (holdImage) {
+      imageStarted?.();
+      await holdImage;
     }
     return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
       Response.json({ data: [{ b64_json: green.toString('base64') }] });
@@ -236,4 +242,37 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await resolve(nestedRemix, tomorrow, true);
   assert.equal(requests.mock.callCount(), 4, 'a remix can use the original photo selected by another rotation');
   assert.match((await resolve(nestedRemix, tomorrow)).imageDataUrl, /^data:image\/png;base64,/);
+
+  editPrompt = 'Use charcoal and bold shapes.';
+  const waitingRemix = createSource({ name: 'Delayed remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...configForAi, imageSourceId: reference.id, prompts: [{ text: editPrompt, enabled: true }] } });
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: waitingRemix.id }]);
+  const waitForImage = Promise.withResolvers();
+  const backendStarted = Promise.withResolvers();
+  holdImage = waitForImage.promise;
+  imageStarted = backendStarted.resolve;
+  const scheduled = resolveImageSource(waitingRemix, portrait, new Date(), undefined, new AbortController().signal);
+  try {
+    await backendStarted.promise;
+    await page.goto(new URL('/devices/' + device.id, page.url()).href);
+    await page.getByRole('button', { name: 'Generate screen: Full Frame' }).click();
+    await page.getByText('Generating image…', { exact: true }).waitFor();
+    await page.waitForResponse(response => response.url().includes('/api/generate/jobs/'));
+    const previous = page.getByRole('img', { name: 'Latest generated image for Full Frame' });
+    const previousUrl = await previous.getAttribute('src');
+    assert.equal(requests.mock.callCount(), 5, 'manual generation joins the in-flight scheduled remix');
+    waitForImage.resolve();
+    await page.getByText('Generated “Full Frame”.').waitFor();
+    const previewUrl = await previous.getAttribute('src');
+    assert.notEqual(previewUrl, previousUrl, 'the preview refreshes without another click');
+    const response = await page.request.get(new URL(previewUrl, page.url()).href);
+    const remixed = PNG.sync.read(await response.body());
+    assert.deepEqual([...remixed.data.subarray(0, 3)], [0, 255, 0], 'manual generation publishes the remix and not the original');
+    await page.getByRole('button', { name: 'Generate screen: Full Frame' }).click();
+    await page.getByText('Generated “Full Frame”.').waitFor();
+    assert.equal(requests.mock.callCount(), 5, 'generating again in the same period reuses the cached remix');
+  } finally {
+    waitForImage.resolve();
+    await scheduled;
+  }
 });

@@ -5,37 +5,54 @@ import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
 import { resolveAppTimezone } from '../time/timezone.js';
 import { isCompositeSource, photoSelection, resolveImageSource } from './imageSources.js';
-import type { TemplateManifest } from '../types.js';
+import type { Screen, TemplateManifest } from '../types.js';
 
 const pollInterval = 15_000;
 let timer: ReturnType<typeof setInterval> | undefined;
-let controller: AbortController | undefined;
+let controller = new AbortController();
 let pending: Promise<void> | undefined;
+
+function compositeSources(screen: Screen) {
+  const template = getTemplatePlugin(screen.templateId);
+  if (!template?.enabled) return [];
+  return (template.manifest as TemplateManifest).slots.flatMap(slot => {
+    if (slot.category !== 'image' ||
+      (template.isBuiltIn && template.id === 'hub' && screen.templateSettings.imageEnabled === false)) return [];
+    return getSourceLinksBySlot(screen.id, slot.slotId).flatMap(link => {
+      const source = getSourceById(link.sourceId);
+      return source?.enabled && isCompositeSource(source) ? [source] : [];
+    });
+  });
+}
+
+function workerSelection(screen: Screen, sourceId: string) {
+  return { ...photoSelection(screen), screenId: 'ai:' + sourceId, mode: 'smart' as const };
+}
+
+export async function prepareManualScreenImages(screen: Screen, now: Date) {
+  const timezone = resolveAppTimezone(getSettings());
+  for (const source of compositeSources(screen)) {
+    const signal = controller.signal;
+    signal.throwIfAborted();
+    await resolveImageSource(source, workerSelection(screen, source.id), now, timezone, signal, true);
+  }
+}
 
 async function prepareImages(signal: AbortSignal) {
   const timezone = resolveAppTimezone(getSettings());
   const seen = new Set<string>();
   for (const device of getEnabledDevices()) {
     for (const screen of getScreensByDeviceId(device.id)) {
-      const template = getTemplatePlugin(screen.templateId);
-      if (!template?.enabled) continue;
-      const selection = photoSelection(screen);
-      for (const slot of (template.manifest as TemplateManifest).slots) {
-        if (slot.category !== 'image' ||
-          (template.isBuiltIn && template.id === 'hub' && screen.templateSettings.imageEnabled === false)) continue;
-        for (const link of getSourceLinksBySlot(screen.id, slot.slotId)) {
-          if (signal.aborted) return;
-          const source = getSourceById(link.sourceId);
-          if (!source?.enabled || !isCompositeSource(source)) continue;
-          const key = source.id + ':' + selection.orientation;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          try {
-            await resolveImageSource(source, { ...selection, screenId: 'ai:' + source.id, mode: 'smart' },
-              new Date(), timezone, signal);
-          } catch {
-            if (!signal.aborted) console.warn('Could not prepare an image source for the scheduled refresh', source.id);
-          }
+      for (const source of compositeSources(screen)) {
+        if (signal.aborted) return;
+        const selection = workerSelection(screen, source.id);
+        const key = source.id + ':' + selection.orientation;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        try {
+          await resolveImageSource(source, selection, new Date(), timezone, signal);
+        } catch {
+          if (!signal.aborted) console.warn('Could not prepare an image source for the scheduled refresh', source.id);
         }
       }
     }
@@ -43,9 +60,9 @@ async function prepareImages(signal: AbortSignal) {
 }
 
 export function startImageScheduler() {
-  if (controller) return;
-  const work = new AbortController();
-  controller = work;
+  if (timer) return;
+  if (controller.signal.aborted) controller = new AbortController();
+  const work = controller;
   const poll = () => {
     if (pending) return;
     pending = prepareImages(work.signal).catch(() => {
@@ -58,6 +75,6 @@ export function startImageScheduler() {
 
 export function stopImageScheduler() {
   clearInterval(timer);
-  controller?.abort();
-  controller = undefined;
+  timer = undefined;
+  controller.abort();
 }
