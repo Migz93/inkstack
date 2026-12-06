@@ -58,8 +58,8 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
 [disposable storage](../TESTING.md#docker-smoke-test). Create a private
 `Live recovery` record before stopping the rebuild.
 
-- Record the live container name, its image ID, any available source revision or
-  GHCR digest, the candidate image ID, and the deployment method.
+- Record the live container name, its image ID, any available source revision and
+  digest-pinned GHCR reference, the candidate image ID, and the deployment method.
 - For standalone Docker, inspect the running container. Record the exact
   source, destination and options for every mount, including `/config` and
   any local-photo or custom-hardware binds. Record port bindings, networks,
@@ -72,11 +72,12 @@ Before replacing the live rebuild, smoke-test the exact candidate image using
   resolves to that exact image and recreate with pulls and builds disabled.
 - Before stopping live, verify that the recorded settings and secure sources can
   recreate the service. Verify and record a compatible rollback source. For a
-  published GHCR image, record its digest and source revision. For a local
-  rebuild, record the exact known-good commit, ensure it remains reachable from
-  a durable Git ref, and verify that the required build inputs are available for
-  the deployment platform. If neither path is usable, stop and resolve the gap
-  before replacement. Roll back by pulling the recorded GHCR digest or
+  published GHCR image, record its full digest-pinned reference
+  (`ghcr.io/owner/image@sha256:...`) and source revision. For a local rebuild,
+  record the exact known-good commit, ensure it remains reachable from a durable
+  Git ref, and verify that the required build inputs are available for the
+  deployment platform. If neither path is usable, stop and resolve the gap
+  before replacement. Roll back by pulling the recorded GHCR image reference or
   rebuilding from the recorded commit. Do not create rollback tags or retain
   local images or stopped containers solely for rollback.
 - Assess schema changes and record how to recover with a compatible image or
