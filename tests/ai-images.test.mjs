@@ -109,7 +109,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   let holdImage;
   let imageStarted;
   let editPrompt = "Paint Alex's birthday in Fog.";
-  const requests = t.mock.method(globalThis, 'fetch', async (url, options) => {
+  const requests = t.mock.fn(async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
     if (url.endsWith('/edits')) {
       const form = options.body;
@@ -128,7 +128,24 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       await holdImage;
     }
     return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
-      Response.json({ data: [{ b64_json: green.toString('base64') }] });
+      Response.json({
+        data: [{ b64_json: green.toString('base64') }],
+        usage: { input_tokens: url.endsWith('/edits') ? 490 : 40, output_tokens: 1132,
+          input_tokens_details: { text_tokens: 40, image_tokens: url.endsWith('/edits') ? 450 : 0 } },
+      });
+  });
+  const catalogRequests = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === 'https://api.openai.com/v1/models') {
+      assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
+      return Response.json({ data: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-3', 'gpt-6', 'gpt-image-1']
+        .map(id => ({ id })) });
+    }
+    if (url === 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json') {
+      assert.equal(options.headers, undefined, 'the public price catalog receives no credential');
+      return Response.json({ 'gpt-image-2.6-flare': { litellm_provider: 'openai', mode: 'image_generation',
+        input_cost_per_token: 0.000005, input_cost_per_image_token: 0.000008, output_cost_per_image_token: 0.000031 } });
+    }
+    return requests(url, options);
   });
 
   const portrait = { screenId: 'portrait-fixture', orientation: 'portrait', mode: 'smart' };
@@ -163,6 +180,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.match((await resolve(art, tomorrow)).imageDataUrl, /^data:image\/png;base64,/,
     'a failed request preserves the last successful artwork');
   assert.equal(listAiConnections()[0].requestsThisMonth, 3);
+  assert.equal(listAiConnections()[0].costedRequestsThisMonth, 2);
+  assert.equal(listAiConnections()[0].estimatedCostUsd, 0.074184, 'records the returned tokens at refreshed rates');
+  assert.equal(catalogRequests.mock.calls.filter(call => call.arguments[0].startsWith('https://raw.githubusercontent.com/')).length, 1);
   await resolve(art, new Date('2026-12-08T12:00:00Z'), true);
   assert.equal(requests.mock.callCount(), 3, 'a failed request is charged to the monthly request limit once');
   assert.equal(getDb().prepare('SELECT error FROM ai_images WHERE source_id = ?').get(art.id).error,
@@ -223,9 +243,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('heading', { name: 'OpenAI fixture' }).waitFor();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await page.getByLabel('Project API key').inputValue(), '');
+  await page.getByRole('option', { name: 'gpt-image-3', exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await page.getByRole('option', { name: 'gpt-6', exact: true }).count(), 0);
+  await page.getByText(/Estimated output per image: \$0\.0351 portrait or landscape/).waitFor();
+  await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-3');
+  await page.getByText('No output estimate is available for this model and quality.').waitFor();
+  await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
   await page.getByLabel('Monthly request limit').fill('5');
   await page.getByRole('button', { name: 'Save connection' }).click();
   await page.getByText('3 of 5 requests this month (UTC)').waitFor();
+  await page.getByText('Estimated cost this month: $0.07 · Cost unavailable for 1 of 3 requests').waitFor();
   await page.getByRole('link', { name: 'Sources', exact: true }).click();
   await page.getByRole('button', { name: 'Add Source', exact: true }).click();
   await page.getByLabel('Provider Type').selectOption('ai_photo_remix');

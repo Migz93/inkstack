@@ -4,16 +4,31 @@ export const imageRotationId = 'image_rotation';
 export const compositeImageProviders = [aiArtworkId, aiRemixId, imageRotationId] as readonly string[];
 
 export const openAIImageModels = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.5-flare'] as const;
-export const imageQualities = ['low', 'medium', 'high'] as const;
+export const openAiImageModelId = /^gpt-image-(?:[2-9]|[1-9][0-9]+)(?:\.[0-9]+)?(?:-[a-z][a-z0-9]*)?(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$/;
+export const imageQualities = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'] as const;
+export type ImageQuality = typeof imageQualities[number];
+
+export function qualitiesForImageModel(model: string): readonly ImageQuality[] {
+  return /^gpt-image-2\.[56]-/.test(model) ? imageQualities : ['low', 'medium', 'high', 'auto'];
+}
+
+export const openAiImageSizes = { portrait: '1024x1536', landscape: '1536x1024', square: '1024x1024' } as const;
 
 export interface AiConnection {
   id: string;
   name: string;
   provider: 'openai';
-  model: typeof openAIImageModels[number];
-  quality: typeof imageQualities[number];
+  model: string;
+  quality: ImageQuality;
   monthlyLimit: number;
   requestsThisMonth: number;
+  estimatedCostUsd: number;
+  costedRequestsThisMonth: number;
+}
+
+export interface OpenAiPriceCatalog {
+  imageOutputUsdPerMillion: Record<string, number>;
+  source: 'litellm' | 'bundled';
 }
 
 export const artworkPrompts = [

@@ -98,6 +98,21 @@ request that later fails. The count resets at the start of each UTC month. A
 limit of zero pauses new requests. The key is stored with Inkstack's encrypted
 credentials and is never returned by the admin API.
 
+Inkstack estimates this month's spend from the token counts OpenAI returns.
+Requests without token or pricing information still count toward the limit and
+are marked as missing from the estimate. This includes requests made before
+cost tracking was added. The editor also estimates the output cost for the
+selected model, quality and image shape. Prompts and reference photos add
+input costs.
+
+The editor checks which image models the saved key can see. When adding a
+connection or changing its key, use **Refresh models from OpenAI**. Inkstack
+uses the documented quality options and fetches published token rates from
+[LiteLLM's public price catalog](https://docs.litellm.ai/docs/proxy/model_cost_map)
+up to once a day. The catalog receives no credentials, prompts or images.
+Inkstack can use its last successful refresh or bundled rates if the catalog
+is unavailable. The usage estimate uses standard rates in US dollars.
+
 In **Sources**, pick one of the image providers below. Assign the finished
 source to a screen on an enabled device to start its schedule.
 

@@ -1,7 +1,7 @@
 import type { TemplateManifest } from '../../../src/types/pluginManifests';
 import type { CalendarFeedColour } from '../../../src/types/calendarFeedColours';
 
-import type { AiConnection } from '../../../src/types/aiImages';
+import type { AiConnection, OpenAiPriceCatalog } from '../../../src/types/aiImages';
 
 const API_BASE = '';
 
@@ -183,7 +183,12 @@ export const api = {
 
   // AI Generation
   getAiConnections: (signal?: AbortSignal) => fetchApi<AiConnection[]>('/api/ai-generation/connections', { signal }),
-  saveAiConnection: (input: Omit<AiConnection, 'id' | 'requestsThisMonth'> & { apiKey: string }, id?: string) =>
+  getOpenAiPrices: (signal?: AbortSignal) => fetchApi<OpenAiPriceCatalog>('/api/ai-generation/openai/prices', { signal }),
+  getOpenAiModels: (apiKey: string, connectionId?: string, signal?: AbortSignal) =>
+    fetchApi<string[]>('/api/ai-generation/openai/models', {
+      method: 'POST', body: JSON.stringify({ apiKey, connectionId }), signal,
+    }),
+  saveAiConnection: (input: Omit<AiConnection, 'id' | 'requestsThisMonth' | 'estimatedCostUsd' | 'costedRequestsThisMonth'> & { apiKey: string }, id?: string) =>
     fetchApi<AiConnection>('/api/ai-generation/connections' + (id ? '/' + id : ''), {
       method: id ? 'PUT' : 'POST', body: JSON.stringify(input),
     }),

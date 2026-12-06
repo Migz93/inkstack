@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  imageQualities, openAIImageModels, type AiConnection,
+  openAIImageModels, openAiImageSizes, qualitiesForImageModel,
+  type AiConnection, type ImageQuality, type OpenAiPriceCatalog,
 } from '../../../src/types/aiImages';
 import { api } from '../lib/api';
 import { useConfirmation } from '../components/ConfirmDialog';
@@ -9,6 +10,28 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const perImageUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+
+// Use the OpenAI Docs output calculator for Inkstack's fixed image sizes.
+const grids = {
+  '2': { low: 16, medium: 48, high: 96, xhigh: 0, max: 0, auto: 0 },
+  '2.5': { low: 16, medium: 24, high: 48, xhigh: 64, max: 96, auto: 0 },
+  '2.6': { low: 16, medium: 24, high: 48, xhigh: 64, max: 96, auto: 0 },
+};
+const billableMultipliers = { low: 4.2, medium: 3.3, high: 1, xhigh: 1, max: 1, auto: 1 };
+
+function imageOutputCost(model: string, quality: ImageQuality, size: string, price?: number) {
+  const family = /^gpt-image-(2(?:\.[56])?)(?:-|$)/.exec(model)?.[1] as keyof typeof grids | undefined;
+  const longSide = family && grids[family][quality];
+  if (!longSide || price === undefined) return;
+  const [width, height] = size.split('x').map(Number);
+  const shortSide = Math.round(longSide * Math.min(width, height) / Math.max(width, height));
+  const tokens = Math.ceil(longSide * shortSide * (2_000_000 + width * height) / 4_000_000);
+  const billable = family === '2.6' ? Math.ceil(tokens * billableMultipliers[quality]) : tokens;
+  return billable * price / 1_000_000;
+}
 
 const selectClass = 'block w-full rounded-md border bg-background p-2';
 
@@ -22,7 +45,57 @@ function ConnectionEditor({ connection, onSaved, onClose, restoreFocus }: {
   const [name, setName] = useState(connection?.name ?? 'OpenAI');
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState(connection?.model ?? openAIImageModels[0]);
-  const [quality, setQuality] = useState(connection?.quality ?? 'medium');
+  const [quality, setQuality] = useState<ImageQuality>(connection?.quality ?? 'medium');
+  const [prices, setPrices] = useState<OpenAiPriceCatalog>();
+  const [models, setModels] = useState<string[]>();
+  const [discovering, setDiscovering] = useState(Boolean(connection));
+  const [modelMessage, setModelMessage] = useState('');
+  const modelRequest = useRef<AbortController | undefined>(undefined);
+  const connectionId = connection?.id;
+  const modelOptions = [...new Set([...(models ?? openAIImageModels), model])];
+  const landscapePrice = imageOutputCost(model, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[model]);
+  const squarePrice = imageOutputCost(model, quality, openAiImageSizes.square, prices?.imageOutputUsdPerMillion[model]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.getOpenAiPrices(controller.signal).then(setPrices, () => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!connectionId) return;
+    const controller = new AbortController();
+    modelRequest.current = controller;
+    api.getOpenAiModels('', connectionId, controller.signal).then(options => {
+      if (controller.signal.aborted) return;
+      setModels(options);
+      if (!options.length) setModelMessage('OpenAI listed no supported image models for this key.');
+    }, () => {
+      if (!controller.signal.aborted) setModelMessage('Could not load models from OpenAI. You can still use the saved and bundled options.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setDiscovering(false);
+    });
+  }, [connectionId]);
+
+  useEffect(() => () => modelRequest.current?.abort(), []);
+
+  async function discoverModels() {
+    modelRequest.current?.abort();
+    const controller = new AbortController();
+    modelRequest.current = controller;
+    setDiscovering(true);
+    setModelMessage('');
+    try {
+      const options = await api.getOpenAiModels(apiKey, connectionId, controller.signal);
+      if (controller.signal.aborted) return;
+      setModels(options);
+      if (!options.length) setModelMessage('OpenAI listed no supported image models for this key.');
+    } catch (cause) {
+      if (!controller.signal.aborted) setModelMessage(cause instanceof Error ? cause.message : 'Could not load models from OpenAI.');
+    } finally {
+      if (!controller.signal.aborted) setDiscovering(false);
+    }
+  }
   const [limit, setLimit] = useState(String(connection?.monthlyLimit ?? 30));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -57,21 +130,45 @@ function ConnectionEditor({ connection, onSaved, onClose, restoreFocus }: {
           <div className="space-y-2">
             <Label htmlFor="ai-api-key">Project API key</Label>
             <Input id="ai-api-key" type="password" value={apiKey} autoComplete="off" maxLength={1024} required={!connection}
-              placeholder={connection ? 'Leave blank to keep saved key' : undefined} onChange={event => setApiKey(event.target.value)} />
+              placeholder={connection ? 'Leave blank to keep saved key' : undefined} onChange={event => {
+                modelRequest.current?.abort();
+                setDiscovering(false);
+                setModelMessage('');
+                setModels(undefined);
+                setApiKey(event.target.value);
+              }} />
+            <Button type="button" variant="outline" size="sm" onClick={discoverModels}
+              disabled={discovering || (!connectionId && !apiKey.trim())}>
+              {discovering ? 'Checking OpenAI…' : 'Refresh models from OpenAI'}
+            </Button>
+            {modelMessage && <p role="status" className="text-xs text-muted-foreground">{modelMessage}</p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="ai-model">Model</Label>
             <select id="ai-model" className={selectClass} value={model}
-              onChange={event => setModel(event.target.value as AiConnection['model'])}>
-              {openAIImageModels.map(value => <option key={value}>{value}</option>)}
+              onChange={event => {
+                const chosen = event.target.value;
+                setModel(chosen);
+                if (!qualitiesForImageModel(chosen).includes(quality)) setQuality('medium');
+              }}>
+              {modelOptions.map(value => {
+                const cost = imageOutputCost(value, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[value]);
+                return <option key={value} value={value}>{value}{cost !== undefined ? ' · ' + perImageUsd.format(cost) : ''}</option>;
+              })}
             </select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="ai-quality">Quality</Label>
             <select id="ai-quality" className={selectClass} value={quality}
               onChange={event => setQuality(event.target.value as AiConnection['quality'])}>
-              {imageQualities.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
+              {qualitiesForImageModel(model).map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
             </select>
+            <p role="status" className="text-xs text-muted-foreground">
+              {landscapePrice !== undefined && squarePrice !== undefined
+                ? `Estimated output per image: ${perImageUsd.format(landscapePrice)} portrait or landscape · ${perImageUsd.format(squarePrice)} square. Prompts and reference photos cost extra.`
+                : quality === 'auto' ? 'Output cost varies with automatic quality.' : 'No output estimate is available for this model and quality.'}
+              {prices?.source === 'bundled' && ' Using bundled rates.'}
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="ai-limit">Monthly request limit</Label>
@@ -125,6 +222,14 @@ export function AiGenerationPage() {
               <h2 className="font-semibold">{connection.name}</h2>
               <p className="text-sm text-muted-foreground">{connection.model} · {connection.quality}</p>
               <p className="text-sm text-muted-foreground">{connection.requestsThisMonth} of {connection.monthlyLimit} requests this month (UTC)</p>
+              <p className="text-sm text-muted-foreground">
+                Estimated cost this month: {connection.costedRequestsThisMonth || !connection.requestsThisMonth
+                  ? connection.estimatedCostUsd > 0 && connection.estimatedCostUsd < 0.01
+                    ? 'less than $0.01' : usd.format(connection.estimatedCostUsd)
+                  : 'unavailable'}
+                {connection.costedRequestsThisMonth < connection.requestsThisMonth &&
+                  ` · Cost unavailable for ${connection.requestsThisMonth - connection.costedRequestsThisMonth} of ${connection.requestsThisMonth} requests`}
+              </p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" onClick={event => setEditor({ trigger: event.currentTarget, connection })}>Edit</Button>

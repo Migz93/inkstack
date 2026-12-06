@@ -1,0 +1,2 @@
+ALTER TABLE ai_usage ADD COLUMN estimated_cost_microusd INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ai_usage ADD COLUMN costed_requests INTEGER NOT NULL DEFAULT 0;

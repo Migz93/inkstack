@@ -30,9 +30,9 @@ export function recentImageAttempt(sourceId: string) {
     { error: string | null; ready: 0 | 1 | null } | undefined;
 }
 
-export function hasAvailableRequests(connectionId: string, limit: number) {
+export function hasAvailableRequests(connectionId: string, limit: number, month = usageMonth()) {
   const current = getDb().prepare('SELECT requests FROM ai_usage WHERE connection_id = ? AND month = ?')
-    .get(connectionId, usageMonth()) as { requests: number } | undefined;
+    .get(connectionId, month) as { requests: number } | undefined;
   return (current?.requests ?? 0) < limit;
 }
 
@@ -41,15 +41,22 @@ export function claimImage(key: ImageKey, window: string, promptIndex: number, c
   return db.transaction(() => {
     const connection = getAiConnection(connectionId);
     if (!connection || imageState(key)?.attempted_window === window) return false;
-    if (!hasAvailableRequests(connection.id, connection.monthly_limit)) return false;
     const month = usageMonth();
+    if (!hasAvailableRequests(connection.id, connection.monthly_limit, month)) return false;
     markAttempt(key, window, promptIndex, null);
     db.prepare(`
       INSERT INTO ai_usage (connection_id, month, requests) VALUES (?, ?, 1)
       ON CONFLICT(connection_id, month) DO UPDATE SET requests = requests + 1
     `).run(connection.id, month);
-    return true;
+    return month;
   }).immediate();
+}
+
+export function recordImageCost(connectionId: string, month: string, microUsd: number) {
+  getDb().prepare(`
+    UPDATE ai_usage SET estimated_cost_microusd = estimated_cost_microusd + ?, costed_requests = costed_requests + 1
+    WHERE connection_id = ? AND month = ?
+  `).run(microUsd, connectionId, month);
 }
 
 function markAttempt(key: ImageKey, window: string, promptIndex: number, error: string | null) {

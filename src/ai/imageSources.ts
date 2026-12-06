@@ -1,3 +1,4 @@
+import { openAiImageCost, getOpenAiPriceCatalog } from './openaiPricing.js';
 import { createHash } from 'node:crypto';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getProviderManifest, getProviderPlugin } from '../plugins/registry.js';
@@ -6,7 +7,7 @@ import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
 import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, finishImage, hasAvailableRequests, imageState, recordPreparationError, type ImageKey } from './imageState.js';
+import { claimImage, recordImageCost, finishImage, hasAvailableRequests, imageState, recordPreparationError, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
@@ -295,12 +296,17 @@ async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
   } catch {
     throw new ImageRequestError('Could not open the AI connection’s saved key');
   }
-  if (!claimImage(key, window, promptIndex, connection.id)) {
+  const month = claimImage(key, window, promptIndex, connection.id);
+  if (!month) {
     throw new ImageRequestError('The AI request is already reserved or the connection has reached its monthly request limit');
   }
   try {
-    const png = await imageProviders[connection.provider]({ connection, apiKey, prompt,
-      orientation: key.orientation, reference, signal });
+    const [{ png, usage }, catalog] = await Promise.all([
+      imageProviders[connection.provider]({ connection, apiKey, prompt, orientation: key.orientation, reference, signal }),
+      getOpenAiPriceCatalog(),
+    ]);
+    const cost = openAiImageCost(catalog.rates.get(connection.model), usage);
+    if (cost !== undefined) recordImageCost(connection.id, month, cost);
     signal.throwIfAborted();
     finishImage(key, window, png);
     return png;

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { imageSize } from 'image-size';
-import type { AiConnection } from '../types/aiImages.js';
+import { openAiImageSizes, type AiConnection } from '../types/aiImages.js';
 import type { ImageData, PhotoSelectionRequest } from '../types.js';
 
 const maxOutputBytes = 12 * 1024 * 1024;
@@ -49,10 +49,8 @@ interface ImageRequest {
   signal: AbortSignal;
 }
 
-const sizes = { portrait: '1024x1536', landscape: '1536x1024', square: '1024x1024' };
-
 export async function requestOpenAiImage({ connection, apiKey, prompt, orientation, reference, signal }: ImageRequest) {
-  const fields = { model: connection.model, quality: connection.quality, size: sizes[orientation],
+  const fields = { model: connection.model, quality: connection.quality, size: openAiImageSizes[orientation],
     prompt, n: '1', output_format: 'png' };
   const headers: Record<string, string> = { Authorization: 'Bearer ' + apiKey };
   let body: BodyInit;
@@ -101,7 +99,7 @@ export async function requestOpenAiImage({ connection, apiKey, prompt, orientati
       if (png.length <= maxOutputBytes) {
         const size = imageSize(png);
         if (size.type === 'png' && size.width <= 3840 && size.height <= 3840 &&
-          size.width * size.height <= 8_294_400) return png;
+          size.width * size.height <= 8_294_400) return { png, usage: result.usage as unknown };
       }
     }
   } catch (error) {

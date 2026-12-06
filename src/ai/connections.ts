@@ -4,7 +4,7 @@ import { openAiApiKey, sealAiApiKey } from '../storage/sourceSecrets.js';
 import type { AiConnection } from '../types/aiImages.js';
 import type { AiConnectionInput } from './config.js';
 
-type ConnectionRow = Omit<AiConnection, 'monthlyLimit' | 'requestsThisMonth'> & {
+type ConnectionRow = Omit<AiConnection, 'monthlyLimit' | 'requestsThisMonth' | 'estimatedCostUsd' | 'costedRequestsThisMonth'> & {
   api_key: string; monthly_limit: number;
 };
 
@@ -21,10 +21,12 @@ export function readAiApiKey(connection: ConnectionRow) {
 }
 
 function publicConnection(row: ConnectionRow): AiConnection {
-  const usage = getDb().prepare('SELECT requests FROM ai_usage WHERE connection_id = ? AND month = ?')
-    .get(row.id, usageMonth()) as { requests: number } | undefined;
+  const usage = getDb().prepare('SELECT requests, estimated_cost_microusd, costed_requests FROM ai_usage WHERE connection_id = ? AND month = ?')
+    .get(row.id, usageMonth()) as { requests: number; estimated_cost_microusd: number; costed_requests: number } | undefined;
   return { id: row.id, name: row.name, provider: row.provider, model: row.model, quality: row.quality,
-    monthlyLimit: row.monthly_limit, requestsThisMonth: usage?.requests ?? 0 };
+    monthlyLimit: row.monthly_limit, requestsThisMonth: usage?.requests ?? 0,
+    estimatedCostUsd: (usage?.estimated_cost_microusd ?? 0) / 1_000_000,
+    costedRequestsThisMonth: usage?.costed_requests ?? 0 };
 }
 
 export function listAiConnections() {

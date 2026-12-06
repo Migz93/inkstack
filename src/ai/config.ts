@@ -1,15 +1,15 @@
 import { z } from 'zod';
-import { aiArtworkId, aiRemixId, imageRotationId, imageQualities, openAIImageModels } from '../types/aiImages.js';
+import { aiArtworkId, aiRemixId, imageRotationId, imageQualities, openAiImageModelId, qualitiesForImageModel } from '../types/aiImages.js';
 
 const id = z.string().min(1).max(128);
 export const aiConnectionInput = z.object({
   name: z.string().trim().min(1).max(100),
   provider: z.literal('openai'),
   apiKey: z.string().trim().max(1024).optional(),
-  model: z.enum(openAIImageModels),
+  model: z.string().max(100).regex(openAiImageModelId),
   quality: z.enum(imageQualities),
   monthlyLimit: z.number().int().min(0).max(10000),
-});
+}).refine(input => qualitiesForImageModel(input.model).includes(input.quality), 'Quality is unavailable for this model');
 export type AiConnectionInput = z.infer<typeof aiConnectionInput>;
 
 const cadence = z.object({
