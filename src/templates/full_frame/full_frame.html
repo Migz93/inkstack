@@ -26,7 +26,7 @@
     const frame = document.getElementById('photos');
     frame.classList.toggle('pair', images.length === 2);
     frame.classList.toggle('contain', window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
-    if (matchScreen && images.length > 1) {
+    if (matchScreen && Array.isArray(data?.photos)) {
       window.addEventListener('inkstack:layout-ready', () => {
         const screenShape = Math.sign(innerWidth - innerHeight);
         const match = Array.from(frame.querySelectorAll('img')).find(image =>

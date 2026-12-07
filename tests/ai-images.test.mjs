@@ -489,7 +489,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(requests.mock.callCount(), 9, 'an interrupted paid request is never sent twice');
   assert.match(getDb().prepare('SELECT error FROM ai_image_attempts WHERE source_id = ? AND error IS NOT NULL').get(abortRemix.id).error, /interrupted/);
 
-  const { generateDevice } = await import('../dist/generation/generateDevice.js');
+  const { generateDevice, withDeviceQueue } = await import('../dist/generation/generateDevice.js');
   const { prepareManualScreenImages } = await import('../dist/ai/imageScheduler.js');
   const { getRunsByDeviceId } = await import('../dist/db/repos/runsRepo.js');
   const hub = createScreen({ name: 'Hub fallback', deviceId: device.id, templateId: 'hub', width: 480, height: 800,
@@ -895,13 +895,13 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     delete globalThis.inkstackFixtureHoldWeather;
   }
 
-  const matchedFrame = await renderScreen('full_frame', { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
-    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos: [
-      { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) },
-      { imageDataUrl: asDataUrl(green) },
-    ] } } });
+  const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
+  const matchFrame = photos => renderScreen('full_frame', { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
+    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos } } });
+  const matchedFrame = await matchFrame([landscapePhoto, { imageDataUrl: asDataUrl(green) }]);
   const matchedPixels = PNG.sync.read(matchedFrame.imageBuffer);
   assert.deepEqual([...matchedPixels.data.subarray(0, 3)], [0, 255, 0], 'Match screen picks one matching photo from a provider pair');
+  await assert.rejects(matchFrame([landscapePhoto]), error => error.cause?.message === 'No photos match this screen orientation');
 
   const guardConnection = saveAiConnection({ ...connectionConfig, name: 'Manual generation guards', monthlyLimit: 5 });
   const capture = createSource({ name: 'Pending weather for relink', providerId: 'test_context', category: 'weather',
@@ -929,6 +929,27 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     } finally {
       releaseRelink.resolve();
       delete globalThis.inkstackFixtureHoldWeather;
+    }
+
+    const newRemix = createSource({ name: 'Unprepared replacement remix', providerId: 'ai_photo_remix', category: 'image',
+      config: { ...handoff, connectionId: guardConnection.id, imageSourceId: base.id } });
+    const queueEntered = Promise.withResolvers();
+    const releaseQueue = Promise.withResolvers();
+    const blocked = withDeviceQueue(device.id, () => {
+      queueEntered.resolve();
+      return releaseQueue.promise;
+    });
+    try {
+      await queueEntered.promise;
+      const generation = generateDevice(device.id, guardScreen.id, { prepareAi: true });
+      await setImmediate();
+      setScreenSourceLinks(guardScreen.id, [{ slotId: 'image', sourceId: newRemix.id }]);
+      releaseQueue.resolve();
+      assert.match((await generation).error, /No image ready from "Unprepared replacement remix"/);
+      assert.equal(requests.mock.callCount(), beforeRelink, 'a newly linked remix never publishes its original as manual success');
+    } finally {
+      releaseQueue.resolve();
+      await blocked;
     }
 
     const stopDevice = createDevice({ name: 'Stopped generation' });

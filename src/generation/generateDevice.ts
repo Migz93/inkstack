@@ -53,7 +53,7 @@ export async function generateDevice(deviceId: string, screenId?: string, option
 }
 
 async function runGeneration(
-  deviceId: string, screenId: string | undefined, { onlyEnabled, shouldStart }: GenerationOptions,
+  deviceId: string, screenId: string | undefined, { onlyEnabled, prepareAi, shouldStart }: GenerationOptions,
   preparation: ReadonlyMap<string, ImagePreparationFailure[]>, now: Date | undefined,
 ): Promise<RunResult> {
   const device = getDeviceById(deviceId);
@@ -73,7 +73,7 @@ async function runGeneration(
   try {
     for (const screen of screens) {
       try {
-        const result = await generateScreen(device, screen, now, preparation.get(screen.id));
+        const result = await generateScreen(device, screen, now, preparation.get(screen.id), prepareAi);
         if (result.success && result.imageBuffer) {
           images.set(screen.id, { buffer: result.imageBuffer, flipOutput: screen.flipOutput });
           for (const warning of result.warnings ?? []) warnings.push(screen.name + ': ' + warning);

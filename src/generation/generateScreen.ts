@@ -64,7 +64,7 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
 }
 
 export async function generateScreen(device: Device, screen: Screen, now = new Date(),
-  preparationFailures: readonly ImagePreparationFailure[] = []): Promise<GenerateScreenResult> {
+  preparationFailures: readonly ImagePreparationFailure[] = [], requirePreparedImages = false): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
   if (!templateManifest) {
@@ -100,8 +100,8 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
       const selection = slot.slotId === 'image' && supportsPhotoSelection ? photoSelection(screen) : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
-        // A failed manual remix can still be ready by the time the render starts.
-        const readImage = failed && slot.min > 0 ? resolvePreparedImage : resolveImageSource;
+        // A required manual remix must be ready even if the screen changed after preparation.
+        const readImage = slot.min > 0 && (requirePreparedImages || failed) ? resolvePreparedImage : resolveImageSource;
         const result = composite
           ? await readImage(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
             .then(photo => !selection && photo && 'photos' in photo ? photo.photos[0] : photo)
