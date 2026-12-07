@@ -1,5 +1,5 @@
 import type { ImagePreparationFailure } from '../ai/imageScheduler.js';
-import { isCompositeSource, photoSelection, resolveImageSource } from '../ai/imageSources.js';
+import { isCompositeSource, photoSelection, resolveImageSource, resolvePreparedImage } from '../ai/imageSources.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { resolveAppTimezone } from '../time/timezone.js';
 import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
@@ -94,22 +94,24 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
       if (failed) {
         preparationError ??= failed.message;
         warnings.set(slot.slotId, failed.message);
-        if (slot.min > 0) continue;
       }
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
       const composite = slot.category === 'image' && isCompositeSource(source);
       const selection = slot.slotId === 'image' && supportsPhotoSelection ? photoSelection(screen) : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
+        // A failed manual remix can still be ready by the time the render starts.
+        const readImage = failed && slot.min > 0 ? resolvePreparedImage : resolveImageSource;
         const result = composite
-          ? await resolveImageSource(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
+          ? await readImage(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
             .then(photo => !selection && photo && 'photos' in photo ? photo.photos[0] : photo)
           : await fetchProviderData(source, { forecast, photoSelection: selection });
         if (!result) {
+          if (failed) continue;
           if (composite) {
             const message = 'No image ready from "' + source.name + '"';
             if (slot.min > 0) return { success: false, error: message };
-            if (isBuiltInHub && !failed) warnings.set(slot.slotId, message);
+            if (isBuiltInHub) warnings.set(slot.slotId, message);
             continue;
           }
           throw new Error('Provider is unavailable');
@@ -122,7 +124,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
           data.push(result);
         }
       } catch (cause) {
-        if (failed && slot.min === 0) continue;
+        if (failed) continue;
         const message = forecast ? 'Unable to load today’s forecast from' : 'Unable to load source';
         const error = cause instanceof SourceCredentialError
           ? `Source "${source.name}" could not load. ${cause.message}`

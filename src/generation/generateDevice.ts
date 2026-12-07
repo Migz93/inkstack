@@ -31,16 +31,21 @@ interface GenerationOptions {
   onlyEnabled?: boolean;
   prepareAi?: boolean;
   shouldStart?: (device: Device) => boolean;
+  canPrepare?: () => boolean;
 }
 
 export async function generateDevice(deviceId: string, screenId?: string, options: GenerationOptions = {}): Promise<RunResult> {
   const preparation = new Map<string, ImagePreparationFailure[]>();
   const now = options.prepareAi ? new Date() : undefined;
-  const device = now ? getDeviceById(deviceId) : undefined;
-  if (now && device && (!options.onlyEnabled || device.enabled)) {
+  const shouldPrepare = () => {
+    const device = getDeviceById(deviceId);
+    return !!device && (!options.onlyEnabled || device.enabled) && (options.canPrepare?.() ?? true);
+  };
+  if (now && shouldPrepare()) {
     for (const screen of getScreensByDeviceId(deviceId)) {
+      if (!shouldPrepare()) break;
       if (screenId && screen.id !== screenId) continue;
-      const failures = await prepareManualScreenImages(screen, now);
+      const failures = await prepareManualScreenImages(screen, now, shouldPrepare);
       if (failures.length) preparation.set(screen.id, failures);
     }
   }

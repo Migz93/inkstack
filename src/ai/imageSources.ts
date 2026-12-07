@@ -34,6 +34,8 @@ interface ResolveOptions {
   deferUpcoming?: (prepare: () => Promise<void>) => void;
   referenceSources?: Map<string, Source>;
   renderCalendarDeadline?: AbortSignal;
+  requirePrepared?: boolean;
+  canDispatch?: () => boolean;
 }
 
 export function isCompositeSource(source: Source) {
@@ -189,7 +191,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     const selected = resolvePhoto(today.target, { ...options, window: today.window });
     current = options.work ? await selected : await selected.catch(() => undefined);
   }
-  if (!today || (!options.work && !current)) {
+  if (!today || (!options.work && !current && !options.requirePrepared)) {
     current = await resolveRotationChoice(source, config, options);
   }
   await prepareNextOverride(config, day, options);
@@ -231,6 +233,7 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
     } catch (error) {
       if (options.work) throw error;
     }
+    if (options.requirePrepared) return;
   }
 }
 
@@ -270,6 +273,7 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
 
   const reference = referenceId ? available(referenceId, 'image') : undefined;
   if (!options.work) {
+    if (options.requirePrepared) return;
     if (reference) {
       const original = await resolvePhoto(reference, options).catch(() => undefined);
       if (original) return original;
@@ -345,6 +349,9 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
       throw new ImageRequestError('The image source changed during preparation. Generate again.');
     }
   }
+  if (options.canDispatch && !options.canDispatch()) {
+    throw new ImageRequestError('The screen or generation job changed during image preparation');
+  }
   const latestConnection = getAiConnection(connection.id);
   if (!latestConnection) throw new ImageRequestError('The AI connection is unavailable');
   return dispatchImage(key, chosen.index, latestConnection, prompt, upload, signal);
@@ -366,11 +373,15 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
   try {
     const [{ png, usage }, catalog] = await Promise.all([
       imageProviders[connection.provider]({ connection, apiKey, prompt, orientation: key.orientation, reference, signal }),
-      getOpenAiPriceCatalog(),
+      getOpenAiPriceCatalog().catch(() => undefined),
     ]);
-    const cost = openAiImageCost(catalog.rates.get(connection.model), usage);
-    if (cost !== undefined) recordImageCost(connection.id, month, cost);
     finishImage(key, png);
+    try {
+      const cost = openAiImageCost(catalog?.rates.get(connection.model), usage);
+      if (cost !== undefined) recordImageCost(connection.id, month, cost);
+    } catch {
+      console.warn('Could not record the estimated AI image cost');
+    }
     return png;
   } catch (error) {
     if (error instanceof ImageRequestError && error.status === 401) {
@@ -408,8 +419,14 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 }
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
-  work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming']) {
+  work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
+  canDispatch?: ResolveOptions['canDispatch']) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(),
-    work, manual, deferUpcoming, renderCalendarDeadline });
+    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch });
+}
+
+export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined) {
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(),
+    requirePrepared: true, renderCalendarDeadline: AbortSignal.timeout(1500) });
 }

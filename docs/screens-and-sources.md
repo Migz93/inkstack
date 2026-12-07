@@ -16,7 +16,8 @@ multiple iCal feeds in rolling or monthly views. Calendar feeds can have
 individual colours. Full Frame displays a single image source without overlays.
 It uses the same Smart and Match screen photo selection as Hub. Smart layout
 can place two photos in separate cells. Choose **Fill** for a centre crop or
-**Fit** to show the full photo in each cell.
+**Fit** to show the full photo in each cell. Match screen displays a single
+matching photo when a source returns a group.
 
 ### Calendar readability
 
@@ -143,8 +144,11 @@ Image preparation runs independently of scheduled screen rendering. Select
 and see **Generating image…** while Inkstack works. The preview updates
 automatically when the image is published. An image already prepared for
 the current interval is reused. If Image Rotation selects an original, the
-manual render uses that choice. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps its
-previous published PNG. Hub can render its other content when preparation of
+manual render uses that choice. If a requested remix fails, Full Frame reports
+the error and keeps its last published image. A remix that becomes ready before
+the render starts can still publish. Board wakes read the last published
+image. If an artwork source has no successful image yet, Full Frame keeps
+its previous published PNG. Hub can render its other content when preparation of
 an optional background fails. After a photo preparation error, the scheduler
 waits a minute before retrying the remix. Select **Generate** to retry right
 away. A source card shows the last AI request error, if any.

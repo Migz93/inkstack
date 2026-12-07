@@ -551,7 +551,7 @@ export function SourcesPage() {
                     </button>
                   </h2>
                   <p className="max-w-full break-words text-sm text-muted-foreground">{providerNames.get(source.providerId) ?? source.providerId}</p>
-                  {source.aiAttempt?.error && <p className="max-w-full break-words text-sm text-destructive">{source.aiAttempt.error}</p>}
+                  {source.aiAttempt?.error && <p className="max-w-full break-words text-sm text-destructive">Last AI attempt failed: {source.aiAttempt.error}</p>}
                   <p aria-live="polite" className="mt-1 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
                     {source.enabled ? 'Enabled' : 'Disabled'}
                   </p>

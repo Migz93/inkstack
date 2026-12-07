@@ -89,6 +89,7 @@ async function generateDevices(
       const result = await generateDevice(device.id, undefined, {
         onlyEnabled: true,
         prepareAi,
+        canPrepare: () => !stopped,
         shouldStart: current => !stopped && (shouldStart?.(current) ?? true),
       });
       if (!result.success) {

@@ -1,5 +1,5 @@
 import { getEnabledDevices } from '../db/repos/devicesRepo.js';
-import { getScreensByDeviceId, getSourceLinksBySlot } from '../db/repos/screensRepo.js';
+import { getScreenById, getScreensByDeviceId, getSourceLinksBySlot } from '../db/repos/screensRepo.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
@@ -40,16 +40,27 @@ function workerSelection(screen: Screen, sourceId: string) {
   return { ...photoSelection(screen), screenId: 'ai:' + sourceId };
 }
 
-export async function prepareManualScreenImages(screen: Screen, now: Date) {
+export async function prepareManualScreenImages(screen: Screen, now: Date, shouldPrepare = () => true) {
   const timezone = resolveAppTimezone(getSettings());
   const failures: ImagePreparationFailure[] = [];
   const signal = controller.signal;
   for (const { slotId, source } of compositeSources(screen)) {
     signal.throwIfAborted();
+    const selection = workerSelection(screen, source.id);
+    const canDispatch = () => {
+      if (!shouldPrepare()) return false;
+      const current = getScreenById(screen.id);
+      if (!current || current.templateId !== screen.templateId) return false;
+      const currentSelection = workerSelection(current, source.id);
+      return currentSelection.orientation === selection.orientation && currentSelection.mode === selection.mode &&
+        compositeSources(current).some(active => active.slotId === slotId && active.source.id === source.id);
+    };
+    if (!canDispatch()) continue;
     try {
-      await resolveImageSource(source, workerSelection(screen, source.id), now, timezone, signal, true);
+      await resolveImageSource(source, selection, now, timezone, signal, true, undefined, canDispatch);
     } catch (error) {
       signal.throwIfAborted();
+      if (!canDispatch()) continue;
       failures.push({ slotId, sourceId: source.id, sourceUpdatedAt: source.updatedAt,
         message: error instanceof ImageRequestError ? error.message : 'Could not prepare the AI image' });
     }

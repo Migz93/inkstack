@@ -22,15 +22,19 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   let shutdownPlaywright;
   const intervals = [];
   t.after(async () => {
-    try {
-      await browser?.close();
-      if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
-      intervals.forEach(clearInterval);
-      await shutdownPlaywright?.();
-    } finally {
-      closeDatabase?.();
-      await rm(root, { recursive: true, force: true });
+    const errors = [];
+    const cleanups = [
+      () => browser?.close(),
+      () => server && new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
+      () => intervals.forEach(clearInterval),
+      () => shutdownPlaywright?.(),
+      () => closeDatabase?.(),
+      () => rm(root, { recursive: true, force: true }),
+    ];
+    for (const cleanup of cleanups) {
+      try { await cleanup(); } catch (error) { errors.push(error); }
     }
+    if (errors.length) throw new AggregateError(errors, 'Could not clean up the image test fixture');
   });
   const workspace = process.cwd();
   process.env.APP_DIR = root;
@@ -690,7 +694,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   try {
     const pricing = await getOpenAiPriceCatalog();
     assert.equal(pricing.source, 'bundled');
-    assert.deepEqual(pricing.rates.get('gpt-image-2.5-flare-2026-09-08'), pricing.rates.get('gpt-image-2.5-flare'));
+    const bundledRate = pricing.rates.get('gpt-image-2.5-flare');
+    assert(bundledRate, 'the offline catalogue contains the model’s price');
+    assert.deepEqual(pricing.rates.get('gpt-image-2.5-flare-2026-09-08'), bundledRate);
     assert.equal(pricing.rates.has('gpt-image-3'), false);
   } finally {
     failCatalog = false;
@@ -889,4 +895,86 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     delete globalThis.inkstackFixtureHoldWeather;
   }
 
+  const matchedFrame = await renderScreen('full_frame', { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
+    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos: [
+      { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) },
+      { imageDataUrl: asDataUrl(green) },
+    ] } } });
+  const matchedPixels = PNG.sync.read(matchedFrame.imageBuffer);
+  assert.deepEqual([...matchedPixels.data.subarray(0, 3)], [0, 255, 0], 'Match screen picks one matching photo from a provider pair');
+
+  const guardConnection = saveAiConnection({ ...connectionConfig, name: 'Manual generation guards', monthlyLimit: 5 });
+  const capture = createSource({ name: 'Pending weather for relink', providerId: 'test_context', category: 'weather',
+    config: { holdWeather: true } });
+  const toUnlink = artwork('Unlinked artwork', guardConnection.id, 'Draw in {{weather.condition}}.',
+    { weatherSourceId: capture.id });
+  const guardScreen = createScreen({ name: 'Relink during image preparation', deviceId: device.id,
+    templateId: 'full_frame', width: 40, height: 60, einkProcessingEnabled: false });
+  updateDevice(layoutDevice.id, { enabled: false });
+  startImageScheduler();
+  try {
+    await waitForImageScheduler();
+    setScreenSourceLinks(guardScreen.id, [{ slotId: 'image', sourceId: toUnlink.id }]);
+    const relinkStarted = Promise.withResolvers();
+    const releaseRelink = Promise.withResolvers();
+    globalThis.inkstackFixtureHoldWeather = () => { relinkStarted.resolve(); return releaseRelink.promise; };
+    const beforeRelink = requests.mock.callCount();
+    try {
+      const generation = generateDevice(device.id, guardScreen.id, { prepareAi: true });
+      await relinkStarted.promise;
+      setScreenSourceLinks(guardScreen.id, [{ slotId: 'image', sourceId: base.id }]);
+      releaseRelink.resolve();
+      assert.deepEqual(await generation, { success: true });
+      assert.equal(requests.mock.callCount(), beforeRelink, 'the removed source never reaches OpenAI');
+    } finally {
+      releaseRelink.resolve();
+      delete globalThis.inkstackFixtureHoldWeather;
+    }
+
+    const stopDevice = createDevice({ name: 'Stopped generation' });
+    for (const name of ['A', 'B']) {
+      const pendingArt = artwork('Stopped generation ' + name, guardConnection.id, 'Draw today.');
+      const pendingScreen = createScreen({ name, deviceId: stopDevice.id, templateId: 'full_frame', width: 40, height: 60 });
+      setScreenSourceLinks(pendingScreen.id, [{ slotId: 'image', sourceId: pendingArt.id }]);
+    }
+    let shouldStart = true;
+    const activeRequest = Promise.withResolvers();
+    const releaseActive = Promise.withResolvers();
+    holdImage = releaseActive.promise;
+    imageStarted = activeRequest.resolve;
+    try {
+      const generation = generateDevice(stopDevice.id, undefined, {
+        prepareAi: true, canPrepare: () => shouldStart, shouldStart: () => shouldStart,
+      });
+      await activeRequest.promise;
+      shouldStart = false;
+      releaseActive.resolve();
+      assert.deepEqual(await generation, { success: true });
+      assert.equal(requests.mock.callCount(), beforeRelink + 1, 'stopping during one screen prevents preparation of the next');
+    } finally {
+      releaseActive.resolve();
+      holdImage = undefined;
+      imageStarted = undefined;
+    }
+  } finally {
+    stopImageScheduler();
+    await waitForImageScheduler();
+  }
+
+  const paidArtwork = artwork('Artwork when cost recording fails', guardConnection.id, 'Draw today.');
+  const db = getDb();
+  db.exec("CREATE TEMP TRIGGER fixture_cost_write_failure BEFORE UPDATE OF estimated_cost_microusd ON ai_usage BEGIN SELECT RAISE(ABORT, 'fixture accounting failure'); END");
+  try {
+    assert.match((await resolve(paidArtwork, today, true)).imageDataUrl, /^data:image\/png;base64,/);
+    assert.deepEqual(recentImageAttempt(paidArtwork.id), { ready: 1, error: null });
+  } finally {
+    db.exec('DROP TRIGGER fixture_cost_write_failure');
+  }
+  const readyGuard = { slotId: 'image', sourceId: paidArtwork.id, sourceUpdatedAt: paidArtwork.updatedAt,
+    message: 'The original preparation was interrupted' };
+  setScreenSourceLinks(guardScreen.id, [{ slotId: 'image', sourceId: paidArtwork.id }]);
+  const recoveredFrame = await generateScreen(device, guardScreen, today, [readyGuard]);
+  assert.equal(recoveredFrame.success, true, recoveredFrame.error);
+  assert.deepEqual([...PNG.sync.read(recoveredFrame.imageBuffer).data.subarray(0, 3)], [0, 255, 0],
+    'a generated image that became ready after preparation can still publish');
 });
