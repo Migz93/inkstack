@@ -13,7 +13,8 @@ export class ImageRequestError extends Error {
   }
 }
 
-async function referenceBytes(photo: ImageData) {
+async function referenceBytes(photo: ImageData, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if ('imageLocalPath' in photo) {
     const file = await open(photo.imageLocalPath, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
@@ -21,8 +22,13 @@ async function referenceBytes(photo: ImageData) {
       if (info.size > maxReferenceBytes || !info.isFile()) return;
       const { size } = info;
       const bytes = Buffer.alloc(size);
-      const { bytesRead } = await file.read(bytes, 0, size, 0);
-      if (bytesRead !== size) throw new ImageRequestError('Reference image changed while being read');
+      let offset = 0;
+      while (offset < size) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await file.read(bytes, offset, size - offset, offset);
+        if (!bytesRead) throw new ImageRequestError('Reference image changed while being read');
+        offset += bytesRead;
+      }
       return bytes;
     } finally {
       await file.close();
@@ -34,8 +40,8 @@ async function referenceBytes(photo: ImageData) {
   }
 }
 
-export async function prepareReference(photo: ImageData): Promise<Blob> {
-  const bytes = await referenceBytes(photo);
+export async function prepareReference(photo: ImageData, signal?: AbortSignal): Promise<Blob> {
+  const bytes = await referenceBytes(photo, signal);
   if (!bytes?.length || bytes.length > maxReferenceBytes) throw new ImageRequestError('Reference image exceeds the supported size');
   const { type } = imageSize(bytes);
   if (type !== 'png' && type !== 'jpg' && type !== 'webp') {

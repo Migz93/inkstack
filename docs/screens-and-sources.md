@@ -18,8 +18,9 @@ It uses the same Smart and Match screen photo selection as Hub. Smart layout
 can place two photos in separate cells. **Auto** shows the whole photo when
 Smart can only use one off-orientation photo and fills the cells otherwise.
 Choose **Fill** for a centre crop or **Fit** to show the whole photo in each
-cell. Match screen displays a single matching photo when a source returns a
-group.
+cell. If one photo in a Smart pair can't be read, the other uses the whole
+frame. Match screen requires the photo to match the screen's orientation,
+including when the source returns just one image.
 
 ### Calendar readability
 
@@ -181,9 +182,11 @@ In Image Rotation, select **Add calendar override**, then choose a calendar,
 its exact event title and the image source to show. The first matching rule
 wins when multiple overrides match. For a birthday,
 select a remix source that references a folder of photos of that person.
-Inkstack can prepare the override the day before and selects it on the event's
-start date in the app's time zone. Scheduled jobs prepare current images
-before upcoming overrides use any remaining monthly requests. It compares titles without case differences.
+Inkstack selects the override on the event's start date in the app's time
+zone. A rotation assigned directly to a screen can prepare its override the
+day before. Scheduled jobs prepare current images before using any remaining
+requests for upcoming overrides. Inkstack compares event titles without case
+differences.
 A prompt containing `{{calendar.title}}` uses the matching event on an override.
 If an override selects another rotation, that rotation keeps one choice for the event.
 

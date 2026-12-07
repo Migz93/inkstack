@@ -205,7 +205,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
   if (!today || (!options.work && !current && !options.requirePrepared)) {
     current = await resolveRotationChoice(source, config, options);
   }
-  await prepareNextOverride(config, day, options);
+  if (source.id === options.rootId) await prepareNextOverride(config, day, options);
   return current;
 }
 
@@ -360,7 +360,8 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
       const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, referenceSources });
       const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
       if (!photo) throw new ImageRequestError('The remix source has no usable photo');
-      upload = await waitForProvider(prepareReference(photo), photoReadSignal(signal));
+      const readSignal = photoReadSignal(signal);
+      upload = await waitForProvider(prepareReference(photo, readSignal), readSignal);
     }
     prompt = await expandPrompt(chosen.text, config, options);
     signal.throwIfAborted();

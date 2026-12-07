@@ -86,9 +86,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
   const isHub = template.isBuiltIn && templateId === 'hub';
   const isFullFrame = template.isBuiltIn && templateId === 'full_frame';
   const supportsPhotoSelection = isHub || isFullFrame;
-  const imageSlot = model.sourceDataBySlot.image;
-  const matchFullFrameGroup = isFullFrame && model.templateSettings.photoLayout === 'match_screen' &&
-    !!imageSlot && 'photos' in imageSlot;
+  const matchFullFrame = isFullFrame && model.templateSettings.photoLayout === 'match_screen';
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
     Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
       try {
@@ -134,7 +132,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     await page.goto(url, { waitUntil: template.isBuiltIn ? 'load' : 'networkidle', timeout: 15_000 });
 
     await page.addStyleTag({ content: '* { box-sizing: border-box; } html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-family); }' });
-    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, fontWeight, isHub, matchFullFrameGroup }) => {
+    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, fontWeight, isHub, isFullFrame }) => {
       const style = document.documentElement.style;
       if (fontBase64) {
         const font = new FontFace('Inkstack Custom Font', 'url(data:application/octet-stream;base64,' + fontBase64 + ')',
@@ -152,20 +150,20 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
         try {
           await image.decode();
         } catch (error) {
-          if (!matchFullFrameGroup && (!isHub || image.dataset.hubSlot !== 'image')) throw error;
+          if (!isFullFrame && (!isHub || image.dataset.hubSlot !== 'image')) throw error;
           image.remove();
         }
       }));
       window.dispatchEvent(new Event('inkstack:layout-ready'));
       return isHub ? Array.from(document.querySelectorAll<HTMLElement>('[data-hub-slot]'), item => item.dataset.hubSlot!) : [];
     }, {
-      baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub, matchFullFrameGroup,
+      baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub, isFullFrame,
     });
 
     if (pageErrors.length) {
       const cause = pageErrors[0];
       const noMatch = 'No photos match this screen orientation';
-      const missingMatch = matchFullFrameGroup && (cause.message === noMatch || cause.message === 'No displayable image');
+      const missingMatch = matchFullFrame && (cause.message === noMatch || cause.message === 'No displayable image');
       throw new Error(missingMatch ? noMatch : 'Template failed to render', { cause });
     }
     const imageBuffer = await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });

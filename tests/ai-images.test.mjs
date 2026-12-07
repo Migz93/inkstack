@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, open, readFile, readdir, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
@@ -23,6 +23,30 @@ test('image cost uses the reported image output tokens when OpenAI returns a bre
   assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 80, text_tokens: 20 } }), 2434);
   assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 80, text_tokens: 10 } }), undefined);
   assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 0, text_tokens: 100 } }), undefined);
+});
+
+test('local remix references tolerate short reads and reject files truncated during reading', async t => {
+  const { prepareReference } = await import('../dist/ai/openaiImages.js');
+  const directory = await mkdtemp(path.join(tmpdir(), 'inkstack-reference-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const imageLocalPath = path.join(directory, 'photo.png');
+  const png = coloredPng(40, 60, [0, 255, 0]);
+  await writeFile(imageLocalPath, png);
+  const probe = await open(imageLocalPath);
+  const prototype = Object.getPrototypeOf(probe);
+  await probe.close();
+  const read = prototype.read;
+  let truncateOnRead = false;
+  const shortReads = t.mock.method(prototype, 'read', async function (buffer, offset, length, position) {
+    const result = await read.call(this, buffer, offset, Math.min(16, length), position);
+    if (truncateOnRead && position === 0) await truncate(imageLocalPath, result.bytesRead);
+    return result;
+  });
+  const reference = await prepareReference({ imageLocalPath });
+  assert.deepEqual(Buffer.from(await reference.arrayBuffer()), png);
+  assert(shortReads.mock.callCount() > 1);
+  truncateOnRead = true;
+  await assert.rejects(prepareReference({ imageLocalPath }), /Reference image changed while being read/);
 });
 
 test('AI rotation, edits, context, limits and Full Frame work together without contacting OpenAI', { timeout: 45_000 }, async t => {
@@ -533,6 +557,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(requests.mock.callCount(), 8);
   assert.equal(listAiConnections().find(item => item.id === eventConnection.id).requestsThisMonth, 2);
 
+  const parentRotation = createSource({ name: 'Parent rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, choices: [{ sourceId: eventRotation.id, weight: 1 }, { sourceId: base.id, weight: 0 }],
+      events: [{ calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: base.id }] } });
+  const parentPreparations = [];
+  await resolveImageSource(parentRotation, portrait, before, 'Europe/London',
+    new AbortController().signal, false, prepare => parentPreparations.push(prepare));
+  assert.equal(parentPreparations.length, 1, 'only the assigned rotation can prepare a future override');
+  await parentPreparations[0]();
+  assert.equal(requests.mock.callCount(), 8, 'the nested artwork does not spend quota before the parent’s override');
+
   const abortRemix = createSource({ name: 'Interrupted remix', providerId: 'ai_photo_remix', category: 'image',
     config: { ...retryRemix.config, connectionId: eventConnection.id } });
   const aborted = new AbortController();
@@ -844,6 +878,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     let settled = false;
     const poll = waitForImageScheduler().then(() => { settled = true; });
     await providerStarted.promise;
+    assert.equal(failAssignment, false, 'the assignment query failed in one worker');
     await setImmediate();
     assert.equal(settled, false, 'the poll stays active until surviving workers finish');
     releaseProvider.resolve();
@@ -1017,24 +1052,34 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   }
 
   const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
-  const smartFrame = await renderScreen('full_frame', {
+  const brokenPhoto = { imageDataUrl: 'data:image/png;base64,AA==' };
+  const renderSmart = image => renderScreen('full_frame', {
     device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
     templateSettings: { photoLayout: 'smart' },
-    sourceDataBySlot: { image: { photos: [landscapePhoto], fit: 'contain' } },
+    sourceDataBySlot: { image },
   });
+  const smartFrame = await renderSmart({ photos: [landscapePhoto], fit: 'contain' });
   const smartPixels = PNG.sync.read(smartFrame.imageBuffer);
   const smartCentre = (Math.floor(smartPixels.height / 2) * smartPixels.width + Math.floor(smartPixels.width / 2)) * 4;
   assert.deepEqual([...smartPixels.data.subarray(0, 3)], [255, 255, 255], 'Smart keeps the margins around a lone off-orientation photo');
   assert.deepEqual([...smartPixels.data.subarray(smartCentre, smartCentre + 3)], [255, 0, 0], 'Smart displays the selected photo');
-  const matchFrame = (photos, dimensions = screen) => renderScreen('full_frame', {
+  const survivingFrame = await renderSmart({ photos: [brokenPhoto, landscapePhoto] });
+  assert.deepEqual(PNG.sync.read(survivingFrame.imageBuffer).data, smartPixels.data,
+    'Smart drops a failed photo and gives the remaining image the whole frame');
+  await assert.rejects(renderSmart({ photos: [brokenPhoto] }), error => error.cause?.message === 'No displayable image');
+  const matchFrame = (image, dimensions = screen) => renderScreen('full_frame', {
     device, screen: dimensions, fontFamily: 'sans-serif', baseBodyFontPx: 16,
-    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos } } });
-  const matchedFrame = await matchFrame([landscapePhoto, { imageDataUrl: asDataUrl(green) }]);
+    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image } });
+  const portraitPhoto = { imageDataUrl: asDataUrl(green) };
+  const matchedFrame = await matchFrame({ photos: [landscapePhoto, portraitPhoto] });
   const matchedPixels = PNG.sync.read(matchedFrame.imageBuffer);
   assert.deepEqual([...matchedPixels.data.subarray(0, 3)], [0, 255, 0], 'Match screen picks one matching photo from a provider pair');
-  await assert.rejects(matchFrame([landscapePhoto]), error => error.cause?.message === 'No photos match this screen orientation');
+  for (const image of [landscapePhoto, { photos: [landscapePhoto] }]) {
+    await assert.rejects(matchFrame(image), /No photos match this screen orientation/);
+  }
+  assert.deepEqual((await matchFrame(portraitPhoto)).imageBuffer, matchedFrame.imageBuffer);
   const squarePhoto = { imageDataUrl: asDataUrl(coloredPng(40, 40, [0, 0, 255])) };
-  const squareFrame = await matchFrame([{ imageDataUrl: 'data:image/png;base64,AA==' }, squarePhoto],
+  const squareFrame = await matchFrame({ photos: [brokenPhoto, squarePhoto] },
     { ...screen, width: 40, height: 40 });
   assert.deepEqual([...PNG.sync.read(squareFrame.imageBuffer).data.subarray(0, 3)], [0, 0, 255],
     'Match screen skips an unreadable image before a valid square photo');

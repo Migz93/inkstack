@@ -24,21 +24,26 @@
     if (!matchScreen) images.splice(2);
     if (!images.length) throw new Error('No displayable image');
     const frame = document.getElementById('photos');
-    frame.classList.toggle('pair', images.length === 2);
     const imageFit = window.__INKSTACK_SETTINGS__?.imageFit ?? 'auto';
-    const smartFallback = !matchScreen && images.length === 1 && data?.fit === 'contain';
-    frame.classList.toggle('contain', imageFit === 'fit' || (imageFit === 'auto' && smartFallback));
-    if (matchScreen && Array.isArray(data?.photos)) {
-      window.addEventListener('inkstack:layout-ready', () => {
+    function updateLayout(count) {
+      frame.classList.toggle('pair', count === 2);
+      const smartFallback = !matchScreen && count === 1 && (data?.fit === 'contain' || images.length > count);
+      frame.classList.toggle('contain', imageFit === 'fit' || (imageFit === 'auto' && smartFallback));
+    }
+    updateLayout(images.length);
+    window.addEventListener('inkstack:layout-ready', () => {
+      if (matchScreen) {
         const screenShape = Math.sign(innerWidth - innerHeight);
         const match = Array.from(frame.querySelectorAll('img')).find(image =>
           image.naturalWidth > 0 && image.naturalHeight > 0 &&
           Math.sign(image.naturalWidth - image.naturalHeight) === screenShape);
         if (!match) throw new Error('No photos match this screen orientation');
         frame.replaceChildren(match);
-        frame.classList.remove('pair');
-      }, { once: true });
-    }
+      }
+      const count = frame.childElementCount;
+      if (!count) throw new Error('No displayable image');
+      updateLayout(count);
+    }, { once: true });
     for (const source of images) {
       const image = document.createElement('img');
       image.alt = '';
