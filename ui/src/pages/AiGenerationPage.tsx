@@ -209,11 +209,15 @@ export function AiGenerationPage() {
   const [currencyBusy, setCurrencyBusy] = useState(true);
   const [currencyError, setCurrencyError] = useState('');
   const addButton = useRef<HTMLButtonElement>(null);
+  const listRequest = useRef<AbortController | undefined>(undefined);
   const { confirmationDialog, requestConfirmation } = useConfirmation();
 
   useEffect(() => {
     const controller = new AbortController();
-    api.getAiConnections(controller.signal).then(setConnections, cause => {
+    listRequest.current = controller;
+    api.getAiConnections(controller.signal).then(items => {
+      if (!controller.signal.aborted) setConnections(items);
+    }, cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load AI connections.');
     });
     return () => controller.abort();
@@ -294,7 +298,9 @@ export function AiGenerationPage() {
                   restoreFocus: () => (trigger.isConnected ? trigger : addButton.current)?.focus(),
                   onConfirm: async () => {
                     await api.deleteAiConnection(connection.id);
+                    listRequest.current?.abort();
                     setConnections(current => current?.filter(item => item.id !== connection.id));
+                    setReload(value => value + 1);
                   },
                 });
               }}>Remove</Button>
@@ -303,7 +309,12 @@ export function AiGenerationPage() {
         </Card>
       ))}
       {editor && <ConnectionEditor connection={editor.connection} costDisplay={costDisplay} onClose={() => setEditor(undefined)}
-        restoreFocus={() => editor.trigger.focus()} onSaved={() => setReload(value => value + 1)} />}
+        restoreFocus={() => editor.trigger.focus()} onSaved={saved => {
+          listRequest.current?.abort();
+          setConnections(current => [...(current ?? []).filter(item => item.id !== saved.id), saved]
+            .sort((a, b) => a.name.localeCompare(b.name)));
+          setReload(value => value + 1);
+        }} />}
       {confirmationDialog}
     </div>
   );

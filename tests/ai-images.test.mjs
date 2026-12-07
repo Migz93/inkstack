@@ -66,7 +66,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       }
       if (config.calendar && globalThis.inkstackFixtureCalendarFails) throw new Error('Fixture feed unavailable');
       return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
-        end: "2026-12-07", allDay: true, uid: "birthday" }] :
+        end: "2026-12-07", allDay: true, uid: "birthday" },
+        ...(config.secondDay ? [{ title: "Alex's birthday", start: "2026-12-07", end: "2026-12-08",
+          allDay: true, uid: "second-birthday" }] : [])] :
         { status: "Fog", temperature: 8, temperatureUnit: "°C" };
     }
   `);
@@ -127,6 +129,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       imageStarted?.();
       await holdImage;
     }
+    options.signal.throwIfAborted();
     return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
       Response.json({
         data: [{ b64_json: green.toString('base64') }],
@@ -342,4 +345,100 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   }
   assert.match((await retry()).imageDataUrl, /^data:image\/png;base64,/);
   assert.equal(requests.mock.callCount(), 6, 'the same period can retry preparation after the photo is available');
+
+  const eventConnection = saveAiConnection({ ...connectionConfig, name: 'Calendar cost fixture', monthlyLimit: 10 });
+  const twoEvents = createSource({ name: 'Two birthdays', providerId: 'test_context', category: 'calendar',
+    config: { calendar: true, secondDay: true } });
+  const eventArtwork = createSource({ name: 'Shared event artwork', providerId: 'ai_artwork', category: 'image',
+    config: { ...configForAi, connectionId: eventConnection.id } });
+  const eventRotation = createSource({ name: 'Two-event rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [{ calendarSourceId: twoEvents.id, title: "Alex's birthday", imageSourceId: eventArtwork.id }] } });
+  for (const day of [today, tomorrow, today, tomorrow]) {
+    await resolve(eventRotation, day, true);
+    assert.match((await resolve(eventRotation, day)).imageDataUrl, /^data:image\/png;base64,/);
+  }
+  assert.equal(requests.mock.callCount(), 8, 'interleaved events each use exactly one image request');
+  assert.equal(listAiConnections().find(item => item.id === eventConnection.id).requestsThisMonth, 2);
+
+  const abortRemix = createSource({ name: 'Interrupted remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...retryRemix.config, connectionId: eventConnection.id } });
+  const aborted = new AbortController();
+  const startedAbort = Promise.withResolvers();
+  const releaseAbort = Promise.withResolvers();
+  holdImage = releaseAbort.promise;
+  imageStarted = startedAbort.resolve;
+  const interrupted = resolveImageSource(abortRemix, portrait, today, 'Europe/London', aborted.signal, true);
+  await startedAbort.promise;
+  aborted.abort();
+  releaseAbort.resolve();
+  await assert.rejects(interrupted, { name: 'AbortError' });
+  holdImage = undefined;
+  await assert.rejects(resolveImageSource(abortRemix, portrait, today, 'Europe/London', new AbortController().signal, true),
+    /request for this period was interrupted/);
+  assert.equal(requests.mock.callCount(), 9, 'an interrupted paid request is never sent twice');
+  assert.match(getDb().prepare('SELECT error FROM ai_images WHERE source_id = ?').get(abortRemix.id).error, /interrupted/);
+
+  const { generateDevice } = await import('../dist/generation/generateDevice.js');
+  const { prepareManualScreenImages } = await import('../dist/ai/imageScheduler.js');
+  const { getRunsByDeviceId } = await import('../dist/db/repos/runsRepo.js');
+  const hub = createScreen({ name: 'Hub fallback', deviceId: device.id, templateId: 'hub', width: 480, height: 800,
+    templateSettings: { imageEnabled: true, weatherMode: 'current', showTemp: true }, einkProcessingEnabled: false });
+  // The initial connection has exhausted its limit and this artwork has no cached image.
+  const limitedArtwork = createSource({ name: 'Limited artwork', providerId: 'ai_artwork', category: 'image', config: configForAi });
+  setScreenSourceLinks(hub.id, [{ slotId: 'image', sourceId: limitedArtwork.id }, { slotId: 'weather', sourceId: weather.id }]);
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: limitedArtwork.id }]);
+  const hubResult = await generateDevice(device.id, hub.id, { prepareAi: true });
+  assert.equal(hubResult.success, true, hubResult.error);
+  assert.match(getRunsByDeviceId(device.id).find(run => run.status === 'success').errorMessage, /monthly request limit/);
+  assert.match((await generateDevice(device.id, screen.id, { prepareAi: true })).error, /monthly request limit/);
+  const earlierFailures = await prepareManualScreenImages(screen, new Date());
+  assert.equal(earlierFailures.length, 1);
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: base.id }]);
+  assert.equal((await generateScreen(device, screen, new Date(), earlierFailures)).success, true,
+    'reassignment ignores the old source preparation failure');
+
+  saveAiConnection({ ...connectionConfig, name: 'Disposable connection' });
+  await page.getByRole('link', { name: 'AI Generation' }).click();
+  const openAiHeading = page.getByRole('heading', { name: 'OpenAI fixture' });
+  await openAiHeading.waitFor();
+  const openAiCard = openAiHeading.locator('../..');
+  const delayedList = Promise.withResolvers();
+  const releaseList = Promise.withResolvers();
+  const oldListSettled = Promise.withResolvers();
+  let delayNextList = true;
+  await page.route('**/api/ai-generation/connections', async route => {
+    if (route.request().method() !== 'GET' || !delayNextList) return route.continue();
+    delayNextList = false;
+    try {
+      const response = await route.fetch();
+      delayedList.resolve();
+      await releaseList.promise;
+      await route.fulfill({ response }).catch(() => {});
+    } finally {
+      oldListSettled.resolve();
+    }
+  });
+  try {
+    await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Monthly request limit').fill('20');
+    await page.getByRole('button', { name: 'Save connection' }).click();
+    await delayedList.promise;
+    await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
+    assert.equal(await page.getByLabel('Monthly request limit').inputValue(), '20');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const disposableHeading = page.getByRole('heading', { name: 'Disposable connection' });
+    await disposableHeading.locator('../..').getByRole('button', { name: 'Remove', exact: true }).click();
+    const freshList = page.waitForResponse(response => response.url().endsWith('/api/ai-generation/connections') &&
+      response.request().method() === 'GET');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click();
+    await disposableHeading.waitFor({ state: 'detached' });
+    const refreshed = await (await freshList).json();
+    assert(!refreshed.some(connection => connection.name === 'Disposable connection'));
+    releaseList.resolve();
+    await oldListSettled.promise;
+    assert.equal(await disposableHeading.count(), 0, 'an older list request cannot restore the removed card');
+  } finally {
+    releaseList.resolve();
+  }
+
 });

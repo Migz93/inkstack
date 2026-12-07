@@ -1,6 +1,7 @@
 import { createServer } from './server/server.js';
 import { closeDatabase, initializeDatabase, runMigrations } from './db/db.js';
-import { startImageScheduler, stopImageScheduler } from './ai/imageScheduler.js';
+import { startImageScheduler, stopImageScheduler, waitForImageScheduler } from './ai/imageScheduler.js';
+import { settleInterruptedImages } from './ai/imageState.js';
 import { initializeScheduler, stopScheduler } from './scheduler/scheduler.js';
 import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
@@ -23,6 +24,7 @@ async function main() {
   initializeDatabase();
   runMigrations();
   failInterruptedRuns();
+  settleInterruptedImages();
 
   // Discover plugins (providers and templates)
   console.log('🔌 Discovering plugins...');
@@ -53,7 +55,7 @@ async function main() {
     const forceExit = setTimeout(() => process.exit(1), 8_000);
     forceExit.unref();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await waitForManualJobs();
+    await Promise.all([waitForManualJobs(), waitForImageScheduler()]);
     await waitForDeviceQueue();
     await shutdownPlaywright();
     closeDatabase();

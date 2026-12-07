@@ -94,7 +94,9 @@ form defaults to random selection.
 In **AI Generation**, add an OpenAI connection with a project API key, model,
 quality and monthly request limit. All sources on that connection share the
 limit. Inkstack reserves one request before contacting OpenAI, including for a
-request that later fails. The count resets at the start of each UTC month. A
+request that later fails or is interrupted after sending. Inkstack keeps that
+reservation to avoid submitting the same request twice. The count resets at
+the start of each UTC month. A
 limit of zero pauses new requests. The key is stored with Inkstack's encrypted
 credentials and is never returned by the admin API.
 
@@ -138,7 +140,9 @@ and see **Generating image…** while Inkstack works. The preview updates
 automatically when the image is published. An image already prepared for
 the current interval is reused. If Image Rotation selects an original, the
 manual render uses that choice. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps its
-previous published PNG. A source card shows the last AI request error, if any.
+previous published PNG. Hub can render its other content when preparation of
+an optional background fails. A source card shows the last AI request error,
+if any.
 
 ### Prompt inputs and calendar overrides
 

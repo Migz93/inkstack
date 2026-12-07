@@ -212,8 +212,8 @@ function savedPhoto(png: Buffer, source: Source): ImageData {
 
 async function resolveGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions,
   referenceId?: string): Promise<PhotoResult | undefined> {
-  const key = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
-    occurrence: Number(!!options.window?.event) };
+  const key: ImageKey = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
+    occurrence: options.window?.event ? options.window.key : 0 };
   const window = options.window?.key ?? windowKey(config.cadence, options.now, options.timezone);
   const row = imageState(key);
   if (row?.png && row.ready_window === window) return savedPhoto(row.png, source);
@@ -307,13 +307,13 @@ async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
     ]);
     const cost = openAiImageCost(catalog.rates.get(connection.model), usage);
     if (cost !== undefined) recordImageCost(connection.id, month, cost);
-    signal.throwIfAborted();
     finishImage(key, window, png);
     return png;
   } catch (error) {
-    signal.throwIfAborted();
-    const message = error instanceof ImageRequestError ? error.message : 'Could not save the generated image';
+    const message = signal.aborted ? 'The AI request for this period was interrupted'
+      : error instanceof ImageRequestError ? error.message : 'Could not save the generated image';
     finishImage(key, window, message);
+    signal.throwIfAborted();
     throw new ImageRequestError(message);
   }
 }

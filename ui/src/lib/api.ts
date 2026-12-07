@@ -72,16 +72,20 @@ async function generate(path: string) {
     method: 'POST', headers: { Prefer: 'respond-async' },
   });
   if (!started.jobId) return;
+  const statusPath = '/api/generate/jobs/' + encodeURIComponent(started.jobId);
   const deadline = Date.now() + 15 * 60_000;
   while (Date.now() < deadline) {
-    const job = await fetchApi<{ status: 'pending' | 'complete'; error?: string }>(
-      '/api/generate/jobs/' + encodeURIComponent(started.jobId), { cache: 'no-store' },
-    );
+    const job = await withRequestTimeout(signal => fetchApi<{ status: 'pending' | 'complete'; error?: string }>(
+      statusPath, { cache: 'no-store', signal },
+    ), Math.max(0, deadline - Date.now())).catch(error => {
+      if (!(error instanceof DOMException) || error.name !== 'TimeoutError') throw error;
+    });
+    if (!job) break;
     if (job.status === 'complete') {
       if (job.error) throw new Error(job.error);
       return;
     }
-    await new Promise(resolve => window.setTimeout(resolve, 2_000));
+    await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(2_000, deadline - Date.now()))));
   }
   throw new Error('Generation is still running in the background. Check the screen again shortly.');
 }

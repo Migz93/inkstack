@@ -36,3 +36,21 @@ test('a write can time out while another write waits for the shared CSRF token',
   assert.deepEqual(await stillWaiting, { password: 'fixture-password' });
   assert.equal(fetch.mock.callCount(), 2);
 });
+
+test('a stalled generation status request ends at the polling deadline', { timeout: 2000 }, async t => {
+  const realSetTimeout = globalThis.setTimeout;
+  const deadline = t.mock.method(globalThis, 'setTimeout', (callback, timeout) => {
+    assert(timeout > 0 && timeout <= 15 * 60_000);
+    return realSetTimeout(callback, 0);
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    if (url === '/auth/csrf-token') return Response.json({ token: 'fixture-token' });
+    if (url === '/api/generate/screen/fixture') return Response.json({ jobId: 'fixture-job' });
+    assert.equal(url, '/api/generate/jobs/fixture-job');
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+
+  await assert.rejects(api.generateScreen('fixture'), /still running in the background/);
+  assert.equal(deadline.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 3);
+});

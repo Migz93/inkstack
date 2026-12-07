@@ -1,3 +1,4 @@
+import type { ImagePreparationFailure } from '../ai/imageScheduler.js';
 import { isCompositeSource, photoSelection, resolveImageSource } from '../ai/imageSources.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { resolveAppTimezone } from '../time/timezone.js';
@@ -62,7 +63,8 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-export async function generateScreen(device: Device, screen: Screen, now = new Date()): Promise<GenerateScreenResult> {
+export async function generateScreen(device: Device, screen: Screen, now = new Date(),
+  preparationFailures: readonly ImagePreparationFailure[] = []): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
   if (!templateManifest) {
@@ -82,10 +84,18 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
 
     const data: ProviderData[] = [];
     let sourcesFetched = 0;
+    let preparationError: string | undefined;
 
     for (const link of links.filter(link => link.slotId === slot.slotId)) {
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
+      const failed = preparationFailures.find(item => item.slotId === slot.slotId &&
+        item.sourceId === source.id && item.sourceUpdatedAt === source.updatedAt);
+      if (failed) {
+        preparationError ??= failed.message;
+        warnings.set(slot.slotId, failed.message);
+        if (slot.min > 0) continue;
+      }
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
       const composite = slot.category === 'image' && isCompositeSource(source);
       const selection = slot.slotId === 'image' && supportsPhotoSelection ? photoSelection(screen) : undefined;
@@ -98,7 +108,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
           if (composite) {
             const message = 'No image ready from "' + source.name + '"';
             if (slot.min > 0) return { success: false, error: message };
-            if (isBuiltInHub) warnings.set(slot.slotId, message);
+            if (isBuiltInHub && !failed) warnings.set(slot.slotId, message);
             continue;
           }
           throw new Error('Provider is unavailable');
@@ -111,6 +121,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
           data.push(result);
         }
       } catch (cause) {
+        if (failed && slot.min === 0) continue;
         const message = forecast ? 'Unable to load today’s forecast from' : 'Unable to load source';
         const error = cause instanceof SourceCredentialError
           ? `Source "${source.name}" could not load. ${cause.message}`
@@ -121,7 +132,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
     }
 
     if (sourcesFetched < slot.min) {
-      return { success: false, error: 'Assign an enabled source to "' + (slot.label ?? slot.slotId) + '"' };
+      return { success: false, error: preparationError ?? 'Assign an enabled source to "' + (slot.label ?? slot.slotId) + '"' };
     }
     if (slot.max === 1) {
       if (data.length) sourceDataBySlot[slot.slotId] = data[0];
