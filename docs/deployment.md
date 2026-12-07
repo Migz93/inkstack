@@ -126,8 +126,9 @@ and generated files have both been copied. A storage snapshot that captures
 all of `/config` at the same point in time also keeps the files together. Use
 SQLite's backup mechanism for a database-only backup while Inkstack is running. The database holds settings, device and source configuration,
 image-link tokens, encrypted built-in source credentials and the encrypted
-board setup Wi-Fi password. It also holds the credentials key. Keep the
-backup private.
+board setup Wi-Fi password. It also holds encrypted OpenAI API keys, AI usage
+records, cached generated images and PNGs pending archival. The credentials
+key is stored in the database. Keep the backup private.
 
 Include `output/`, `history/`, `ai-images/`, `fonts/`, and custom providers and templates
 if you want to restore the images and assets as well. Back up any external
