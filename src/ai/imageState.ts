@@ -17,6 +17,7 @@ interface ImageRow {
   png: Buffer | null;
   error: string | null;
   rejected_credential: string | null;
+  preparation_retry_delayed: 0 | 1;
 }
 
 const matchingSource = 'root_id = @rootId AND source_id = @sourceId AND orientation = @orientation';
@@ -30,7 +31,10 @@ function layoutParams(key: ImageKey) {
 }
 
 export function imageState(key: ImageKey) {
-  return getDb().prepare(`SELECT attempted, ready, png, error, rejected_credential FROM ai_image_attempts WHERE ${matchingWindow}`)
+  return getDb().prepare(`SELECT attempted, ready, png, error, rejected_credential,
+    (error IS NOT NULL AND rejected_credential IS NULL AND updated_at > datetime('now', '-1 minute'))
+      AS preparation_retry_delayed
+    FROM ai_image_attempts WHERE ${matchingWindow}`)
     .get(key) as ImageRow | undefined;
 }
 

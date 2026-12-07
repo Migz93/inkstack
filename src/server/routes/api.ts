@@ -556,8 +556,11 @@ apiRouter.delete('/sources/:id', (req, res) => {
 // ============ Generation ============
 
 function respondToManualGeneration(req: Request, res: Response, key: string, action: () => Promise<string | undefined>) {
-  const preferences = req.get('Prefer')?.split(',').map(value => value.trim().toLowerCase());
-  if (!preferences?.includes('respond-async')) return false;
+  // Scan from the start of the header so commas inside quoted values stay in their preference.
+  const preferences = req.get('Prefer')?.matchAll(/((?:[^",]|"(?:[^"\\]|\\.)*")*)(?:,|$)/gy);
+  const acceptsAsync = preferences && Array.from(preferences, ([, item]) =>
+    item.split(';', 1)[0].trim().toLowerCase()).includes('respond-async');
+  if (!acceptsAsync) return false;
   const jobId = enqueueManualJob(key, action);
   if (!jobId) res.status(429).json({ error: 'Too many generation jobs are running. Try again shortly.' });
   else res.set('Preference-Applied', 'respond-async').status(202).json({ jobId });

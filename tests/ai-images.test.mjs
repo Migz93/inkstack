@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
@@ -76,6 +77,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await writeFile(path.join(fixture, 'test_context.js'), `
     export async function fetchData(config) {
       if (config.imageDataUrl) {
+        if (config.trackReads) globalThis.inkstackFixturePhotoRead?.();
         if (globalThis.inkstackFixturePhotoFails) throw new Error('Fixture photo share unavailable');
         return { imageDataUrl: config.imageDataUrl };
       }
@@ -135,6 +137,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const referencesSent = [];
   let holdImage;
   let imageStarted;
+  let imageFinished;
   let editPrompt = "Paint Alex's birthday in Fog.";
   const requests = t.mock.fn(async (url, options) => {
     assert(['Bearer synthetic-ai-key', 'Bearer corrected-fixture-key'].includes(options.headers.Authorization));
@@ -154,8 +157,13 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
         .includes(body.prompt), body.prompt);
     }
     if (holdImage) {
+      const finished = imageFinished;
       imageStarted?.();
-      await holdImage;
+      try {
+        await holdImage;
+      } finally {
+        finished?.();
+      }
     }
     options.signal.throwIfAborted();
     if (brokenStream) return new Response(new ReadableStream({
@@ -283,9 +291,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   browser = await chromium.launch();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ baseURL: 'http://127.0.0.1:' + server.address().port });
   page.setDefaultTimeout(10_000);
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('/');
   await page.getByLabel('Username').fill('fixture-admin');
   await page.getByLabel('Password', { exact: true }).fill('synthetic-admin-password-123');
   await page.getByLabel('Confirm password').fill('synthetic-admin-password-123');
@@ -296,6 +304,19 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'AI Generation' }).click();
   await page.getByRole('heading', { name: 'OpenAI fixture' }).waitFor();
+  const csrf = await page.request.get('/auth/csrf-token');
+  assert(csrf.ok());
+  const { token } = await csrf.json();
+  const missingDevice = '/api/generate/device/no-such-device';
+  const preferenceRequest = prefer => page.request.post(missingDevice, {
+    headers: { Prefer: prefer, 'X-CSRF-Token': token }, data: {},
+  });
+  const quotedOnly = await preferenceRequest('example="a\\",respond-async,b"');
+  assert.equal(quotedOnly.status(), 400);
+  assert.match((await quotedOnly.json()).error, /device not found/i);
+  const requestedAsync = await preferenceRequest('example="a,respond-async,b", Respond-Async');
+  assert.equal(requestedAsync.status(), 202);
+  assert.equal(requestedAsync.headers()['preference-applied'], 'respond-async');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await page.getByLabel('Project API key').inputValue(), '');
   await page.getByRole('option', { name: 'gpt-image-3', exact: true }).waitFor({ state: 'attached' });
@@ -386,21 +407,33 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   editPrompt = 'Restyle the recovered photo.';
   saveAiConnection({ ...connectionConfig, monthlyLimit: 6 }, getAiConnection(connection.id));
   const flakyPhoto = createSource({ name: 'Flaky photo source', providerId: 'test_context', category: 'image',
-    config: { imageDataUrl: 'data:image/png;base64,' + green.toString('base64') } });
+    config: { imageDataUrl: 'data:image/png;base64,' + green.toString('base64'), trackReads: true } });
   const retryRemix = createSource({ name: 'Retryable remix', providerId: 'ai_photo_remix', category: 'image',
     config: { ...configForAi, imageSourceId: flakyPhoto.id, prompts: [{ text: editPrompt, enabled: true }] } });
-  const retry = () => resolveImageSource(retryRemix, portrait, today, 'Europe/London', new AbortController().signal, true);
+  const retry = manual => resolveImageSource(retryRemix, portrait, today, 'Europe/London', new AbortController().signal, manual);
+  let photoReads = 0;
+  globalThis.inkstackFixturePhotoRead = () => { photoReads++; };
   globalThis.inkstackFixturePhotoFails = true;
   try {
-    await assert.rejects(retry(), /Could not prepare the image/);
-    const row = getDb().prepare('SELECT attempted, error FROM ai_image_attempts WHERE source_id = ?').get(retryRemix.id);
+    assert.equal(await retry(false), undefined);
+    const db = getDb();
+    const row = db.prepare('SELECT attempted, error FROM ai_image_attempts WHERE source_id = ?').get(retryRemix.id);
     assert.equal(row.attempted, 0);
     assert(row.error);
+    assert.equal(photoReads, 1);
+    assert.equal(await retry(false), undefined);
+    assert.equal(photoReads, 1, 'a recent failure delays the scheduled retry');
+    db.prepare("UPDATE ai_image_attempts SET updated_at = datetime('now', '-2 minutes') WHERE source_id = ?").run(retryRemix.id);
+    assert.equal(await retry(false), undefined);
+    assert.equal(photoReads, 2, 'scheduled preparation retries when the delay expires');
     assert.equal(requests.mock.callCount(), 5, 'a failed photo read never contacts OpenAI');
+    delete globalThis.inkstackFixturePhotoFails;
+    assert.match((await retry(true)).imageDataUrl, /^data:image\/png;base64,/);
+    assert.equal(photoReads, 3, 'manual preparation retries immediately');
   } finally {
     delete globalThis.inkstackFixturePhotoFails;
+    delete globalThis.inkstackFixturePhotoRead;
   }
-  assert.match((await retry()).imageDataUrl, /^data:image\/png;base64,/);
   assert.equal(requests.mock.callCount(), 6, 'the same period can retry preparation after the photo is available');
 
   const eventConnection = saveAiConnection({ ...connectionConfig, name: 'Calendar cost fixture', monthlyLimit: 10 });
@@ -675,20 +708,33 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const fourStarted = Promise.withResolvers();
   const allowScheduled = Promise.withResolvers();
   let running = 0;
+  let peakRunning = 0;
   holdImage = allowScheduled.promise;
-  imageStarted = () => { if (++running === 4) fourStarted.resolve(); };
+  imageStarted = () => {
+    running++;
+    peakRunning = Math.max(peakRunning, running);
+    if (running === 4) fourStarted.resolve();
+  };
+  imageFinished = () => { running--; };
   const beforeScheduled = requests.mock.callCount();
   try {
     startImageScheduler();
     await fourStarted.promise;
-    assert.equal(requests.mock.callCount() - beforeScheduled, 4, 'the worker starts four requests and queues the fifth');
+    await setImmediate();
+    assert.equal(running, 4, 'the fifth request stays queued while the first four are held');
+    assert.equal(requests.mock.callCount() - beforeScheduled, 4);
     allowScheduled.resolve();
     await waitForImageScheduler();
     assert.equal(requests.mock.callCount() - beforeScheduled, 5);
+    assert.equal(running, 0);
+    assert.equal(peakRunning, 4, 'no more than four provider requests overlap');
   } finally {
     allowScheduled.resolve();
     stopImageScheduler();
     await waitForImageScheduler();
+    holdImage = undefined;
+    imageStarted = undefined;
+    imageFinished = undefined;
   }
 
 

@@ -14,6 +14,7 @@ export type PhotoResult = ImageData | ImageSelectionData;
 
 const imageProviders = { openai: requestOpenAiImage };
 const preparing = new Map<string, Promise<Buffer>>();
+const keyOpenError = "Could not open the AI connection’s saved key";
 
 interface RotationWindow {
   key: string;
@@ -201,7 +202,7 @@ function eventPreparationTime(event: CalendarEvent, day: string, timezone?: stri
 }
 
 async function prepareNextOverride(config: RotationConfig, day: string | undefined, options: ResolveOptions) {
-  if (day && options.work && !options.manual) {
+  if (day && options.work && !options.manual && !options.needsPhoto) {
     const upcomingDay = nextDay(day);
     const prepareUpcoming = async () => {
       const upcoming = await matchingOverride(config, upcomingDay, options);
@@ -284,7 +285,7 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
   try {
     return savedPhoto(await pending, source);
   } catch (error) {
-    if (options.manual) throw error;
+    if (options.manual || options.needsPhoto) throw error;
   }
 }
 
@@ -296,6 +297,9 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   if (row?.attempted) {
     throw new ImageRequestError(row.error ?? (row.ready ? 'The cached AI image for this period has expired'
       : 'The AI request for this period was interrupted'));
+  }
+  if (referenceId && !options.manual && row?.preparation_retry_delayed && row.error && row.error !== keyOpenError) {
+    throw new ImageRequestError(row.error);
   }
   const connection = getAiConnection(config.connectionId);
   if (!connection) throw new ImageRequestError('The AI connection is unavailable');
@@ -318,7 +322,7 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   let prompt: string;
   try {
     if (referenceId) {
-      const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, manual: true, referenceSources });
+      const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, referenceSources });
       const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
       if (!photo) throw new ImageRequestError('The remix source has no usable photo');
       upload = await prepareReference(photo);
@@ -350,9 +354,8 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
   try {
     apiKey = readAiApiKey(connection);
   } catch {
-    const message = 'Could not open the AI connection’s saved key';
-    recordPreparationError(key, message);
-    throw new ImageRequestError(message);
+    recordPreparationError(key, keyOpenError);
+    throw new ImageRequestError(keyOpenError);
   }
   const month = claimImage(key, promptIndex, connection.id);
   if (!month) {

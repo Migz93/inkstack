@@ -145,8 +145,9 @@ automatically when the image is published. An image already prepared for
 the current interval is reused. If Image Rotation selects an original, the
 manual render uses that choice. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps its
 previous published PNG. Hub can render its other content when preparation of
-an optional background fails. A source card shows the last AI request error,
-if any.
+an optional background fails. After a photo preparation error, the scheduler
+waits a minute before retrying the remix. Select **Generate** to retry right
+away. A source card shows the last AI request error, if any.
 
 ### Prompt inputs and calendar overrides
 
