@@ -1093,4 +1093,26 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await expiryInProgress;
   assert.equal(await fileFor(archived.id), generatedFile, 'cleanup rechecks a retention edit made after it starts');
   assert(fallbackImage({ ...newer, requestedAt: future }), 'archive expiry leaves the display cache alone');
+
+  const expiredBeforeWriting = queueImageArchive(blueEvent, guardConnection.id, 1);
+  await maintainImageArchive(false, archiveSignal, future);
+  assert.equal(await fileFor(expiredBeforeWriting), undefined, 'an expired pending image is never published');
+
+  const blockedArchive = artwork('Artwork when the archive insert fails', guardConnection.id, 'Draw today.');
+  const beforeBlockedArchive = new Set(archivesForConnection().map(row => row.id));
+  db.exec("CREATE TEMP TRIGGER fixture_archive_insert_failure BEFORE INSERT ON ai_image_archive BEGIN SELECT RAISE(ABORT, 'fixture archive insert failure'); END");
+  try {
+    assert.match((await resolve(blockedArchive, today, true)).imageDataUrl, /^data:image\/png;base64,/);
+    assert.deepEqual(recentImageAttempt(blockedArchive.id), { ready: 1, error: null });
+    assert.equal(archivesForConnection().length, beforeBlockedArchive.size);
+  } finally {
+    db.exec('DROP TRIGGER fixture_archive_insert_failure');
+  }
+  const originalRequests = requests.mock.callCount();
+  await maintainImageArchive(false, archiveSignal);
+  const blockedRecovery = archivesForConnection().find(row => !beforeBlockedArchive.has(row.id));
+  assert(blockedRecovery);
+  assert.deepEqual(await readFile(path.join(archiveDir, await fileFor(blockedRecovery.id))), green);
+  assert.equal(requests.mock.callCount(), originalRequests, 'retry archives the cached PNG without requesting another image');
+
 });

@@ -53,6 +53,7 @@ export function saveAiConnection(input: AiConnectionInput, existing?: Connection
     `).run(id, input.name, input.provider, apiKey, input.model, input.quality, input.monthlyLimit, retentionDays);
     if (existing && existing.retention_days !== retentionDays) {
       db.prepare('UPDATE ai_image_archive SET retention_days = ? WHERE connection_id = ?').run(retentionDays, id);
+      db.prepare('UPDATE ai_image_attempts SET archive_retention_days = ? WHERE archive_connection_id = ?').run(retentionDays, id);
     }
   }).immediate();
   return publicConnection(getAiConnection(id)!);

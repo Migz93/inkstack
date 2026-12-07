@@ -26,16 +26,40 @@ export function queueImageArchive(png: Buffer, connectionId: string, retentionDa
   return image.id;
 }
 
-export async function flushArchiveImage(id: string): Promise<void> {
+export function queueCachedImageArchive(attemptId: number) {
+  const db = getDb();
+  return db.transaction(() => {
+    const image = db.prepare(`INSERT INTO ai_image_archive (connection_id, created_at, retention_days, pending_png)
+      SELECT archive_connection_id, unixepoch(updated_at) * 1000, archive_retention_days, png FROM ai_image_attempts
+      WHERE id = ? AND archive_connection_id IS NOT NULL AND png IS NOT NULL RETURNING id`)
+      .get(attemptId) as { id: string } | undefined;
+    if (image) db.prepare('UPDATE ai_image_attempts SET archive_connection_id = NULL, archive_retention_days = NULL WHERE id = ?')
+      .run(attemptId);
+    return image?.id;
+  }).immediate();
+}
+
+export async function flushArchiveImage(id: string, now = Date.now()): Promise<void> {
   const active = writes.get(id);
   if (active) return active;
-  const image = getDb().prepare(`SELECT id, created_at, pending_png FROM ai_image_archive
-    WHERE id = ? AND pending_png IS NOT NULL`).get(id) as (ArchiveImage & { pending_png: Buffer }) | undefined;
-  if (!image) return;
-  const write = atomicWriteFile(imagePath(image), image.pending_png, { durable: true }).then(() => {
-    getDb().prepare('UPDATE ai_image_archive SET pending_png = NULL, retry_after = 0 WHERE id = ?').run(id);
+  const db = getDb();
+  const takePendingImage = db.transaction(() => {
+    const image = db.prepare(`SELECT id, created_at, retention_days, pending_png FROM ai_image_archive
+      WHERE id = ? AND pending_png IS NOT NULL`).get(id) as
+      (ArchiveImage & { retention_days: number; pending_png: Buffer }) | undefined;
+    if (image && image.retention_days > 0 && image.created_at <= now - image.retention_days * daysToMilliseconds) {
+      removeArchiveImage(image);
+      return;
+    }
+    return image;
+  });
+  const write = Promise.resolve().then(async () => {
+    const image = takePendingImage.immediate();
+    if (!image) return;
+    await atomicWriteFile(imagePath(image), image.pending_png, { durable: true });
+    db.prepare('UPDATE ai_image_archive SET pending_png = NULL, retry_after = 0 WHERE id = ?').run(id);
   }).catch(error => {
-    getDb().prepare('UPDATE ai_image_archive SET retry_after = ? WHERE id = ? AND pending_png IS NOT NULL')
+    db.prepare('UPDATE ai_image_archive SET retry_after = ? WHERE id = ? AND pending_png IS NOT NULL')
       .run(Date.now() + writeRetryDelay, id);
     throw error;
   }).finally(() => { writes.delete(id); });
@@ -51,16 +75,39 @@ function openArchiveDirectory() {
   }
 }
 
+function removeArchiveImage(image: ArchiveImage) {
+  const directory = openArchiveDirectory();
+  if (directory !== undefined) {
+    try {
+      rmSync(imagePath(image), { force: true });
+      fsyncSync(directory);
+    } finally {
+      closeSync(directory);
+    }
+  }
+  getDb().prepare('DELETE FROM ai_image_archive WHERE id = ?').run(image.id);
+}
+
 export async function maintainImageArchive(prune: boolean, signal: AbortSignal, now = Date.now()) {
   const db = getDb();
+  let writeFailed = false;
+  const cached = db.prepare(`SELECT id FROM ai_image_attempts
+    WHERE archive_connection_id IS NOT NULL ORDER BY updated_at, id LIMIT 25`).all() as { id: number }[];
+  for (const { id } of cached) {
+    if (signal.aborted) return false;
+    try {
+      queueCachedImageArchive(id);
+    } catch {
+      writeFailed = true;
+    }
+  }
   const pending = db.prepare(`SELECT id FROM ai_image_archive
     WHERE pending_png IS NOT NULL AND retry_after <= ? ORDER BY created_at, id LIMIT 25`).all(now) as { id: string }[];
-  let writeFailed = false;
   let pruneComplete = true;
   for (const { id } of pending) {
     if (signal.aborted) return false;
     try {
-      await flushArchiveImage(id);
+      await flushArchiveImage(id, now);
     } catch {
       writeFailed = true;
     }
@@ -70,21 +117,11 @@ export async function maintainImageArchive(prune: boolean, signal: AbortSignal, 
     const params = { now, day: daysToMilliseconds };
     const candidates = db.prepare(`SELECT id FROM ai_image_archive WHERE ${expired}`).all(params) as { id: string }[];
     const eligible = db.prepare(`SELECT id, created_at FROM ai_image_archive WHERE id = @id AND ${expired}`);
-    const remove = db.prepare('DELETE FROM ai_image_archive WHERE id = ?');
     const pruneIfExpired = db.transaction((id: string) => {
       const image = eligible.get({ ...params, id }) as ArchiveImage | undefined;
       if (!image) return;
       // Keep the expiry check and unlink together so a retention edit cannot intervene.
-      const directory = openArchiveDirectory();
-      if (directory !== undefined) {
-        try {
-          rmSync(imagePath(image), { force: true });
-          fsyncSync(directory);
-        } finally {
-          closeSync(directory);
-        }
-      }
-      remove.run(id);
+      removeArchiveImage(image);
     });
     for (const { id } of candidates) {
       await setImmediate();

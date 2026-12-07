@@ -1,6 +1,6 @@
 import type { PhotoSelectionRequest } from '../types.js';
 import { getDb } from '../db/db.js';
-import { queueImageArchive } from './imageArchive.js';
+import { queueCachedImageArchive, queueImageArchive } from './imageArchive.js';
 import { aiCredentialVersion, getAiConnection, usageMonth } from './connections.js';
 
 export interface ImageKey {
@@ -129,13 +129,18 @@ export function finishImage(key: ImageKey, result: Buffer | string, archive?: { 
     return;
   }
   const db = getDb();
-  return db.transaction(() => {
-    db.prepare(`UPDATE ai_image_attempts SET png = @png, ready = 1, error = NULL, updated_at = CURRENT_TIMESTAMP
-      WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, png: result });
-    if (!archive) return;
-    const { connectionId, retentionDays } = archive;
-    return queueImageArchive(result, connectionId, getAiConnection(connectionId)?.retention_days ?? retentionDays);
-  }).immediate();
+  const connectionId = archive?.connectionId ?? null;
+  const retentionDays = archive ? getAiConnection(archive.connectionId)?.retention_days ?? archive.retentionDays : null;
+  const saved = db.prepare(`UPDATE ai_image_attempts SET png = @png, ready = 1, error = NULL, updated_at = CURRENT_TIMESTAMP,
+    archive_connection_id = @connectionId, archive_retention_days = @retentionDays
+    WHERE ${matchingWindow} AND attempted = 1 AND ready = 0 RETURNING id`)
+    .get({ ...key, png: result, connectionId, retentionDays }) as { id: number } | undefined;
+  if (connectionId === null || retentionDays === null) return;
+  try {
+    return saved ? queueCachedImageArchive(saved.id) : queueImageArchive(result, connectionId, retentionDays);
+  } catch {
+    console.warn('Could not queue an AI image for archiving');
+  }
 }
 
 export function settleInterruptedImages() {
@@ -145,7 +150,7 @@ export function settleInterruptedImages() {
 export function pruneImageAttempts() {
   // Keep paid reservations and the newest successful regular image for each source and orientation.
   getDb().exec(`
-    UPDATE ai_image_attempts AS older SET png = NULL WHERE png IS NOT NULL AND (
+    UPDATE ai_image_attempts AS older SET png = NULL WHERE png IS NOT NULL AND archive_connection_id IS NULL AND (
       (is_event = 1 AND updated_at < datetime('now', '-7 days')) OR
       (is_event = 0 AND updated_at < datetime('now', '-15 minutes') AND EXISTS (
         SELECT 1 FROM ai_image_attempts AS newer

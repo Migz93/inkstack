@@ -77,8 +77,9 @@ original fallback. Daily selection uses the app time zone. The usage allowance
 uses UTC months.
 
 Successful AI responses also enter an archive independent of the render cache.
-SQLite temporarily stores a PNG until Inkstack can write it atomically under
-`/config/ai-images/`. The scheduler retries failed writes. The archive index
+SQLite keeps a PNG until Inkstack can write it durably under
+`/config/ai-images/`. The display cache protects the PNG if the archive
+cannot accept it immediately. The scheduler retries transfers and writes. The archive index
 retains the originating connection's policy after it is removed.
 
 ### Scheduling
