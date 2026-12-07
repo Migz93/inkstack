@@ -14,9 +14,9 @@
 Hub accepts an image source, weather and system time. Calendar can combine
 multiple iCal feeds in rolling or monthly views. Calendar feeds can have
 individual colours. Full Frame displays a single image source without overlays.
-It uses the same Smart and Match screen photo layouts as Hub. Choose **Fill**
-for a centre crop or **Fit** to show the full image. In Smart layout, a lone
-unmatched folder photo fits in full and a pair fills the screen in two cells.
+It uses the same Smart and Match screen photo selection as Hub. Smart layout
+can place two photos in separate cells. Choose **Fill** for a centre crop or
+**Fit** to show the full photo in each cell.
 
 ### Calendar readability
 
