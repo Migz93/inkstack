@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   aiRemixId, artworkPrompts, imageRotationId, remixPrompts, type AiConnection,
@@ -131,12 +131,23 @@ function RotationFields({ config, onChange, images, calendars, prefix }: {
 }
 
 function PromptList({ prompts, prefix, onChange }: { prompts: Prompt[]; prefix: string; onChange: (prompts: Prompt[]) => void }) {
+  const moveFocus = useRef<{ row: string; direction: 'up' | 'down' } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const moved = moveFocus.current;
+    if (!moved) return;
+    moveFocus.current = undefined;
+    const control = document.getElementById(moved.row + '-' + moved.direction);
+    const focus = control instanceof HTMLButtonElement && !control.disabled ? control : document.getElementById(moved.row);
+    focus?.focus();
+  }, [prompts]);
+
   function update(index: number, change: Partial<Prompt>) {
     onChange(prompts.map((prompt, i) => i === index ? { ...prompt, ...change } : prompt));
   }
   function move(from: number, to: number) {
     const reordered = [...prompts];
     [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+    moveFocus.current = { row: prefix + 'prompt-' + to, direction: to < from ? 'up' : 'down' };
     onChange(reordered);
   }
   return (
@@ -155,9 +166,9 @@ function PromptList({ prompts, prefix, onChange }: { prompts: Prompt[]; prefix: 
                 <input type="checkbox" checked={prompt.enabled} aria-label={'Enable prompt ' + (index + 1)}
                   onChange={event => update(index, { enabled: event.target.checked })} />Enabled
               </label>
-              <Button type="button" variant="outline" size="sm" disabled={!index}
+              <Button type="button" variant="outline" size="sm" disabled={!index} id={id + '-up'}
                 aria-label={'Move prompt ' + (index + 1) + ' up'} onClick={() => move(index, index - 1)}>Up</Button>
-              <Button type="button" variant="outline" size="sm" disabled={index === prompts.length - 1}
+              <Button type="button" variant="outline" size="sm" disabled={index === prompts.length - 1} id={id + '-down'}
                 aria-label={'Move prompt ' + (index + 1) + ' down'} onClick={() => move(index, index + 1)}>Down</Button>
               <Button type="button" variant="outline" size="sm" disabled={prompts.length <= 1}
                 aria-label={'Remove prompt ' + (index + 1)} onClick={() => onChange(prompts.filter((_, i) => i !== index))}>Remove</Button>

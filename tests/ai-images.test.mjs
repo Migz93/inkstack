@@ -108,6 +108,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.match(validateImageSource(remix.providerId, { ...remix.config, imageSourceId: rotation.id }, remix.id).error, /reference itself/);
 
   const green = coloredPng(40, 60, [0, 255, 0]);
+  let generatedPng = green;
   let rejectImage = false;
   let failCatalog = false;
   let holdImage;
@@ -135,7 +136,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     options.signal.throwIfAborted();
     return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
       Response.json({
-        data: [{ b64_json: green.toString('base64') }],
+        data: [{ b64_json: generatedPng.toString('base64') }],
         usage: { input_tokens: url.endsWith('/edits') ? 490 : 40, output_tokens: 1132,
           input_tokens_details: { text_tokens: 40, image_tokens: url.endsWith('/edits') ? 450 : 0 } },
       });
@@ -300,6 +301,15 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByLabel('Provider Type').selectOption('ai_photo_remix');
   await page.getByLabel('Prompt 1', { exact: true }).waitFor();
   assert.match(await page.getByLabel('Prompt 1', { exact: true }).inputValue(), /hand-painted/);
+  const movedPrompt = await page.getByLabel('Prompt 3', { exact: true }).inputValue();
+  await page.getByRole('button', { name: 'Move prompt 3 up' }).focus();
+  await page.keyboard.press('Enter');
+  const moveUpAgain = page.getByRole('button', { name: 'Move prompt 2 up' });
+  assert(await moveUpAgain.evaluate(button => document.activeElement === button));
+  await page.keyboard.press('Enter');
+  const firstPrompt = page.getByLabel('Prompt 1', { exact: true });
+  assert.equal(await firstPrompt.inputValue(), movedPrompt);
+  assert(await firstPrompt.evaluate(field => document.activeElement === field), 'focus follows the moved prompt to the top');
   await page.getByLabel('Source Name').fill('Remix from browser');
   await page.getByLabel('AI connection').selectOption(connection.id);
   await page.getByLabel('Reference image source').selectOption(base.id);
@@ -380,15 +390,19 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const dueAfterToday = [];
   const scheduledToday = await resolveImageSource(eventRotation, portrait, today, 'Europe/London',
     new AbortController().signal, false, prepare => dueAfterToday.push(prepare));
-  assert.match(scheduledToday.imageDataUrl, /^data:image\/png;base64,/);
+  const blueEvent = coloredPng(40, 60, [0, 0, 255]);
+  const asDataUrl = png => 'data:image/png;base64,' + png.toString('base64');
+  assert.equal(scheduledToday.imageDataUrl, asDataUrl(green));
   assert.equal(requests.mock.callCount(), 7, 'the current event is ready before tomorrow is prepared');
   assert.equal(dueAfterToday.length, 1);
+  generatedPng = blueEvent;
   await dueAfterToday[0]();
-  assert.match((await resolve(eventRotation, tomorrow)).imageDataUrl, /^data:image\/png;base64,/,
+  generatedPng = green;
+  assert.equal((await resolve(eventRotation, tomorrow)).imageDataUrl, asDataUrl(blueEvent),
     'consecutive event days each have an image ready before the second day starts');
-  for (const day of [today, tomorrow, today, tomorrow]) {
+  for (const [day, png] of [[today, green], [tomorrow, blueEvent], [today, green], [tomorrow, blueEvent]]) {
     await resolve(eventRotation, day, true);
-    assert.match((await resolve(eventRotation, day)).imageDataUrl, /^data:image\/png;base64,/);
+    assert.equal((await resolve(eventRotation, day)).imageDataUrl, asDataUrl(png));
   }
   assert.equal(requests.mock.callCount(), 8, 'interleaved events each use exactly one image request');
   assert.equal(listAiConnections().find(item => item.id === eventConnection.id).requestsThisMonth, 2);
@@ -444,7 +458,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     delayNextList = false;
     try {
       const response = await route.fetch();
-      delayedList.resolve();
+      delayedList.resolve(route.request());
       await releaseList.promise;
       await route.fulfill({ response }).catch(() => {});
     } finally {
@@ -455,7 +469,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Monthly request limit').fill('20');
     await page.getByRole('button', { name: 'Save connection' }).click();
-    await delayedList.promise;
+    const staleRequest = await delayedList.promise;
+    const cancelledList = page.waitForEvent('requestfailed', request => request === staleRequest);
     await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
     assert.equal(await page.getByLabel('Monthly request limit').inputValue(), '20');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -465,6 +480,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       response.request().method() === 'GET');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click();
     await disposableHeading.waitFor({ state: 'detached' });
+    assert((await cancelledList).failure(), 'deletion cancels the older browser request');
     const refreshed = await (await freshList).json();
     assert(!refreshed.some(connection => connection.name === 'Disposable connection'));
     releaseList.resolve();
@@ -548,6 +564,26 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal(requests.mock.callCount(), beforePriority + 1, 'a superseded rotation never spends quota');
   } finally {
     releaseWeather.resolve();
+    delete globalThis.inkstackFixtureHoldWeather;
+  }
+
+  const referenceWeather = createSource({ name: 'Slow remix weather', providerId: 'test_context', category: 'weather',
+    config: { holdWeather: true } });
+  const guardedRemix = createSource({ name: 'Reassigned reference remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...retryRemix.config, connectionId: eventConnection.id, weatherSourceId: referenceWeather.id,
+      prompts: [{ text: 'Restyle the photo in {{weather.condition}}.', enabled: true }] } });
+  const referenceRead = Promise.withResolvers();
+  const releaseReference = Promise.withResolvers();
+  globalThis.inkstackFixtureHoldWeather = () => { referenceRead.resolve(); return releaseReference.promise; };
+  try {
+    const prepared = resolveImageSource(guardedRemix, portrait, today, 'Europe/London', new AbortController().signal, true);
+    await referenceRead.promise;
+    updateSource(flakyPhoto.id, { enabled: false });
+    releaseReference.resolve();
+    await assert.rejects(prepared, /source changed during preparation/);
+    assert.equal(requests.mock.callCount(), beforePriority + 1, 'disabling the already-read photo prevents its upload');
+  } finally {
+    releaseReference.resolve();
     delete globalThis.inkstackFixtureHoldWeather;
   }
 

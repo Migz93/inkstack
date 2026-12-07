@@ -31,6 +31,7 @@ interface ResolveOptions {
   needsPhoto?: boolean;
   manual?: boolean;
   deferUpcoming?: (prepare: () => Promise<void>) => void;
+  referenceSources?: Map<string, Source>;
 }
 
 export function isCompositeSource(source: Source) {
@@ -279,11 +280,12 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   const distinct = candidates.filter(prompt => prompt.index !== lastPrompt);
   const choices = distinct.length ? distinct : candidates;
   const chosen = choices[Math.floor(fraction(source.id + ':' + key.window) * choices.length)];
+  const referenceSources = options.referenceSources ?? new Map<string, Source>();
   let upload: Blob | undefined;
   let prompt: string;
   try {
     if (referenceId) {
-      const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, manual: true });
+      const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, manual: true, referenceSources });
       const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
       if (!photo) throw new ImageRequestError('The remix source has no usable photo');
       upload = await prepareReference(photo);
@@ -296,7 +298,8 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
     if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, message);
     throw new ImageRequestError(message);
   }
-  for (const selected of options.visited.values()) {
+  const dependencies = new Map([...options.visited, ...referenceSources]);
+  for (const selected of dependencies.values()) {
     const current = getSourceById(selected.id);
     if (!current?.enabled || current.updatedAt !== selected.updatedAt || !getProviderPlugin(current.providerId)?.enabled ||
         JSON.stringify(current.config) !== JSON.stringify(selected.config)) {
@@ -340,6 +343,7 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
 
 async function resolvePhoto(source: Source, options: ResolveOptions): Promise<PhotoResult | undefined> {
   if (!source.enabled || !getProviderPlugin(source.providerId)?.enabled || options.visited.has(source.id)) return;
+  if (options.referenceSources && !options.referenceSources.has(source.id)) options.referenceSources.set(source.id, source);
   if (!isCompositeSource(source)) return asPhotos(await fetchProviderData(source, { photoSelection: options.selection }));
   const travelled = { ...options, visited: new Map(options.visited).set(source.id, source) };
   if (source.providerId === imageRotationId) {
