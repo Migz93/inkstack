@@ -14,6 +14,16 @@ function coloredPng(width, height, color) {
   return PNG.sync.write(png);
 }
 
+test('image cost uses the reported image output tokens when OpenAI returns a breakdown', async () => {
+  const { openAiImageCost } = await import('../dist/ai/openaiPricing.js');
+  const rates = { textInput: 5, imageInput: 8, imageOutput: 30 };
+  const usage = { input_tokens: 5, input_tokens_details: { text_tokens: 2, image_tokens: 3 }, output_tokens: 100 };
+  assert.equal(openAiImageCost(rates, usage), 3034, 'older usage without a breakdown still prices the output total');
+  assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 80, text_tokens: 20 } }), 2434);
+  assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 80, text_tokens: 10 } }), undefined);
+  assert.equal(openAiImageCost(rates, { ...usage, output_tokens_details: { image_tokens: 0, text_tokens: 100 } }), undefined);
+});
+
 test('AI rotation, edits, context, limits and Full Frame work together without contacting OpenAI', { timeout: 45_000 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'inkstack-ai-'));
   let browser;

@@ -73,9 +73,10 @@ export function openAiImageCost(rates: Rates | undefined, usage: unknown) {
   const parsed = usageSchema.safeParse(usage);
   if (!parsed.success) return;
   const { input_tokens, output_tokens, input_tokens_details, output_tokens_details } = parsed.data;
-  const text = input_tokens_details?.text_tokens ?? 0;
-  const image = input_tokens_details?.image_tokens ?? 0;
-  if (text + image !== input_tokens || !output_tokens ||
-      (output_tokens_details && output_tokens_details.image_tokens !== output_tokens)) return;
-  return Math.round(text * rates.textInput + image * rates.imageInput + output_tokens * rates.imageOutput);
+  const textInput = input_tokens_details?.text_tokens ?? 0;
+  const imageInput = input_tokens_details?.image_tokens ?? 0;
+  const imageOutput = output_tokens_details?.image_tokens ?? output_tokens;
+  const textOutput = output_tokens_details?.text_tokens ?? 0;
+  if (textInput + imageInput !== input_tokens || imageOutput + textOutput !== output_tokens || !imageOutput) return;
+  return Math.round(textInput * rates.textInput + imageInput * rates.imageInput + imageOutput * rates.imageOutput);
 }

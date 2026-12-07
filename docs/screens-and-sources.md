@@ -103,7 +103,8 @@ the same interval. The count resets at the start of each UTC month. A limit
 of zero pauses new requests. The key is stored with Inkstack's encrypted
 credentials and is never returned by the admin API.
 
-Inkstack estimates this month's spend from the token counts OpenAI returns.
+Inkstack estimates this month's spend from the text and image input tokens and
+the image output tokens OpenAI returns.
 Requests without token or pricing information still count toward the limit and
 are marked as missing from the estimate. This includes requests made before
 cost tracking was added. The editor also estimates the output cost for the
