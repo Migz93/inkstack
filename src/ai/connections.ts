@@ -23,9 +23,9 @@ export function readAiApiKey(connection: ConnectionRow) {
   return parsed.data;
 }
 
-function publicConnection(row: ConnectionRow): AiConnection {
+function publicConnection(row: ConnectionRow, month = usageMonth()): AiConnection {
   const usage = getDb().prepare('SELECT requests, estimated_cost_microusd, costed_requests FROM ai_usage WHERE connection_id = ? AND month = ?')
-    .get(row.id, usageMonth()) as { requests: number; estimated_cost_microusd: number; costed_requests: number } | undefined;
+    .get(row.id, month) as { requests: number; estimated_cost_microusd: number; costed_requests: number } | undefined;
   return { id: row.id, name: row.name, provider: row.provider, model: row.model, quality: row.quality,
     monthlyLimit: row.monthly_limit, retentionDays: row.retention_days, requestsThisMonth: usage?.requests ?? 0,
     estimatedCostUsd: (usage?.estimated_cost_microusd ?? 0) / 1_000_000,
@@ -33,7 +33,9 @@ function publicConnection(row: ConnectionRow): AiConnection {
 }
 
 export function listAiConnections() {
-  return (getDb().prepare('SELECT * FROM ai_connections ORDER BY name, id').all() as ConnectionRow[]).map(publicConnection);
+  const month = usageMonth();
+  return (getDb().prepare('SELECT * FROM ai_connections ORDER BY name, id').all() as ConnectionRow[])
+    .map(row => publicConnection(row, month));
 }
 
 export function saveAiConnection(input: AiConnectionInput, existing?: ConnectionRow) {

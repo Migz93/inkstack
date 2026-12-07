@@ -328,14 +328,17 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
   }
   const revisions = [...options.visited.values()].map(({ id, updatedAt, providerId, config }) =>
     [id, updatedAt, providerId, config]);
-  const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window, revisions]);
+  const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window, options.timezone, revisions]);
+  const event = options.window?.event;
+  const expiresDay = event && eventDay(event, options.timezone);
   let pending = preparing.get(pendingKey);
   const guard: DispatchGuard = () => {
     const conflict = options.dispatchConflict?.();
     if (conflict) return conflict;
-    if (!options.window && options.dispatchClock && windowKey(config.cadence, options.dispatchClock(), options.timezone) !== window) {
-      return scheduleConflict;
-    }
+    const time = options.dispatchClock?.();
+    if (!time) return;
+    if (expiresDay && expiresDay < localDay(time, options.timezone)) return scheduleConflict;
+    if (!options.window && windowKey(config.cadence, time, options.timezone) !== window) return scheduleConflict;
   };
   if (!pending) {
     const guards = new Set([guard]);
@@ -494,9 +497,14 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
   canDispatch?: () => boolean,
-  { readinessOnly = false, dispatchClock }: { readinessOnly?: boolean; dispatchClock?: () => Date } = {}) {
+  { readinessOnly = false, dispatchClock, dispatchTimezone }: {
+    readinessOnly?: boolean; dispatchClock?: () => Date; dispatchTimezone?: () => string | undefined;
+  } = {}) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
-  const dispatchConflict = () => canDispatch?.() === false ? assignmentConflict : undefined;
+  const dispatchConflict = () => {
+    if (canDispatch?.() === false) return assignmentConflict;
+    if (dispatchTimezone && dispatchTimezone() !== timezone) return scheduleConflict;
+  };
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
     work, manual, deferUpcoming, renderCalendarDeadline, dispatchConflict, readinessOnly, dispatchClock });
 }

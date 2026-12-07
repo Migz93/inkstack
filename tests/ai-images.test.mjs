@@ -489,9 +489,11 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   try {
     await Promise.race([backendStarted.promise, scheduled.then(() => assert.fail('Scheduled remix finished before the provider started'))]);
     await page.goto(new URL('/devices/' + device.id, page.url()).href);
-    await page.getByRole('button', { name: 'Generate screen: Full Frame' }).click();
+    await Promise.all([
+      page.waitForResponse(response => response.url().includes('/api/generate/jobs/')),
+      page.getByRole('button', { name: 'Generate screen: Full Frame' }).click(),
+    ]);
     await page.getByText('Generating image…', { exact: true }).waitFor();
-    await page.waitForResponse(response => response.url().includes('/api/generate/jobs/'));
     const previous = page.getByRole('img', { name: 'Latest generated image for Full Frame' });
     const previousUrl = await previous.getAttribute('src');
     assert.equal(requests.mock.callCount(), 5, 'manual generation joins the in-flight scheduled remix');
@@ -624,6 +626,13 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.match(getRunsByDeviceId(device.id).find(run => run.status === 'success').errorMessage, /monthly request limit/);
   assert.match((await generateDevice(device.id, screen.id, { prepareAi: true })).error, /monthly request limit/);
   const pausedConnection = saveAiConnection({ ...connectionConfig, name: 'Paused override fixture', monthlyLimit: 0 });
+  const readMonth = t.mock.method(Date.prototype, 'toISOString', () => '2026-12-01T00:00:00.000Z');
+  try {
+    assert(listAiConnections().length > 1);
+    assert.equal(readMonth.mock.callCount(), 1, 'a connection list uses one UTC month snapshot');
+  } finally {
+    readMonth.mock.restore();
+  }
   const pausedRemix = createSource({ name: 'Paused calendar remix', providerId: 'ai_photo_remix', category: 'image',
     config: { ...remix.config, connectionId: pausedConnection.id } });
   const pausedRotation = createSource({ name: 'Rotation with failed override', providerId: 'image_rotation', category: 'image',
@@ -1429,6 +1438,54 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(requests.mock.callCount(), beforeBoundary, 'an expired regular window never consumes a request');
   assert((await prepareWindow())?.imageDataUrl);
   assert.equal(requests.mock.callCount(), beforeBoundary + 1, 'the new window can dispatch');
+
+  const { getSettings, setSetting } = await import('../dist/db/repos/settingsRepo.js');
+  const timezoneWeather = heldWeatherSource('Timezone boundary weather');
+  const timezoneConnection = saveAiConnection({ ...connectionConfig, name: 'Timezone boundary fixture' });
+  const timezoneArtwork = artwork('Timezone boundary artwork', timezoneConnection.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: timezoneWeather.id });
+  const timezoneScreen = createScreen({ name: 'Timezone boundary', deviceId: device.id,
+    templateId: 'full_frame', width: 40, height: 60 });
+  setScreenSourceLinks(timezoneScreen.id, [{ slotId: 'image', sourceId: timezoneArtwork.id }]);
+  const previousTimezone = getSettings().timezone;
+  const beforeTimezone = requests.mock.callCount();
+  try {
+    setSetting('timezone', 'UTC');
+    await holdWeather(async (entered, release) => {
+      const pending = prepareManualScreenImages(timezoneScreen, new Date());
+      await entered;
+      setSetting('timezone', 'America/Los_Angeles');
+      release();
+      const failures = await pending;
+      assert.match(failures[0]?.message ?? '', /schedule changed during preparation/);
+    });
+    assert.equal(requests.mock.callCount(), beforeTimezone, 'changing the app timezone invalidates in-flight preparation before charging');
+  } finally {
+    setSetting('timezone', previousTimezone);
+    setScreenSourceLinks(timezoneScreen.id, []);
+  }
+
+  const lateEventWeather = heldWeatherSource('Event day expiration weather');
+  const lateEventConnection = saveAiConnection({ ...connectionConfig, name: 'Event day expiration fixture' });
+  const lateEventArt = artwork('Event day expiration artwork', lateEventConnection.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: lateEventWeather.id });
+  const expiringEvent = createSource({ name: 'Event expiration rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [{ calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: lateEventArt.id }] } });
+  const beforeEventExpiry = requests.mock.callCount();
+  let eventClock = today;
+  await holdWeather(async (entered, release) => {
+    const pending = resolveImageSource(expiringEvent, portrait, today, 'UTC', new AbortController().signal, true,
+      undefined, undefined, { dispatchClock: () => eventClock });
+    await entered;
+    eventClock = tomorrow;
+    release();
+    await assert.rejects(pending, /schedule changed during preparation/);
+  });
+  assert.equal(requests.mock.callCount(), beforeEventExpiry, 'an expired event override never consumes a request');
+  await resolveImageSource(expiringEvent, portrait, before, 'UTC', new AbortController().signal, false,
+    undefined, undefined, { dispatchClock: () => before });
+  assert.equal(requests.mock.callCount(), beforeEventExpiry + 1, 'next-day prewarming can still dispatch');
+  assert((await resolvePreparedImage(expiringEvent, portrait, today, 'UTC'))?.imageDataUrl);
 
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {

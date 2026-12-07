@@ -47,12 +47,14 @@ function compositeSources(screen: Screen) {
   });
 }
 
+const getImageTimezone = () => resolveAppTimezone(getSettings());
+
 function workerSelection(screen: Screen, sourceId: string) {
   return { ...photoSelection(screen), screenId: 'ai:' + sourceId };
 }
 
 export async function prepareManualScreenImages(screen: Screen, now: Date, shouldPrepare = () => true) {
-  const timezone = resolveAppTimezone(getSettings());
+  const timezone = getImageTimezone();
   const failures: ImagePreparationFailure[] = [];
   const signal = controller.signal;
   for (const { slotId, source } of compositeSources(screen)) {
@@ -69,7 +71,7 @@ export async function prepareManualScreenImages(screen: Screen, now: Date, shoul
     if (!canDispatch()) continue;
     try {
       await resolveImageSource(source, selection, now, timezone, signal, true, undefined, canDispatch,
-        { dispatchClock: () => new Date() });
+        { dispatchClock: () => new Date(), dispatchTimezone: getImageTimezone });
     } catch (error) {
       signal.throwIfAborted();
       if (!canDispatch()) continue;
@@ -106,7 +108,7 @@ function pruneImageCache(day: string, now: number) {
 }
 
 async function prepareImages(signal: AbortSignal) {
-  const timezone = resolveAppTimezone(getSettings());
+  const timezone = getImageTimezone();
   const tasks = new Map<string, { source: Source; selection: PhotoSelectionRequest }>();
   for (const device of getEnabledDevices()) {
     for (const screen of getScreensByDeviceId(device.id)) {
@@ -137,7 +139,7 @@ async function prepareImages(signal: AbortSignal) {
     try {
       await resolveImageSource(source, selection, new Date(), timezone, signal, false,
         prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch,
-        { readinessOnly: true, dispatchClock: () => new Date() });
+        { readinessOnly: true, dispatchClock: () => new Date(), dispatchTimezone: getImageTimezone });
     } catch {
       warn(source.id);
     }
