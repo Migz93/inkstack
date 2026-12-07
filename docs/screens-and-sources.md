@@ -95,7 +95,9 @@ In **AI Generation**, add an OpenAI connection with a project API key, model,
 quality and monthly request limit. All sources on that connection share the
 limit. Inkstack reserves one request before contacting OpenAI, including for a
 request that later fails or is interrupted after sending. Inkstack keeps that
-reservation to avoid submitting the same request twice. The count resets at
+reservation to avoid submitting the same request twice. If OpenAI explicitly
+rejects the API key, Inkstack releases the reservation so a corrected key can
+retry the same interval. The count resets at
 the start of each UTC month. A
 limit of zero pauses new requests. The key is stored with Inkstack's encrypted
 credentials and is never returned by the admin API.

@@ -6,8 +6,8 @@ import { fetchProviderData } from '../generation/providersRunner.js';
 import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from '../types/aiImages.js';
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
-import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, matchLayoutSuffix, previousPromptIndex, recordPreparationError, type ImageKey } from './imageState.js';
+import { aiCredentialVersion, getAiConnection, readAiApiKey } from './connections.js';
+import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, matchLayoutSuffix, previousPromptIndex, recordPreparationError, releaseRejectedCredential, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
@@ -32,6 +32,7 @@ interface ResolveOptions {
   manual?: boolean;
   deferUpcoming?: (prepare: () => Promise<void>) => void;
   referenceSources?: Map<string, Source>;
+  renderCalendarDeadline?: AbortSignal;
 }
 
 export function isCompositeSource(source: Source) {
@@ -139,12 +140,21 @@ function eventDay(event: CalendarEvent, timezone?: string) {
   if (Number.isFinite(instant.getTime())) return localDay(instant, timezone);
 }
 
-async function eventWindow(rule: RotationConfig['events'][number], day: string,
-  timezone: string | undefined, signal?: AbortSignal) {
-  const data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar', !signal), signal);
+async function eventWindow(rule: RotationConfig['events'][number], day: string, options: ResolveOptions) {
+  let data: ContextResult;
+  if (options.work) {
+    options.work.throwIfAborted();
+    data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar'), options.work);
+  } else {
+    data = await contextData(rule.calendarSourceId, 'calendar', true);
+    if (!data && options.renderCalendarDeadline && !options.renderCalendarDeadline.aborted) {
+      data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar'), options.renderCalendarDeadline)
+        .catch(() => null);
+    }
+  }
   const title = rule.title.toLowerCase();
   const event = Array.isArray(data) && data.find(item =>
-    item.title.trim().toLowerCase() === title && eventDay(item, timezone) === day);
+    item.title.trim().toLowerCase() === title && eventDay(item, options.timezone) === day);
   return event ? { event, key: 'event:' + JSON.stringify([rule.calendarSourceId, event.uid, event.title, event.start]) } : undefined;
 }
 
@@ -152,7 +162,7 @@ async function matchingOverride(config: RotationConfig, day: string, options: Re
   for (const rule of config.events) {
     const target = available(rule.imageSourceId, 'image');
     if (!target) continue;
-    const window = await eventWindow(rule, day, options.timezone, options.work);
+    const window = await eventWindow(rule, day, options);
     if (window) return { target, window };
   }
 }
@@ -289,6 +299,9 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   }
   const connection = getAiConnection(config.connectionId);
   if (!connection) throw new ImageRequestError('The AI connection is unavailable');
+  if (row?.rejected_credential === aiCredentialVersion(connection)) {
+    throw new ImageRequestError(row.error ?? 'OpenAI rejected the saved key. Update it and try again.');
+  }
   if (!hasAvailableRequests(connection.id, connection.monthly_limit)) {
     throw new ImageRequestError('The AI connection has reached its monthly request limit');
   }
@@ -355,6 +368,11 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
     finishImage(key, png);
     return png;
   } catch (error) {
+    if (error instanceof ImageRequestError && error.status === 401) {
+      const message = 'OpenAI rejected the saved key (HTTP 401). Update it and try again.';
+      releaseRejectedCredential(key, connection.id, month, aiCredentialVersion(connection), message);
+      throw new ImageRequestError(message, 401);
+    }
     const message = signal.aborted ? 'The AI request for this period was interrupted'
       : error instanceof ImageRequestError ? error.message : 'Could not save the generated image';
     finishImage(key, message);
@@ -386,5 +404,7 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming']) {
-  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), work, manual, deferUpcoming });
+  const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(),
+    work, manual, deferUpcoming, renderCalendarDeadline });
 }

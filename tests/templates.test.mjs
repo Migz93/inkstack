@@ -300,3 +300,19 @@ test('Hub lays photo pairs across the short side and fits a single remaining pho
   assert.deepEqual(await photos.boundingBox(), { x: 0, y: 0, width: 480, height: 800 });
   assert.equal(await photos.evaluate(photo => getComputedStyle(photo).objectFit), 'contain');
 });
+
+
+test('Full Frame honors the chosen fit even when the source prefers contain', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
+  const html = await readFile('src/templates/full_frame/full_frame.html', 'utf8');
+  for (const [imageFit, expected] of [['fill', 'cover'], ['fit', 'contain']]) {
+    const setup = `<script>
+      window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: 'data:image/png;base64,AA==' }], fit: 'contain' } };
+      window.__INKSTACK_SETTINGS__ = { imageFit: ${JSON.stringify(imageFit)} };
+    </script>`;
+    await page.setContent(html.replace('</head>', setup + '</head>'));
+    assert.equal(await page.locator('img').evaluate(image => getComputedStyle(image).objectFit), expected);
+  }
+});

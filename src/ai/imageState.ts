@@ -1,6 +1,6 @@
 import type { PhotoSelectionRequest } from '../types.js';
 import { getDb } from '../db/db.js';
-import { getAiConnection, usageMonth } from './connections.js';
+import { aiCredentialVersion, getAiConnection, usageMonth } from './connections.js';
 
 export interface ImageKey {
   rootId: string;
@@ -16,31 +16,37 @@ interface ImageRow {
   ready: 0 | 1;
   png: Buffer | null;
   error: string | null;
+  rejected_credential: string | null;
 }
 
 const matchingSource = 'root_id = @rootId AND source_id = @sourceId AND orientation = @orientation';
 const matchingWindow = matchingSource + ' AND window = @window';
 const interrupted = 'The AI request for this period was interrupted';
 export const matchLayoutSuffix = ':match_screen';
+const matchingLayout = '(substr(window, -length(@layoutSuffix)) = @layoutSuffix) = @matchLayout';
+
+function layoutParams(key: ImageKey) {
+  return { ...key, layoutSuffix: matchLayoutSuffix, matchLayout: Number(key.window.endsWith(matchLayoutSuffix)) };
+}
 
 export function imageState(key: ImageKey) {
-  return getDb().prepare(`SELECT attempted, ready, png, error FROM ai_image_attempts WHERE ${matchingWindow}`)
+  return getDb().prepare(`SELECT attempted, ready, png, error, rejected_credential FROM ai_image_attempts WHERE ${matchingWindow}`)
     .get(key) as ImageRow | undefined;
 }
 
 export function fallbackImage(key: ImageKey) {
   return getDb().prepare(`SELECT png FROM ai_image_attempts WHERE ${matchingSource}
     AND is_event = 0 AND requested_at <= @requestedAt AND png IS NOT NULL
-    AND (substr(window, -length(@layoutSuffix)) = @layoutSuffix) = @matchLayout
-    ORDER BY requested_at DESC, id DESC LIMIT 1`)
-    .get({ ...key, layoutSuffix: matchLayoutSuffix, matchLayout: Number(key.window.endsWith(matchLayoutSuffix)) }) as
+    AND ${matchingLayout}
+    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(layoutParams(key)) as
     { png: Buffer } | undefined;
 }
 
 export function previousPromptIndex(key: ImageKey) {
   const row = getDb().prepare(`SELECT prompt_index FROM ai_image_attempts WHERE ${matchingSource}
     AND is_event = @isEvent AND requested_at <= @requestedAt AND window <> @window AND prompt_index IS NOT NULL
-    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(key) as { prompt_index: number } | undefined;
+    AND ${matchingLayout}
+    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(layoutParams(key)) as { prompt_index: number } | undefined;
   return row?.prompt_index;
 }
 
@@ -68,15 +74,28 @@ export function claimImage(key: ImageKey, promptIndex: number, connectionId: str
       VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, 1, @promptIndex)
       ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE SET
         attempted = 1, requested_at = excluded.requested_at, prompt_index = excluded.prompt_index,
-        error = NULL, updated_at = CURRENT_TIMESTAMP
-      WHERE ai_image_attempts.attempted = 0
-    `).run({ ...key, promptIndex });
+        error = NULL, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE ai_image_attempts.attempted = 0 AND ai_image_attempts.rejected_credential IS NOT @credential
+    `).run({ ...key, promptIndex, credential: aiCredentialVersion(connection) });
     if (!claim.changes) return false;
     db.prepare(`
       INSERT INTO ai_usage (connection_id, month, requests) VALUES (?, ?, 1)
       ON CONFLICT(connection_id, month) DO UPDATE SET requests = requests + 1
     `).run(connection.id, month);
     return month;
+  }).immediate();
+}
+
+export function releaseRejectedCredential(key: ImageKey, connectionId: string, month: string, credential: string, error: string) {
+  const db = getDb();
+  db.transaction(() => {
+    const released = db.prepare(`UPDATE ai_image_attempts SET attempted = 0, prompt_index = NULL, error = @error,
+      rejected_credential = @credential, updated_at = CURRENT_TIMESTAMP
+      WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, credential, error });
+    if (released.changes) {
+      db.prepare('UPDATE ai_usage SET requests = requests - 1 WHERE connection_id = ? AND month = ? AND requests > 0')
+        .run(connectionId, month);
+    }
   }).immediate();
 }
 

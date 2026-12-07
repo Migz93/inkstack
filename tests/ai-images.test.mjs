@@ -15,7 +15,22 @@ function coloredPng(width, height, color) {
 
 test('AI rotation, edits, context, limits and Full Frame work together without contacting OpenAI', { timeout: 45_000 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'inkstack-ai-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  let browser;
+  let server;
+  let closeDatabase;
+  let shutdownPlaywright;
+  const intervals = [];
+  t.after(async () => {
+    try {
+      await browser?.close();
+      if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+      intervals.forEach(clearInterval);
+      await shutdownPlaywright?.();
+    } finally {
+      closeDatabase?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
   const workspace = process.cwd();
   process.env.APP_DIR = root;
   await Promise.all([
@@ -33,7 +48,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     writeFile(path.join(root, 'photos', 'b.png'), coloredPng(40, 20, [0, 0, 255])),
   ]);
 
-  const { initializeDatabase, runMigrations, getDb, closeDatabase } = await import('../dist/db/db.js');
+  const { initializeDatabase, runMigrations, getDb, closeDatabase: closeDb } = await import('../dist/db/db.js');
   const { discoverPlugins } = await import('../dist/plugins/discover.js');
   const { registerProviderPlugin, registerTemplatePlugin } = await import('../dist/plugins/registry.js');
   const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
@@ -43,12 +58,12 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
   const { resolveImageSource, photoSelection } = await import('../dist/ai/imageSources.js');
   const { generateScreen } = await import('../dist/generation/generateScreen.js');
-  const { renderScreen, shutdownPlaywright } = await import('../dist/render/playwright.js');
+  const { renderScreen, shutdownPlaywright: stopRenderer } = await import('../dist/render/playwright.js');
   const { ensureDirectories } = await import('../dist/storage/paths.js');
   await ensureDirectories();
   initializeDatabase();
-  t.after(closeDatabase);
-  t.after(shutdownPlaywright);
+  closeDatabase = closeDb;
+  shutdownPlaywright = stopRenderer;
   runMigrations();
   await discoverPlugins();
 
@@ -116,12 +131,14 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   let rejectImage = false;
   let failCatalog = false;
   let brokenStream = false;
+  let rejectCredential = false;
   const referencesSent = [];
   let holdImage;
   let imageStarted;
   let editPrompt = "Paint Alex's birthday in Fog.";
   const requests = t.mock.fn(async (url, options) => {
-    assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
+    assert(['Bearer synthetic-ai-key', 'Bearer corrected-fixture-key'].includes(options.headers.Authorization));
+    if (rejectCredential) return new Response('', { status: 401 });
     if (url.endsWith('/edits')) {
       const form = options.body;
       assert.equal(form.get('size'), '1024x1536');
@@ -252,7 +269,6 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await symlink(path.join(workspace, 'ui'), path.join(root, 'ui'));
   // The session store starts a cleanup interval without a stop API.
   const setInterval = globalThis.setInterval;
-  const intervals = [];
   const trackInterval = t.mock.method(globalThis, 'setInterval', (...args) => {
     const timer = setInterval(...args);
     intervals.push(timer);
@@ -264,12 +280,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   } finally {
     trackInterval.mock.restore();
   }
-  t.after(() => intervals.forEach(clearInterval));
-  const server = app.listen(0, '127.0.0.1');
+  server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  browser = await chromium.launch();
   const page = await browser.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto('http://127.0.0.1:' + server.address().port);
@@ -415,6 +428,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal((await resolve(eventRotation, day)).imageDataUrl, asDataUrl(png));
   }
   assert.equal(requests.mock.callCount(), 8, 'interleaved events each use exactly one image request');
+  const { resolveImageSource: coldResolve } = await import('../dist/ai/imageSources.js?cold-render-fixture');
+  const coldImage = await coldResolve(eventRotation, portrait, tomorrow, 'Europe/London');
+  assert.equal(coldImage.imageDataUrl, asDataUrl(blueEvent), 'a cold render finds the saved event image without dispatch');
+  assert.equal(requests.mock.callCount(), 8);
   assert.equal(listAiConnections().find(item => item.id === eventConnection.id).requestsThisMonth, 2);
 
   const abortRemix = createSource({ name: 'Interrupted remix', providerId: 'ai_photo_remix', category: 'image',
@@ -517,7 +534,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('button', { name: 'Save connection' }).click();
   await refreshError.waitFor({ state: 'detached' });
 
-  const { claimImage, finishImage, fallbackImage, recentImageAttempt, recordPreparationError } =
+  const { claimImage, finishImage, fallbackImage, previousPromptIndex, recentImageAttempt, recordPreparationError } =
     await import('../dist/ai/imageState.js');
   const regularKey = { rootId: art.id, sourceId: art.id, orientation: 'landscape', isEvent: 0 };
   const earlier = { ...regularKey, window: 'test-earlier', requestedAt: today.getTime() };
@@ -529,8 +546,11 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   finishImage(earlier, firstImage);
   assert.equal(claimImage(newer, 0, eventConnection.id), false);
   assert.deepEqual(fallbackImage(newer).png, green, 'late older results cannot replace the newest image');
-  const otherOrientation = { ...newer, orientation: 'square', window: 'test-diagnostic' };
-  recordPreparationError(otherOrientation, 'most recent diagnostic');
+  const oldDiagnostic = { ...earlier, orientation: 'square', window: 'test-old-diagnostic' };
+  const otherOrientation = { ...newer, orientation: 'square', window: 'test-new-diagnostic' };
+  recordPreparationError(oldDiagnostic, 'old diagnostic');
+  recordPreparationError(otherOrientation, 'newer request');
+  recordPreparationError(oldDiagnostic, 'most recent diagnostic');
   getDb().prepare("UPDATE ai_image_attempts SET updated_at = '2026-12-07 12:00:00' WHERE source_id = ?").run(art.id);
   assert.equal(recentImageAttempt(art.id).error, 'most recent diagnostic', 'same-second writes retain their update order');
 
@@ -767,5 +787,31 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     stopImageScheduler();
     await waitForImageScheduler();
   }
+
+
+  const retriedConnection = saveAiConnection({ ...connectionConfig, name: 'Rejected key fixture', monthlyLimit: 1 });
+  const retriedArt = artwork('Rejected provider key', retriedConnection.id, 'Draw today.');
+  const prepareRetriedArt = () => resolveImageSource(retriedArt, portrait, today, 'Europe/London',
+    new AbortController().signal, true);
+  const beforeRejection = requests.mock.callCount();
+  rejectCredential = true;
+  try {
+    await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
+    await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
+    assert.equal(requests.mock.callCount(), beforeRejection + 1, 'the same rejected key does not retry on every poll');
+    assert.equal(listAiConnections().find(item => item.id === retriedConnection.id).requestsThisMonth, 0);
+  } finally {
+    rejectCredential = false;
+  }
+  saveAiConnection({ ...connectionConfig, name: retriedConnection.name, apiKey: 'corrected-fixture-key', monthlyLimit: 1 },
+    getAiConnection(retriedConnection.id));
+  assert.match((await prepareRetriedArt()).imageDataUrl, /^data:image\/png;base64,/);
+  assert.equal(requests.mock.callCount(), beforeRejection + 2, 'a corrected key can retry despite the one-request limit');
+
+  const layoutHistory = { rootId: layoutRemix.id, sourceId: layoutRemix.id, orientation: 'square', isEvent: 0 };
+  assert(claimImage({ ...layoutHistory, window: 'fixture-smart', requestedAt: today.getTime() }, 0, providerConnection.id));
+  assert(claimImage({ ...layoutHistory, window: 'fixture-match:match_screen', requestedAt: today.getTime() + 1 }, 1, providerConnection.id));
+  assert.equal(previousPromptIndex({ ...layoutHistory, window: 'fixture-next', requestedAt: tomorrow.getTime() }), 0);
+  assert.equal(previousPromptIndex({ ...layoutHistory, window: 'fixture-next:match_screen', requestedAt: tomorrow.getTime() }), 1);
 
 });

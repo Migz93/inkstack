@@ -7,7 +7,11 @@ import type { ImageData, PhotoSelectionRequest } from '../types.js';
 const maxOutputBytes = 12 * 1024 * 1024;
 const maxReferenceBytes = 32 * 1024 * 1024;
 
-export class ImageRequestError extends Error {}
+export class ImageRequestError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
 
 async function referenceBytes(photo: ImageData) {
   if ('imageLocalPath' in photo) {
@@ -74,8 +78,8 @@ export async function requestOpenAiImage({ connection, apiKey, prompt, orientati
     throw new ImageRequestError('Could not complete the OpenAI image request');
   }
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new ImageRequestError('OpenAI image request failed (HTTP ' + response.status + ')');
+    await response.body?.cancel().catch(() => {});
+    throw new ImageRequestError('OpenAI image request failed (HTTP ' + response.status + ')', response.status);
   }
   const reader = response.body?.getReader();
   if (!reader) throw new ImageRequestError('OpenAI returned no image');

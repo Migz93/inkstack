@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getDb } from '../db/db.js';
 import { openAiApiKey, sealAiApiKey } from '../storage/sourceSecrets.js';
 import type { AiConnection } from '../types/aiImages.js';
@@ -14,6 +14,10 @@ export function usageMonth(date = new Date()) {
 
 export function getAiConnection(id: string) {
   return getDb().prepare('SELECT * FROM ai_connections WHERE id = ?').get(id) as ConnectionRow | undefined;
+}
+
+export function aiCredentialVersion(connection: ConnectionRow) {
+  return createHash('sha256').update(connection.api_key).digest('hex');
 }
 
 export function readAiApiKey(connection: ConnectionRow) {

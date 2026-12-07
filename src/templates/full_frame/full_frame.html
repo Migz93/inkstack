@@ -23,7 +23,7 @@
     if (!images.length) throw new Error('No displayable image');
     const frame = document.getElementById('photos');
     frame.classList.toggle('pair', images.length === 2);
-    frame.classList.toggle('contain', data.fit === 'contain' || window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
+    frame.classList.toggle('contain', window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
     for (const source of images) {
       const image = document.createElement('img');
       image.alt = '';
