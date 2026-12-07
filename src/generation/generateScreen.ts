@@ -74,6 +74,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
   const builtIn = getTemplatePlugin(screen.templateId)?.isBuiltIn;
   const isBuiltInHub = builtIn && screen.templateId === 'hub';
   const supportsPhotoSelection = builtIn && (isBuiltInHub || screen.templateId === 'full_frame');
+  const screenSelection = photoSelection(screen);
   const links = getScreenSourceLinks(screen.id);
   const hubSources = new Map<string, string>();
   const warnings = new Map<string, string>();
@@ -90,24 +91,24 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
       const failed = preparationFailures.find(item => item.slotId === slot.slotId &&
-        item.sourceId === source.id && item.sourceUpdatedAt === source.updatedAt);
+        item.sourceId === source.id && item.sourceUpdatedAt === source.updatedAt && item.templateId === screen.templateId &&
+        item.orientation === screenSelection.orientation && item.mode === screenSelection.mode);
       if (failed) {
         preparationError ??= failed.message;
         warnings.set(slot.slotId, failed.message);
       }
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
       const composite = slot.category === 'image' && isCompositeSource(source);
-      const selection = slot.slotId === 'image' && supportsPhotoSelection ? photoSelection(screen) : undefined;
+      const selection = slot.slotId === 'image' && supportsPhotoSelection ? screenSelection : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
         // A required manual remix must be ready even if the screen changed after preparation.
         let result;
         if (composite) {
-          const imageSelection = selection ?? photoSelection(screen);
           const timezone = resolveAppTimezone(getSettings());
           const photo = slot.min > 0 && (requirePreparedImages || failed)
-            ? await resolvePreparedImage(source, imageSelection, now, timezone, { keepFailedOverride: !!failed })
-            : await resolveImageSource(source, imageSelection, now, timezone);
+            ? await resolvePreparedImage(source, screenSelection, now, timezone, { keepFailedOverride: !!failed })
+            : await resolveImageSource(source, screenSelection, now, timezone);
           result = !selection && photo && 'photos' in photo ? photo.photos[0] : photo;
         } else {
           result = await fetchProviderData(source, { forecast, photoSelection: selection });

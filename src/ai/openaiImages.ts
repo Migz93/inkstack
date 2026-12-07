@@ -1,6 +1,8 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
 import { imageSize } from 'image-size';
+import { PNG } from 'pngjs';
 import { openAiImageSizes, type AiConnection } from '../types/aiImages.js';
 import type { ImageData, PhotoSelectionRequest } from '../types.js';
 
@@ -48,6 +50,37 @@ export async function prepareReference(photo: ImageData, signal?: AbortSignal): 
     throw new ImageRequestError('OpenAI photo remix requires a PNG, JPEG or WebP reference');
   }
   return new Blob([new Uint8Array(bytes)], { type: type === 'jpg' ? 'image/jpeg' : 'image/' + type });
+}
+
+function validatePng(png: Buffer) {
+  const { type, width, height } = imageSize(png);
+  if (type !== 'png' || !width || !height || width > 3840 || height > 3840 || width * height > 8_294_400) return false;
+  if (png.length < 33 || png.readUInt32BE(8) !== 13 || png.toString('latin1', 12, 16) !== 'IHDR') return false;
+  const interlaced = png[28] === 1;
+  const compressed: Buffer[] = [];
+  let hasData = false;
+  let complete = false;
+  for (let start = 33; start + 12 <= png.length;) {
+    const length = png.readUInt32BE(start);
+    const end = start + 8 + length;
+    if (end + 4 > png.length) return false;
+    const chunk = png.toString('latin1', start + 4, start + 8);
+    if (chunk === 'IHDR') return false;
+    if (chunk === 'IDAT') {
+      hasData = true;
+      if (interlaced) compressed.push(png.subarray(start + 8, end));
+    }
+    if (chunk === 'IEND') {
+      complete = length === 0 && end + 4 === png.length;
+      break;
+    }
+    start = end + 4;
+  }
+  if (!hasData || !complete) return false;
+  // pngjs bounds normal scanlines, but its interlaced decoder inflates without a cap.
+  if (interlaced) inflateSync(Buffer.concat(compressed), { maxOutputLength: width * height * 8 + height * 7 });
+  PNG.sync.read(png);
+  return true;
 }
 
 interface ImageRequest {
@@ -108,11 +141,7 @@ export async function requestOpenAiImage({ connection, apiKey, prompt, orientati
     const encoded = result?.data?.[0]?.b64_json;
     if (typeof encoded === 'string') {
       const png = Buffer.from(encoded, 'base64');
-      if (png.length <= maxOutputBytes) {
-        const size = imageSize(png);
-        if (size.type === 'png' && size.width <= 3840 && size.height <= 3840 &&
-          size.width * size.height <= 8_294_400) return { png, usage: result.usage as unknown };
-      }
+      if (png.length <= maxOutputBytes && validatePng(png)) return { png, usage: result.usage as unknown };
     }
   } catch (error) {
     if (error instanceof ImageRequestError) throw error;

@@ -25,6 +25,9 @@ export interface ImagePreparationFailure {
   slotId: string;
   sourceId: string;
   sourceUpdatedAt: string;
+  templateId: string;
+  orientation: PhotoSelectionRequest['orientation'];
+  mode: PhotoSelectionRequest['mode'];
   message: string;
 }
 
@@ -65,11 +68,13 @@ export async function prepareManualScreenImages(screen: Screen, now: Date, shoul
     };
     if (!canDispatch()) continue;
     try {
-      await resolveImageSource(source, selection, now, timezone, signal, true, undefined, canDispatch);
+      await resolveImageSource(source, selection, now, timezone, signal, true, undefined, canDispatch,
+        { dispatchClock: () => new Date() });
     } catch (error) {
       signal.throwIfAborted();
       if (!canDispatch()) continue;
       failures.push({ slotId, sourceId: source.id, sourceUpdatedAt: source.updatedAt,
+        templateId: screen.templateId, orientation: selection.orientation, mode: selection.mode,
         message: error instanceof ImageRequestError ? error.message : 'Could not prepare the AI image' });
     }
   }
@@ -131,7 +136,8 @@ async function prepareImages(signal: AbortSignal) {
     if (!canDispatch()) return;
     try {
       await resolveImageSource(source, selection, new Date(), timezone, signal, false,
-        prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch, { readinessOnly: true });
+        prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch,
+        { readinessOnly: true, dispatchClock: () => new Date() });
     } catch {
       warn(source.id);
     }

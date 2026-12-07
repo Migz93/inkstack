@@ -15,6 +15,25 @@ function coloredPng(width, height, color) {
   return PNG.sync.write(png);
 }
 
+test('OpenAI rejects a header-only PNG before treating the response as an image', async t => {
+  const { requestOpenAiImage } = await import('../dist/ai/openaiImages.js');
+  const png = coloredPng(40, 60, [0, 255, 0]);
+  let responseBytes = png.subarray(0, 33);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ b64_json: responseBytes.toString('base64') }] }));
+  const options = { connection: { model: 'gpt-image-2.6-flare', quality: 'medium' }, apiKey: 'fixture-key',
+    prompt: 'Draw today.', orientation: 'portrait', signal: new AbortController().signal };
+  await assert.rejects(requestOpenAiImage(options), /did not return a supported PNG/);
+  responseBytes = png;
+  assert.deepEqual((await requestOpenAiImage(options)).png, png);
+});
+
+test('bare and dated OpenAI model IDs share their image quality options', async () => {
+  const { qualitiesForImageModel } = await import('../dist/types/aiImages.js');
+  assert.deepEqual(qualitiesForImageModel('gpt-image-2.6'), qualitiesForImageModel('gpt-image-2.6-2026-09-08'));
+  assert(qualitiesForImageModel('gpt-image-2.6').includes('max'));
+  assert(!qualitiesForImageModel('gpt-image-2.60').includes('max'));
+});
+
 test('image cost uses the reported image output tokens when OpenAI returns a breakdown', async () => {
   const { openAiImageCost } = await import('../dist/ai/openaiPricing.js');
   const rates = { textInput: 5, imageInput: 8, imageOutput: 30 };
@@ -468,7 +487,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   imageStarted = backendStarted.resolve;
   const scheduled = resolveImageSource(waitingRemix, portrait, new Date(), undefined, new AbortController().signal);
   try {
-    await backendStarted.promise;
+    await Promise.race([backendStarted.promise, scheduled.then(() => assert.fail('Scheduled remix finished before the provider started'))]);
     await page.goto(new URL('/devices/' + device.id, page.url()).href);
     await page.getByRole('button', { name: 'Generate screen: Full Frame' }).click();
     await page.getByText('Generating image…', { exact: true }).waitFor();
@@ -617,6 +636,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(failedOverride.success, false);
   assert.match(failedOverride.error, /monthly request limit/);
   assert.deepEqual(await readFile(framed.outputPath), published, 'manual override failure preserves the published image');
+  const reoriented = await generateScreen(device, { ...screen, width: 60, height: 40 }, today, pausedFailures, true);
+  assert.equal(reoriented.success, true, 'a portrait failure does not block the landscape selection');
+  assert.deepEqual(reoriented.warnings, []);
   assert.equal((await generateScreen(device, screen, today)).success, true, 'scheduled rendering can still use its fallback');
   setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: limitedArtwork.id }]);
   const earlierFailures = await prepareManualScreenImages(screen, new Date());
@@ -1181,7 +1203,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     db.exec('DROP TRIGGER fixture_cost_write_failure');
   }
   const readyGuard = { slotId: 'image', sourceId: paidArtwork.id, sourceUpdatedAt: paidArtwork.updatedAt,
-    message: 'The original preparation was interrupted' };
+    templateId: guardScreen.templateId, ...photoSelection(guardScreen), message: 'The original preparation was interrupted' };
   setScreenSourceLinks(guardScreen.id, [{ slotId: 'image', sourceId: paidArtwork.id }]);
   const recoveredFrame = await generateScreen(device, guardScreen, today, [readyGuard]);
   assert.equal(recoveredFrame.success, true, recoveredFrame.error);
@@ -1384,6 +1406,29 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert((await replaced)?.imageDataUrl, 'manual generation starts work for the new prompt revision');
   });
   assert.equal(requests.mock.callCount(), beforeRevision + 1, 'only the current prompt revision dispatches');
+
+  const windowWeather = heldWeatherSource('Cadence boundary weather');
+  const windowConnection = saveAiConnection({ ...connectionConfig, name: 'Cadence boundary fixture' });
+  const windowArtwork = artwork('Hourly rotation artwork', windowConnection.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: windowWeather.id });
+  const hourlyRotation = createSource({ name: 'Hourly boundary rotation', providerId: 'image_rotation', category: 'image',
+    config: { cadence: { interval: 1, unit: 'hour' }, events: [], choices: [
+      { sourceId: windowArtwork.id, weight: 1 }, { sourceId: greenReference.id, weight: 0 },
+    ] } });
+  const beforeBoundary = requests.mock.callCount();
+  let liveTime = today;
+  const prepareWindow = () => resolveImageSource(hourlyRotation, portrait, liveTime, 'UTC', new AbortController().signal, true,
+    undefined, undefined, { dispatchClock: () => liveTime });
+  await holdWeather(async (entered, release) => {
+    const pending = prepareWindow();
+    await entered;
+    liveTime = new Date(today.getTime() + 3_600_000);
+    release();
+    await assert.rejects(pending, /changed during image preparation/);
+  });
+  assert.equal(requests.mock.callCount(), beforeBoundary, 'an expired regular window never consumes a request');
+  assert((await prepareWindow())?.imageDataUrl);
+  assert.equal(requests.mock.callCount(), beforeBoundary + 1, 'the new window can dispatch');
 
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {

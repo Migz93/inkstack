@@ -40,6 +40,7 @@ interface ResolveOptions {
   requirePrepared?: boolean;
   keepFailedOverride?: boolean;
   readinessOnly?: boolean;
+  dispatchClock?: () => Date;
   canDispatch?: () => boolean;
 }
 
@@ -245,7 +246,9 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
   const originalsOnly = options.requirePrepared && candidates[0] && !isCompositeSource(candidates[0]);
   const winningSourceId = candidates[0]?.id;
   const canDispatch = options.work && !options.needsPhoto
-    ? () => (options.canDispatch?.() ?? true) && chooseSource(config, source.id, key)[0]?.id === winningSourceId
+    ? () => (options.canDispatch?.() ?? true) &&
+      (!!event || !options.dispatchClock || windowKey(config.cadence, options.dispatchClock(), options.timezone) === key) &&
+      chooseSource(config, source.id, key)[0]?.id === winningSourceId
     : options.canDispatch;
   for (const candidate of candidates) {
     if (originalsOnly && isCompositeSource(candidate)) continue;
@@ -310,7 +313,9 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     [id, updatedAt, providerId, config]);
   const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window, revisions]);
   let pending = preparing.get(pendingKey);
-  const guard = options.canDispatch ?? allowDispatch;
+  const canDispatch = options.canDispatch ?? allowDispatch;
+  const guard = () => canDispatch() && (options.window !== undefined || !options.dispatchClock ||
+    windowKey(config.cadence, options.dispatchClock(), options.timezone) === window);
   if (!pending) {
     const guards = new Set([guard]);
     const shared = { ...options, canDispatch: () => [...guards].some(check => check()) };
@@ -469,10 +474,11 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
-  canDispatch?: ResolveOptions['canDispatch'], { readinessOnly = false } = {}) {
+  canDispatch?: ResolveOptions['canDispatch'],
+  { readinessOnly = false, dispatchClock }: { readinessOnly?: boolean; dispatchClock?: () => Date } = {}) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
-    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch, readinessOnly });
+    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch, readinessOnly, dispatchClock });
 }
 
 export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,

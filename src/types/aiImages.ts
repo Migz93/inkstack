@@ -9,7 +9,7 @@ export const imageQualities = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'] 
 export type ImageQuality = typeof imageQualities[number];
 
 export function qualitiesForImageModel(model: string): readonly ImageQuality[] {
-  return /^gpt-image-2\.[56]-/.test(model) ? imageQualities : ['low', 'medium', 'high', 'auto'];
+  return /^gpt-image-2\.[56](?:-|$)/.test(model) ? imageQualities : ['low', 'medium', 'high', 'auto'];
 }
 
 export const openAiImageSizes = { portrait: '1024x1536', landscape: '1536x1024', square: '1024x1024' } as const;
