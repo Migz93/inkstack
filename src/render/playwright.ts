@@ -84,10 +84,11 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     return readFile(path.join(template.path, 'index.html'), 'utf8');
   });
   const isHub = template.isBuiltIn && templateId === 'hub';
+  const supportsPhotoSelection = isHub || (template.isBuiltIn && templateId === 'full_frame');
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
     Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
       try {
-        if (data && !Array.isArray(data) && 'photos' in data) {
+        if (supportsPhotoSelection && slot === 'image' && data && !Array.isArray(data) && 'photos' in data) {
           return [slot, await embedPhotoSelection(data)];
         }
         return [slot, await embedImages(data)];

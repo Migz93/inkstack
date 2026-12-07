@@ -35,7 +35,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
   const { initializeDatabase, runMigrations, getDb, closeDatabase } = await import('../dist/db/db.js');
   const { discoverPlugins } = await import('../dist/plugins/discover.js');
-  const { registerProviderPlugin } = await import('../dist/plugins/registry.js');
+  const { registerProviderPlugin, registerTemplatePlugin } = await import('../dist/plugins/registry.js');
   const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
   const { createDevice } = await import('../dist/db/repos/devicesRepo.js');
   const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
@@ -43,7 +43,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
   const { resolveImageSource, photoSelection } = await import('../dist/ai/imageSources.js');
   const { generateScreen } = await import('../dist/generation/generateScreen.js');
-  const { shutdownPlaywright } = await import('../dist/render/playwright.js');
+  const { renderScreen, shutdownPlaywright } = await import('../dist/render/playwright.js');
   const { ensureDirectories } = await import('../dist/storage/paths.js');
   await ensureDirectories();
   initializeDatabase();
@@ -206,6 +206,15 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.notEqual(pixel(20, 15), pixel(20, 45), 'portrait shows two stacked originals');
   assert([pixel(20, 15), pixel(20, 45)].every(color => color === 'ff0000' || color === '0000ff'));
   assert.equal(photoSelection(screen).mode, 'smart');
+
+  const customTemplate = 'custom-photo';
+  await writeFile(path.join(fixture, customTemplate + '.html'), `<!doctype html><script>
+    if (window.__INKSTACK_DATA__.image.caption !== 'Keep this caption') throw new Error('Custom photo data was rewritten');
+  </script>`);
+  registerTemplatePlugin({ id: customTemplate, type: 'template', path: fixture, enabled: true,
+    isBuiltIn: false, manifest: { id: customTemplate, slots: [] } });
+  await renderScreen(customTemplate, { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
+    templateSettings: {}, sourceDataBySlot: { image: { photos: [], caption: 'Keep this caption' } } });
 
   const paused = updateSource(base.id, { enabled: false });
   assert.equal(paused.enabled, false);
