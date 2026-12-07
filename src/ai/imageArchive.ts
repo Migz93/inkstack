@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
 import { getDb } from '../db/db.js';
 import { atomicWriteFile } from '../storage/atomicWrite.js';
@@ -55,13 +56,19 @@ export async function maintainImageArchive(prune: boolean, signal: AbortSignal, 
     const params = { now, day: daysToMilliseconds };
     const candidates = db.prepare(`SELECT id FROM ai_image_archive WHERE ${expired}`).all(params) as { id: string }[];
     const eligible = db.prepare(`SELECT id, created_at FROM ai_image_archive WHERE id = @id AND ${expired}`);
-    for (const { id } of candidates) {
-      if (signal.aborted) return;
+    const remove = db.prepare('DELETE FROM ai_image_archive WHERE id = ?');
+    const pruneIfExpired = db.transaction((id: string) => {
       const image = eligible.get({ ...params, id }) as ArchiveImage | undefined;
-      if (!image) continue;
+      if (!image) return;
+      // Keep the expiry check and unlink together so a retention edit cannot intervene.
+      rmSync(imagePath(image), { force: true });
+      remove.run(id);
+    });
+    for (const { id } of candidates) {
+      await setImmediate();
+      if (signal.aborted) return;
       try {
-        await rm(imagePath(image), { force: true });
-        db.prepare('DELETE FROM ai_image_archive WHERE id = ?').run(id);
+        pruneIfExpired.immediate(id);
       } catch {
         failed = true;
       }

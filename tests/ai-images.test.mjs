@@ -1070,5 +1070,12 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(await fileFor(pendingArchive), undefined, 'expiry applies to existing files and survives connection removal');
   assert.equal(await fileFor(archived.id), generatedFile, 'zero-day archives stay forever');
   assert.deepEqual(await readFile(path.join(archiveDir, 'leave-alone.png')), green);
+
+  const guardUpdate = { ...connectionConfig, name: guardConnection.name };
+  saveAiConnection({ ...guardUpdate, retentionDays: 1 }, getAiConnection(guardConnection.id));
+  const expiryInProgress = maintainImageArchive(true, archiveSignal, future);
+  saveAiConnection({ ...guardUpdate, retentionDays: 0 }, getAiConnection(guardConnection.id));
+  await expiryInProgress;
+  assert.equal(await fileFor(archived.id), generatedFile, 'cleanup rechecks a retention edit made after it starts');
   assert(fallbackImage({ ...newer, requestedAt: future }), 'archive expiry leaves the display cache alone');
 });
