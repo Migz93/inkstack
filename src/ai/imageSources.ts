@@ -202,7 +202,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     const selected = resolvePhoto(today.target, { ...options, window: today.window });
     current = options.work ? await selected : await selected.catch(() => undefined);
   }
-  if (!today || (!options.work && !current && !options.requirePrepared)) {
+  if (!today || (!options.work && !current)) {
     current = await resolveRotationChoice(source, config, options);
   }
   if (source.id === options.rootId) await prepareNextOverride(config, day, options);
@@ -241,12 +241,16 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
   const candidates = chooseSource(config, source.id, key);
   const window = options.window?.event ? options.window : { key: [options.window?.key, source.id, key].filter(Boolean).join('/') };
   const originalsOnly = options.requirePrepared && candidates[0] && !isCompositeSource(candidates[0]);
+  const winningSourceId = candidates[0]?.id;
+  const canDispatch = options.work && !options.needsPhoto
+    ? () => (options.canDispatch?.() ?? true) && chooseSource(config, source.id, key)[0]?.id === winningSourceId
+    : options.canDispatch;
   for (const candidate of candidates) {
     if (originalsOnly && isCompositeSource(candidate)) continue;
     // The worker visits only the winning source. Display may fall back.
     if (options.work && !options.needsPhoto && !isCompositeSource(candidate)) return;
     try {
-      const photo = await resolvePhoto(candidate, { ...options, now, window });
+      const photo = await resolvePhoto(candidate, { ...options, now, window, canDispatch });
       if (photo || (options.work && !options.needsPhoto)) return photo;
     } catch (error) {
       if (options.work) throw error;

@@ -96,7 +96,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
   const { getAiConnection, listAiConnections, saveAiConnection } = await import('../dist/ai/connections.js');
   const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
-  const { resolveImageSource, photoSelection } = await import('../dist/ai/imageSources.js');
+  const { resolveImageSource, resolvePreparedImage, photoSelection } = await import('../dist/ai/imageSources.js');
   const { generateScreen } = await import('../dist/generation/generateScreen.js');
   const { renderScreen, shutdownPlaywright: stopRenderer } = await import('../dist/render/playwright.js');
   const { ensureDirectories } = await import('../dist/storage/paths.js');
@@ -533,6 +533,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     config: { ...configForAi, connectionId: eventConnection.id } });
   const eventRotation = createSource({ name: 'Two-event rotation', providerId: 'image_rotation', category: 'image',
     config: { ...rotation.config, events: [{ calendarSourceId: twoEvents.id, title: "Alex's birthday", imageSourceId: eventArtwork.id }] } });
+  const pendingOverride = await resolvePreparedImage(eventRotation, portrait, today, 'Europe/London');
+  assert(pendingOverride?.photos?.length, 'prepared reads can fall back to the weighted original while an override is empty');
   const dueAfterToday = [];
   const scheduledToday = await resolveImageSource(eventRotation, portrait, today, 'Europe/London',
     new AbortController().signal, false, prepare => dueAfterToday.push(prepare));
@@ -994,6 +996,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const prepareRetriedArt = () => resolveImageSource(retriedArt, portrait, today, 'Europe/London',
     new AbortController().signal, true);
   const beforeRejection = requests.mock.callCount();
+  const { aiConnectionInput } = await import('../dist/ai/config.js');
+  const { sealAiApiKey } = await import('../dist/storage/sourceSecrets.js');
+  const invalidKey = 'synthetic\nfixture-key';
+  assert.equal(aiConnectionInput.safeParse({ ...connectionConfig, apiKey: invalidKey }).success, false);
+  const storedKey = JSON.stringify(sealAiApiKey(retriedConnection.id, invalidKey));
+  getDb().prepare('UPDATE ai_connections SET api_key = ? WHERE id = ?').run(storedKey, retriedConnection.id);
+  await assert.rejects(prepareRetriedArt(), /saved key/);
+  assert.equal(requests.mock.callCount(), beforeRejection, 'an invalid saved key never sends traffic');
+  assert.equal(listAiConnections().find(item => item.id === retriedConnection.id).requestsThisMonth, 0);
+  saveAiConnection({ ...connectionConfig, name: retriedConnection.name, monthlyLimit: 1 }, getAiConnection(retriedConnection.id));
   rejectCredential = true;
   try {
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
@@ -1063,6 +1075,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const smartCentre = (Math.floor(smartPixels.height / 2) * smartPixels.width + Math.floor(smartPixels.width / 2)) * 4;
   assert.deepEqual([...smartPixels.data.subarray(0, 3)], [255, 255, 255], 'Smart keeps the margins around a lone off-orientation photo');
   assert.deepEqual([...smartPixels.data.subarray(smartCentre, smartCentre + 3)], [255, 0, 0], 'Smart displays the selected photo');
+  assert.deepEqual((await renderSmart(landscapePhoto)).imageBuffer, smartFrame.imageBuffer,
+    'Smart contains a lone off-orientation image without a provider hint');
   const survivingFrame = await renderSmart({ photos: [brokenPhoto, landscapePhoto] });
   assert.deepEqual(PNG.sync.read(survivingFrame.imageBuffer).data, smartPixels.data,
     'Smart drops a failed photo and gives the remaining image the whole frame');
@@ -1293,6 +1307,30 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       delete globalThis.inkstackFixtureHoldWeather;
     }
   }
+  const switchWeather = heldWeatherSource('Rotation winner weather');
+  const firstWinner = artwork('Initial rotation winner', coordinated.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: switchWeather.id });
+  const newWinner = artwork('New rotation winner', coordinated.id, 'Draw today.');
+  updateSource(newWinner.id, { enabled: false });
+  const switchingRotation = createSource({ name: 'Switching rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [] } });
+  const dayKey = 'day:1:' + Math.floor(today.getTime() / 86_400_000);
+  const newWinnerFirst = createHash('sha256').update(switchingRotation.id + ':' + dayKey).digest().readUInt32BE(0) < 2 ** 31;
+  const orderedChoices = newWinnerFirst ? [newWinner, firstWinner] : [firstWinner, newWinner];
+  const updatedRotation = updateSource(switchingRotation.id, { config: { ...switchingRotation.config,
+    choices: orderedChoices.map(source => ({ sourceId: source.id, weight: 1 })) } });
+  const beforeSwitch = requests.mock.callCount();
+  await holdWeather(async (entered, release) => {
+    const pending = resolveImageSource(updatedRotation, portrait, today, 'UTC', new AbortController().signal, true);
+    await entered;
+    updateSource(newWinner.id, { enabled: true });
+    release();
+    await assert.rejects(pending, /changed during image preparation/);
+  });
+  assert.equal(requests.mock.callCount(), beforeSwitch, 'an obsolete rotation winner never consumes a request');
+  assert((await resolveImageSource(updatedRotation, portrait, today, 'UTC', new AbortController().signal, true)).imageDataUrl);
+  assert.equal(requests.mock.callCount(), beforeSwitch + 1, 'the replacement winner can be prepared');
+
   const stuckReference = createSource({ name: 'Unresponsive reference photo', providerId: 'test_context',
     category: 'image', config: { holdWeather: true } });
   const timedRemix = createSource({ name: 'Timed remix', providerId: 'ai_photo_remix', category: 'image',
@@ -1381,7 +1419,6 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const firstEmptyDay = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 10, index + 1))).find(date =>
     createHash('sha256').update(originalRotation.id + ':day:1:' + date.getTime() / 86_400_000).digest().readUInt32BE(0) < 2 ** 31);
   assert(firstEmptyDay, 'fixture includes a day when the empty source is selected');
-  const { resolvePreparedImage } = await import('../dist/ai/imageSources.js');
   assert.equal((await resolvePreparedImage(originalRotation, portrait, firstEmptyDay, 'UTC')).imageDataUrl, asDataUrl(green));
 
 

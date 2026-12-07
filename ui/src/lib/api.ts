@@ -78,10 +78,9 @@ async function generate(path: string) {
     let job: { status: 'pending' | 'complete'; error?: string } | undefined;
     try {
       job = await withRequestTimeout(signal => fetchApi<typeof job>(statusPath, { cache: 'no-store', signal }),
-        Math.max(0, deadline - performance.now()));
+        Math.max(0, Math.min(10_000, deadline - performance.now())));
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'TimeoutError') break;
-      const transient = error instanceof TypeError ||
+      const transient = (error instanceof DOMException && error.name === 'TimeoutError') || error instanceof TypeError ||
         (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500));
       if (!transient) throw error;
     }

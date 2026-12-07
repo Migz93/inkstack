@@ -309,11 +309,18 @@ test('Full Frame honors the chosen fit even when the source prefers contain', as
   for (const [imageFit, expected] of [['auto', 'contain'], ['fill', 'cover'], ['fit', 'contain']]) {
     const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
     const setup = `<script>
-      window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: 'data:image/png;base64,AA==' }], fit: 'contain' } };
+      const canvas = document.createElement('canvas');
+      canvas.width = 60;
+      canvas.height = 40;
+      window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: canvas.toDataURL() }], fit: 'contain' } };
       window.__INKSTACK_SETTINGS__ = { imageFit: ${JSON.stringify(imageFit)} };
     </script>`;
     await page.setContent(html.replace('</head>', setup + '</head>'));
-    assert.equal(await page.locator('img').count(), 1);
-    assert.equal(await page.locator('img').evaluate(image => getComputedStyle(image).objectFit), expected);
+    const fit = await page.locator('img').evaluate(async image => {
+      await image.decode();
+      window.dispatchEvent(new Event('inkstack:layout-ready'));
+      return getComputedStyle(image).objectFit;
+    });
+    assert.equal(fit, expected);
   }
 });

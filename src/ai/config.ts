@@ -2,10 +2,13 @@ import { z } from 'zod';
 import { aiArtworkId, aiRemixId, imageRotationId, imageQualities, openAiImageModelId, qualitiesForImageModel } from '../types/aiImages.js';
 
 const id = z.string().min(1).max(128);
+const openAiApiKey = z.string().max(1024).refine(key => !/[^!-~]/.test(key), 'Enter a valid OpenAI API key');
+export const openAiApiKeyInput = z.string().trim().pipe(openAiApiKey).optional();
+export const storedOpenAiApiKey = openAiApiKey.refine(key => key.length > 0);
 export const aiConnectionInput = z.object({
   name: z.string().trim().min(1).max(100),
   provider: z.literal('openai'),
-  apiKey: z.string().trim().max(1024).optional(),
+  apiKey: openAiApiKeyInput,
   model: z.string().max(100).regex(openAiImageModelId),
   quality: z.enum(imageQualities),
   monthlyLimit: z.number().int().min(0).max(10000),

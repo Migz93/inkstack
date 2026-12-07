@@ -6,7 +6,7 @@ import { getOpenAiPriceCatalog } from '../../ai/openaiPricing.js';
 import { readResponseText } from '../../ai/remoteData.js';
 import { getAiCostDisplay } from '../../ai/currency.js';
 import { getSetting, setSetting } from '../../db/repos/settingsRepo.js';
-import { aiConnectionInput, artworkConfig } from '../../ai/config.js';
+import { aiConnectionInput, artworkConfig, openAiApiKeyInput } from '../../ai/config.js';
 import { deleteAiConnection, getAiConnection, listAiConnections, readAiApiKey, saveAiConnection } from '../../ai/connections.js';
 import { getAllSources } from '../../db/repos/sourcesRepo.js';
 import { aiArtworkId, aiCostCurrencies, aiRemixId, openAiImageModelId, type OpenAiPriceCatalog } from '../../types/aiImages.js';
@@ -16,7 +16,7 @@ export const aiGenerationRouter = Router();
 
 const modelLookup = z.object({
   connectionId: z.string().min(1).max(128).optional(),
-  apiKey: z.string().trim().max(1024).optional(),
+  apiKey: openAiApiKeyInput,
 });
 const modelList = z.object({ data: z.array(z.object({ id: z.string() })) });
 

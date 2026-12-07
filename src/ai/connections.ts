@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '../db/db.js';
 import { openAiApiKey, sealAiApiKey } from '../storage/sourceSecrets.js';
 import type { AiConnection } from '../types/aiImages.js';
-import type { AiConnectionInput } from './config.js';
+import { storedOpenAiApiKey, type AiConnectionInput } from './config.js';
 
 type ConnectionRow = Omit<AiConnection, 'monthlyLimit' | 'retentionDays' | 'requestsThisMonth' | 'estimatedCostUsd' | 'costedRequestsThisMonth'> & {
   api_key: string; monthly_limit: number; retention_days: number; credential_revision: string;
@@ -17,7 +17,10 @@ export function getAiConnection(id: string) {
 }
 
 export function readAiApiKey(connection: ConnectionRow) {
-  return openAiApiKey(connection.id, JSON.parse(connection.api_key));
+  const key = openAiApiKey(connection.id, JSON.parse(connection.api_key));
+  const parsed = storedOpenAiApiKey.safeParse(key);
+  if (!parsed.success) throw new Error('Invalid saved OpenAI API key');
+  return parsed.data;
 }
 
 function publicConnection(row: ConnectionRow): AiConnection {
