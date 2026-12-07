@@ -175,6 +175,14 @@ export function pruneImageAttempts() {
           AND (newer.requested_at, newer.id) > (older.requested_at, older.id)
       ))
     );
-    DELETE FROM ai_image_attempts WHERE attempted = 0 AND updated_at < datetime('now', '-7 days');
+    -- A cadence can last 365 days or hours. Allow two days for local timezone shifts.
+    DELETE FROM ai_image_attempts AS attempt WHERE attempted = 0 AND updated_at < datetime('now', '-7 days') AND (
+      rejected_credential IS NULL OR is_event = 1 OR
+      (dispatch_connection_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM ai_connections AS connection WHERE connection.id = attempt.dispatch_connection_id
+          AND connection.credential_revision = attempt.rejected_credential
+      )) OR updated_at < CASE WHEN window GLOB 'hour:*' OR window GLOB '*/hour:*'
+        THEN datetime('now', '-17 days') ELSE datetime('now', '-367 days') END
+    );
   `);
 }

@@ -61,7 +61,8 @@ iOS Safari and Android Chrome on a phone when validating mobile UI changes.
 | Suite | Coverage |
 |---|---|
 | [Application integration](tests/inkstack.test.mjs) | Admin setup, sources, fixed and smart generation, image links, combined history pagination, fonts, plugins and credentials |
-| [AI image sources](tests/ai-images.test.mjs) | Mocked generation and edits, context, calendar overrides, shared limits, Full Frame Smart layout and AI connection editing |
+| [AI image sources](tests/ai-images.test.mjs) | Mocked generation and edits, context, calendar overrides, shared limits, and AI connection editing |
+| [Full Frame](tests/full-frame.test.mjs) | Chromium rendering, Smart fallback and strict Match screen behavior |
 | [Mobile admin UI](tests/mobile-ui.test.mjs) | Touch navigation, account menu, setup, sign-in, device and screen editing, previews, tabs and source editing |
 | [Browser EE04 simulation](tests/inkstack.test.mjs) | Mocked flashing, USB setup, Wi-Fi retry, assignment, PNG delivery, telemetry, check-in history and unpairing |
 | [USB](tests/usb-firmware.test.mjs) and [hardware status](tests/hardware-status.test.mjs) | Serial timeouts, acknowledgements, port release, diagnostic redaction and connection status |

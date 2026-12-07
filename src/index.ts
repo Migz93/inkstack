@@ -2,6 +2,7 @@ import { createServer } from './server/server.js';
 import { closeDatabase, initializeDatabase, runMigrations } from './db/db.js';
 import { startImageScheduler, stopImageScheduler, waitForImageScheduler } from './ai/imageScheduler.js';
 import { settleInterruptedImages } from './ai/imageState.js';
+import { removeInterruptedArchiveWrites } from './ai/imageArchive.js';
 import { initializeScheduler, stopScheduler } from './scheduler/scheduler.js';
 import { discoverPlugins } from './plugins/discover.js';
 import { ensureDirectories } from './storage/paths.js';
@@ -25,6 +26,7 @@ async function main() {
   runMigrations();
   failInterruptedRuns();
   settleInterruptedImages();
+  await removeInterruptedArchiveWrites();
 
   // Discover plugins (providers and templates)
   console.log('🔌 Discovering plugins...');

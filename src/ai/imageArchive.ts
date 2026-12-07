@@ -1,4 +1,5 @@
 import { closeSync, fsyncSync, openSync, rmSync } from 'node:fs';
+import { opendir, unlink } from 'node:fs/promises';
 import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
 import { getDb } from '../db/db.js';
@@ -18,6 +19,27 @@ const expired = 'pending_png IS NULL AND retention_days > 0 AND created_at <= @n
 function imagePath(image: ArchiveImage) {
   const date = new Date(image.created_at).toISOString().replace(/[:.]/g, '-');
   return path.join(AI_IMAGES_DIR, date + '-' + image.id + '.png');
+}
+
+// Atomic archive writes use the final filename followed by a UUID and .tmp.
+const temporaryArchiveName = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-([0-9a-f]{32})\.png\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
+
+export async function removeInterruptedArchiveWrites() {
+  try {
+    const directory = await opendir(AI_IMAGES_DIR);
+    for await (const entry of directory) {
+      const match = entry.isFile() && temporaryArchiveName.exec(entry.name);
+      if (match && !writes.has(match[1])) {
+        await unlink(path.join(AI_IMAGES_DIR, entry.name)).catch(error => {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        });
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn('Could not remove temporary files from interrupted AI image archive writes');
+    }
+  }
 }
 
 export function queueImageArchive(png: Buffer, connectionId: string, retentionDays: number) {

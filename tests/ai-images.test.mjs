@@ -1012,7 +1012,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
 
   const retriedConnection = saveAiConnection({ ...connectionConfig, name: 'Rejected key fixture', monthlyLimit: 1 });
-  const retriedArt = artwork('Rejected provider key', retriedConnection.id, 'Draw today.');
+  const retriedArt = artwork('Rejected provider key', retriedConnection.id, 'Draw today.',
+    { cadence: { interval: 30, unit: 'day' } });
   const prepareRetriedArt = () => resolveImageSource(retriedArt, portrait, today, 'Europe/London',
     new AbortController().signal, true);
   const beforeRejection = requests.mock.callCount();
@@ -1030,6 +1031,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   try {
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
     const rejectedRevision = getAiConnection(retriedConnection.id).credential_revision;
+    getDb().prepare("UPDATE ai_image_attempts SET updated_at = datetime('now', '-8 days') WHERE source_id = ?").run(retriedArt.id);
+    pruneImageAttempts();
+    await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
+    assert.equal(requests.mock.callCount(), beforeRejection + 1, 'a long cadence keeps its active rejection after cache pruning');
     saveAiConnection({ ...connectionConfig, name: 'Renamed rejected key fixture', apiKey: undefined, monthlyLimit: 1 },
       getAiConnection(retriedConnection.id));
     assert.equal(getAiConnection(retriedConnection.id).credential_revision, rejectedRevision);
@@ -1082,41 +1087,6 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     timeouts.mock.restore();
     delete globalThis.inkstackFixtureHoldCalendar;
   }
-
-  const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
-  const brokenPhoto = { imageDataUrl: 'data:image/png;base64,AA==' };
-  const renderSmart = image => renderScreen('full_frame', {
-    device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
-    templateSettings: { photoLayout: 'smart' },
-    sourceDataBySlot: { image },
-  });
-  const smartFrame = await renderSmart({ photos: [landscapePhoto], fit: 'contain' });
-  const smartPixels = PNG.sync.read(smartFrame.imageBuffer);
-  const smartCentre = (Math.floor(smartPixels.height / 2) * smartPixels.width + Math.floor(smartPixels.width / 2)) * 4;
-  assert.deepEqual([...smartPixels.data.subarray(0, 3)], [255, 255, 255], 'Smart keeps the margins around a lone off-orientation photo');
-  assert.deepEqual([...smartPixels.data.subarray(smartCentre, smartCentre + 3)], [255, 0, 0], 'Smart displays the selected photo');
-  assert.deepEqual((await renderSmart(landscapePhoto)).imageBuffer, smartFrame.imageBuffer,
-    'Smart contains a lone off-orientation image without a provider hint');
-  const survivingFrame = await renderSmart({ photos: [brokenPhoto, landscapePhoto] });
-  assert.deepEqual(PNG.sync.read(survivingFrame.imageBuffer).data, smartPixels.data,
-    'Smart drops a failed photo and gives the remaining image the whole frame');
-  await assert.rejects(renderSmart({ photos: [brokenPhoto] }), error => error.cause?.message === 'No displayable image');
-  const matchFrame = (image, dimensions = screen) => renderScreen('full_frame', {
-    device, screen: dimensions, fontFamily: 'sans-serif', baseBodyFontPx: 16,
-    templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image } });
-  const portraitPhoto = { imageDataUrl: asDataUrl(green) };
-  const matchedFrame = await matchFrame({ photos: [landscapePhoto, portraitPhoto] });
-  const matchedPixels = PNG.sync.read(matchedFrame.imageBuffer);
-  assert.deepEqual([...matchedPixels.data.subarray(0, 3)], [0, 255, 0], 'Match screen picks one matching photo from a provider pair');
-  for (const image of [landscapePhoto, { photos: [landscapePhoto] }]) {
-    await assert.rejects(matchFrame(image), /No photos match this screen orientation/);
-  }
-  assert.deepEqual((await matchFrame(portraitPhoto)).imageBuffer, matchedFrame.imageBuffer);
-  const squarePhoto = { imageDataUrl: asDataUrl(coloredPng(40, 40, [0, 0, 255])) };
-  const squareFrame = await matchFrame({ photos: [brokenPhoto, squarePhoto] },
-    { ...screen, width: 40, height: 40 });
-  assert.deepEqual([...PNG.sync.read(squareFrame.imageBuffer).data.subarray(0, 3)], [0, 0, 255],
-    'Match screen skips an unreadable image before a valid square photo');
 
   const guardConnection = saveAiConnection({ ...connectionConfig, name: 'Manual generation guards', monthlyLimit: 5 });
   const capture = createSource({ name: 'Pending weather for relink', providerId: 'test_context', category: 'weather',
@@ -1230,7 +1200,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.match(generatedFile, /^\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-f0-9]{32}\.png$/);
   assert.deepEqual(await readFile(path.join(archiveDir, generatedFile)), green);
 
-  const { queueImageArchive, flushArchiveImage, maintainImageArchive } = await import('../dist/ai/imageArchive.js');
+  const { queueImageArchive, flushArchiveImage, maintainImageArchive, removeInterruptedArchiveWrites } =
+    await import('../dist/ai/imageArchive.js');
+  const interruptedFile = path.join(archiveDir, generatedFile + '.01234567-89ab-4def-8123-456789abcdef.tmp');
+  const unrelatedFile = path.join(archiveDir, 'unrelated.png.tmp');
+  await Promise.all([writeFile(interruptedFile, green), writeFile(unrelatedFile, blueEvent)]);
+  await removeInterruptedArchiveWrites();
+  await assert.rejects(readFile(interruptedFile), { code: 'ENOENT' });
+  assert.deepEqual(await readFile(unrelatedFile), blueEvent);
+  assert.deepEqual(await readFile(path.join(archiveDir, generatedFile)), green);
+  await rm(unrelatedFile);
   const archiveConnection = saveAiConnection({ ...connectionConfig, name: 'Archive retry fixture' });
   const pendingArchive = queueImageArchive(blueEvent, archiveConnection.id, 0);
   await rename(archiveDir, archiveDir + '-temporarily-hidden');
@@ -1388,6 +1367,23 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const readNow = await resolveImageSource(currentRemix, portrait, today, 'UTC', new AbortController().signal);
   assert(readNow?.imageDataUrl, 'the scheduler can prepare the replacement reference immediately');
   assert.equal(requests.mock.callCount(), beforeStaleReference + 1);
+
+  const revisionWeather = heldWeatherSource('Superseded prompt weather');
+  const revisionConnection = saveAiConnection({ ...connectionConfig, name: 'Superseded prompt connection' });
+  const revisionSource = artwork('Superseded prompt', revisionConnection.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: revisionWeather.id });
+  const beforeRevision = requests.mock.callCount();
+  await holdWeather(async (entered, release) => {
+    const pending = resolve(revisionSource, today, true);
+    await entered;
+    const revision = updateSource(revisionSource.id, { config: { ...revisionSource.config, weatherSourceId: undefined,
+      prompts: [{ text: 'Draw today.', enabled: true }] } });
+    const replaced = resolveImageSource(revision, portrait, today, 'Europe/London', new AbortController().signal, true);
+    release();
+    await pending;
+    assert((await replaced)?.imageDataUrl, 'manual generation starts work for the new prompt revision');
+  });
+  assert.equal(requests.mock.callCount(), beforeRevision + 1, 'only the current prompt revision dispatches');
 
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {

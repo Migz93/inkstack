@@ -306,7 +306,9 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     const previous = key.isEvent ? undefined : fallbackImage(key);
     return previous ? savedPhoto(previous.png, source) : undefined;
   }
-  const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window]);
+  const revisions = [...options.visited.values()].map(({ id, updatedAt, providerId, config }) =>
+    [id, updatedAt, providerId, config]);
+  const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window, revisions]);
   let pending = preparing.get(pendingKey);
   const guard = options.canDispatch ?? allowDispatch;
   if (!pending) {
