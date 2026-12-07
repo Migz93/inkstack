@@ -21,6 +21,7 @@ interface ImageRow {
 const matchingSource = 'root_id = @rootId AND source_id = @sourceId AND orientation = @orientation';
 const matchingWindow = matchingSource + ' AND window = @window';
 const interrupted = 'The AI request for this period was interrupted';
+export const matchLayoutSuffix = ':match_screen';
 
 export function imageState(key: ImageKey) {
   return getDb().prepare(`SELECT attempted, ready, png, error FROM ai_image_attempts WHERE ${matchingWindow}`)
@@ -30,7 +31,10 @@ export function imageState(key: ImageKey) {
 export function fallbackImage(key: ImageKey) {
   return getDb().prepare(`SELECT png FROM ai_image_attempts WHERE ${matchingSource}
     AND is_event = 0 AND requested_at <= @requestedAt AND png IS NOT NULL
-    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(key) as { png: Buffer } | undefined;
+    AND (substr(window, -length(@layoutSuffix)) = @layoutSuffix) = @matchLayout
+    ORDER BY requested_at DESC, id DESC LIMIT 1`)
+    .get({ ...key, layoutSuffix: matchLayoutSuffix, matchLayout: Number(key.window.endsWith(matchLayoutSuffix)) }) as
+    { png: Buffer } | undefined;
 }
 
 export function previousPromptIndex(key: ImageKey) {
@@ -116,6 +120,8 @@ export function pruneImageAttempts() {
         SELECT 1 FROM ai_image_attempts AS newer
         WHERE newer.root_id = older.root_id AND newer.source_id = older.source_id
           AND newer.orientation = older.orientation AND newer.is_event = 0 AND newer.png IS NOT NULL
+          AND (substr(newer.window, -length('${matchLayoutSuffix}')) = '${matchLayoutSuffix}')
+            = (substr(older.window, -length('${matchLayoutSuffix}')) = '${matchLayoutSuffix}')
           AND (newer.requested_at, newer.id) > (older.requested_at, older.id)
       ))
     );

@@ -128,6 +128,8 @@ source to a screen on an enabled device to start its schedule.
 - **AI Photo Remix** uses one PNG, JPEG or WebP from a selected image source as
   its reference. OpenAI receives the photo and the selected editing prompt.
   While the edit is unavailable, Inkstack can use the original source selection.
+  Smart and Match screen layouts choose references independently, so using
+  both layouts can use two requests for the same source and interval.
 - **Image Rotation** chooses among sources according to their relative weights.
   A daily 80/20 choice between an SMB folder and a remix gives the remix a 20%
   chance per day. The same interval keeps its choice across restarts. A

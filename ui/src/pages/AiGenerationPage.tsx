@@ -216,7 +216,10 @@ export function AiGenerationPage() {
     const controller = new AbortController();
     listRequest.current = controller;
     api.getAiConnections(controller.signal).then(items => {
-      if (!controller.signal.aborted) setConnections(items);
+      if (!controller.signal.aborted) {
+        setConnections(items);
+        setError('');
+      }
     }, cause => {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load AI connections.');
     });

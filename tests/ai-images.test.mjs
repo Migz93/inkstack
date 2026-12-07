@@ -72,6 +72,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
           allDay: true, uid: "second-birthday" }] : [])] :
         { status: "Fog", temperature: 8, temperatureUnit: "°C" };
     }
+    export async function selectPhotos(config, _name, _id, selection) {
+      if (config.matchPhoto && selection.mode === 'match_screen') return { imageDataUrl: config.matchPhoto };
+      return fetchData(config);
+    }
   `);
   registerProviderPlugin({ id: 'test_context', type: 'provider', path: fixture, enabled: true,
     isBuiltIn: false, manifest: { id: 'test_context', fields: [] } });
@@ -111,6 +115,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   let generatedPng = green;
   let rejectImage = false;
   let failCatalog = false;
+  let brokenStream = false;
+  const referencesSent = [];
   let holdImage;
   let imageStarted;
   let editPrompt = "Paint Alex's birthday in Fog.";
@@ -122,6 +128,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       assert.equal(form.get('quality'), 'medium');
       assert.equal(form.get('prompt'), editPrompt);
       assert.equal(form.get('image[]').type, 'image/png');
+      referencesSent.push(Buffer.from(await form.get('image[]').arrayBuffer()));
     } else {
       assert.equal(url, 'https://api.openai.com/v1/images/generations');
       const body = JSON.parse(options.body);
@@ -134,6 +141,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       await holdImage;
     }
     options.signal.throwIfAborted();
+    if (brokenStream) return new Response(new ReadableStream({
+      pull(controller) { controller.error(new Error('broken fixture response body')); },
+    }));
     return rejectImage ? new Response('synthetic provider error body', { status: 503 }) :
       Response.json({
         data: [{ b64_json: generatedPng.toString('base64') }],
@@ -491,6 +501,22 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   }
 
 
+  let failRefresh = true;
+  await page.route('**/api/ai-generation/connections', async route => {
+    if (route.request().method() === 'GET' && failRefresh) {
+      failRefresh = false;
+      return route.fulfill({ status: 503, json: { error: 'Fixture connection refresh failed' } });
+    }
+    return route.fallback();
+  });
+  await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  const refreshError = page.getByRole('alert').filter({ hasText: 'Fixture connection refresh failed' });
+  await refreshError.waitFor();
+  await openAiCard.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await refreshError.waitFor({ state: 'detached' });
+
   const { claimImage, finishImage, fallbackImage, recentImageAttempt, recordPreparationError } =
     await import('../dist/ai/imageState.js');
   const regularKey = { rootId: art.id, sourceId: art.id, orientation: 'landscape', isEvent: 0 };
@@ -641,6 +667,103 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal(requests.mock.callCount() - beforeScheduled, 5);
   } finally {
     allowScheduled.resolve();
+    stopImageScheduler();
+    await waitForImageScheduler();
+  }
+
+
+  const providerConnection = saveAiConnection({ ...connectionConfig, name: 'Provider edge cases', monthlyLimit: 10 });
+  const handoff = { ...retryRemix.config, connectionId: providerConnection.id, prompts: [{ text: 'Restyle the fixture.', enabled: true }] };
+  editPrompt = handoff.prompts[0].text;
+  const blueReference = createSource({ name: 'Blue reference', providerId: 'test_context', category: 'image',
+    config: { imageDataUrl: asDataUrl(blueEvent) } });
+  const greenReference = createSource({ name: 'Green reference', providerId: 'test_context', category: 'image',
+    config: { imageDataUrl: asDataUrl(green) } });
+  const datedReferenceId = 'upcoming-reference-rotation';
+  const datedReferenceConfig = { cadence: rotation.config.cadence, choices: [
+    { sourceId: blueReference.id, weight: 1 }, { sourceId: greenReference.id, weight: 1 },
+  ], events: [] };
+  getDb().prepare(`INSERT INTO sources (id, name, category, provider_id, config_json)
+    VALUES (?, 'Dated reference', 'image', 'image_rotation', ?)`).run(datedReferenceId, JSON.stringify(datedReferenceConfig));
+  const datedRemix = createSource({ name: 'Dated remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...handoff, imageSourceId: datedReferenceId } });
+  const prewarmedRotation = createSource({ name: 'Upcoming reference', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [{ ...rotation.config.events[0], imageSourceId: datedRemix.id }] } });
+  const uploadsBeforeEvent = referencesSent.length;
+  await resolve(prewarmedRotation, before, true);
+  assert.equal(referencesSent.length, uploadsBeforeEvent + 1);
+  assert.deepEqual(referencesSent.at(-1), blueEvent, 'prewarming uses the upcoming day’s winning reference');
+
+  const emptyReference = createSource({ name: 'Empty photo folder', providerId: 'test_context', category: 'image', config: {} });
+  updateSource(datedReferenceId, { config: { ...datedReferenceConfig, choices: [
+    { sourceId: emptyReference.id, weight: 1 }, { sourceId: greenReference.id, weight: 1 },
+  ] } });
+  const fallbackRemix = createSource({ name: 'Fallback reference', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...handoff, imageSourceId: datedReferenceId } });
+  const uploadsBeforeFallback = referencesSent.length;
+  assert.match((await resolveImageSource(fallbackRemix, portrait, today, 'Europe/London',
+    new AbortController().signal, true)).imageDataUrl, /^data:image\/png;base64,/);
+  assert.equal(referencesSent.length, uploadsBeforeFallback + 1);
+  assert.deepEqual(referencesSent.at(-1), green, 'an empty winning source lets the remix read the next rotation choice');
+
+  const credentialArt = artwork('Credential retry', providerConnection.id, 'Draw today.');
+  const originalOpenAiKey = getAiConnection(providerConnection.id).api_key;
+  getDb().prepare("UPDATE ai_connections SET api_key = '{}' WHERE id = ?").run(providerConnection.id);
+  const beforeCredentialRetry = requests.mock.callCount();
+  try {
+    await resolve(credentialArt, today, true);
+    assert.match(recentImageAttempt(credentialArt.id).error, /saved key/);
+    assert.equal(requests.mock.callCount(), beforeCredentialRetry);
+  } finally {
+    getDb().prepare('UPDATE ai_connections SET api_key = ? WHERE id = ?').run(originalOpenAiKey, providerConnection.id);
+  }
+  await resolve(credentialArt, today, true);
+  assert.equal(requests.mock.callCount(), beforeCredentialRetry + 1, 'repairing a key retries the same window');
+
+  const streamArt = artwork('Stream failure', providerConnection.id, 'Draw today.');
+  brokenStream = true;
+  try {
+    await resolve(streamArt, today, true);
+    assert.match(recentImageAttempt(streamArt.id).error, /response stream was interrupted/);
+  } finally {
+    brokenStream = false;
+  }
+
+  const heldPhoto = createSource({ name: 'Blocked photo', providerId: 'test_context', category: 'image',
+    config: { holdWeather: true } });
+  const holdRead = Promise.withResolvers();
+  const readEntered = Promise.withResolvers();
+  globalThis.inkstackFixtureHoldWeather = () => { readEntered.resolve(); return holdRead.promise; };
+  const providerAbort = new AbortController();
+  try {
+    const pendingPhoto = resolveImageSource(heldPhoto, portrait, today, 'Europe/London', providerAbort.signal, true);
+    await readEntered.promise;
+    providerAbort.abort();
+    await assert.rejects(pendingPhoto, { name: 'AbortError' });
+  } finally {
+    holdRead.resolve();
+    delete globalThis.inkstackFixtureHoldWeather;
+  }
+
+  updateDevice(schedulerDevice.id, { enabled: false });
+  const layoutDevice = createDevice({ name: 'Layout fixture' });
+  const adaptablePhoto = createSource({ name: 'Match or smart photo', providerId: 'test_context', category: 'image',
+    config: { imageDataUrl: asDataUrl(green), matchPhoto: asDataUrl(blueEvent) } });
+  const layoutRemix = createSource({ name: 'Layout remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...handoff, imageSourceId: adaptablePhoto.id } });
+  for (const photoLayout of ['smart', 'match_screen']) {
+    const layoutScreen = createScreen({ name: photoLayout, deviceId: layoutDevice.id, templateId: 'full_frame',
+      width: 40, height: 60, templateSettings: { photoLayout } });
+    setScreenSourceLinks(layoutScreen.id, [{ slotId: 'image', sourceId: layoutRemix.id }]);
+  }
+  holdImage = undefined;
+  const uploadsBeforeLayouts = referencesSent.length;
+  try {
+    startImageScheduler();
+    await waitForImageScheduler();
+    assert.deepEqual(new Set(referencesSent.slice(uploadsBeforeLayouts).map(asDataUrl)),
+      new Set([asDataUrl(green), asDataUrl(blueEvent)]), 'screens with different layouts prepare different reference variants');
+  } finally {
     stopImageScheduler();
     await waitForImageScheduler();
   }

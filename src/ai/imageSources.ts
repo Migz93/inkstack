@@ -7,7 +7,7 @@ import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
 import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, previousPromptIndex, recordPreparationError, type ImageKey } from './imageState.js';
+import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, matchLayoutSuffix, previousPromptIndex, recordPreparationError, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
@@ -123,6 +123,16 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
   return entry.pending;
 }
 
+function waitForProvider<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 function eventDay(event: CalendarEvent, timezone?: string) {
   if (event.allDay) return event.start.slice(0, 10);
   const instant = new Date(event.start);
@@ -130,8 +140,8 @@ function eventDay(event: CalendarEvent, timezone?: string) {
 }
 
 async function eventWindow(rule: RotationConfig['events'][number], day: string,
-  timezone: string | undefined, cachedOnly: boolean) {
-  const data = await contextData(rule.calendarSourceId, 'calendar', cachedOnly);
+  timezone: string | undefined, signal?: AbortSignal) {
+  const data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar', !signal), signal);
   const title = rule.title.toLowerCase();
   const event = Array.isArray(data) && data.find(item =>
     item.title.trim().toLowerCase() === title && eventDay(item, timezone) === day);
@@ -142,7 +152,7 @@ async function matchingOverride(config: RotationConfig, day: string, options: Re
   for (const rule of config.events) {
     const target = available(rule.imageSourceId, 'image');
     if (!target) continue;
-    const window = await eventWindow(rule, day, options.timezone, !options.work);
+    const window = await eventWindow(rule, day, options.timezone, options.work);
     if (window) return { target, window };
   }
 }
@@ -173,13 +183,21 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
   return current;
 }
 
+function eventPreparationTime(event: CalendarEvent, day: string, timezone?: string) {
+  if (!event.allDay) return new Date(event.start);
+  const noonUtc = new Date(day + 'T12:00:00Z');
+  // In UTC+12 and farther east, noon UTC belongs to the next local day.
+  return localDay(noonUtc, timezone) === day ? noonUtc : new Date(day + 'T00:00:00Z');
+}
+
 async function prepareNextOverride(config: RotationConfig, day: string | undefined, options: ResolveOptions) {
   if (day && options.work && !options.manual) {
     const upcomingDay = nextDay(day);
     const prepareUpcoming = async () => {
       const upcoming = await matchingOverride(config, upcomingDay, options);
       if (upcoming && isCompositeSource(upcoming.target)) {
-        await resolvePhoto(upcoming.target, { ...options, window: upcoming.window });
+        const now = eventPreparationTime(upcoming.window.event, upcomingDay, options.timezone);
+        await resolvePhoto(upcoming.target, { ...options, now, window: upcoming.window });
       }
     };
     if (options.deferUpcoming) options.deferUpcoming(prepareUpcoming);
@@ -196,7 +214,7 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
     if (options.work && !options.needsPhoto && !isCompositeSource(candidate)) return;
     try {
       const photo = await resolvePhoto(candidate, { ...options, window });
-      if (photo || options.work) return photo;
+      if (photo || (options.work && !options.needsPhoto)) return photo;
     } catch (error) {
       if (options.work) throw error;
     }
@@ -209,10 +227,10 @@ async function expandPrompt(prompt: string, config: GeneratedConfig, options: Re
   const variables = Array.from(prompt.matchAll(contextPattern), item => item[1]);
   if (!variables.length) return prompt;
   const weather = config.weatherSourceId && variables.some(value => value.startsWith('weather.'))
-    ? await contextData(config.weatherSourceId, 'weather') as WeatherData | null : null;
+    ? await waitForProvider(contextData(config.weatherSourceId, 'weather'), options.work) as WeatherData | null : null;
   const day = localDay(options.now, options.timezone);
   const calendar = !options.window?.event && config.calendarSourceId && variables.includes('calendar.title')
-    ? await contextData(config.calendarSourceId, 'calendar') : null;
+    ? await waitForProvider(contextData(config.calendarSourceId, 'calendar'), options.work) : null;
   const event = options.window?.event ?? (Array.isArray(calendar) ? calendar.find(item => eventDay(item, options.timezone) === day) : undefined);
   const values: Record<string, string | undefined> = {
     'weather.condition': weather?.forecast?.status ?? weather?.status,
@@ -229,8 +247,10 @@ function savedPhoto(png: Buffer, source: Source): ImageData {
 
 async function resolveGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions,
   referenceId?: string): Promise<PhotoResult | undefined> {
+  const window = options.window?.key ?? windowKey(config.cadence, options.now, options.timezone);
+  const layoutSuffix = referenceId && options.selection.mode === 'match_screen' ? matchLayoutSuffix : '';
   const key: ImageKey = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
-    window: options.window?.key ?? windowKey(config.cadence, options.now, options.timezone),
+    window: window + layoutSuffix,
     isEvent: options.window?.event ? 1 : 0, requestedAt: options.now.getTime() };
   const row = imageState(key);
   if (row?.png) return savedPhoto(row.png, source);
@@ -317,7 +337,9 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
   try {
     apiKey = readAiApiKey(connection);
   } catch {
-    throw new ImageRequestError('Could not open the AI connection’s saved key');
+    const message = 'Could not open the AI connection’s saved key';
+    recordPreparationError(key, message);
+    throw new ImageRequestError(message);
   }
   const month = claimImage(key, promptIndex, connection.id);
   if (!month) {
@@ -342,9 +364,13 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
 }
 
 async function resolvePhoto(source: Source, options: ResolveOptions): Promise<PhotoResult | undefined> {
+  options.work?.throwIfAborted();
   if (!source.enabled || !getProviderPlugin(source.providerId)?.enabled || options.visited.has(source.id)) return;
   if (options.referenceSources && !options.referenceSources.has(source.id)) options.referenceSources.set(source.id, source);
-  if (!isCompositeSource(source)) return asPhotos(await fetchProviderData(source, { photoSelection: options.selection }));
+  if (!isCompositeSource(source)) {
+    const data = await waitForProvider(fetchProviderData(source, { photoSelection: options.selection }), options.work);
+    return asPhotos(data);
+  }
   const travelled = { ...options, visited: new Map(options.visited).set(source.id, source) };
   if (source.providerId === imageRotationId) {
     const config = rotationConfig.safeParse(source.config);

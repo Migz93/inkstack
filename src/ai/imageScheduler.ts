@@ -37,7 +37,7 @@ function compositeSources(screen: Screen) {
 }
 
 function workerSelection(screen: Screen, sourceId: string) {
-  return { ...photoSelection(screen), screenId: 'ai:' + sourceId, mode: 'smart' as const };
+  return { ...photoSelection(screen), screenId: 'ai:' + sourceId };
 }
 
 export async function prepareManualScreenImages(screen: Screen, now: Date) {
@@ -81,7 +81,7 @@ async function prepareImages(signal: AbortSignal) {
       for (const { source } of compositeSources(screen)) {
         if (signal.aborted) return;
         const selection = workerSelection(screen, source.id);
-        const key = source.id + ':' + selection.orientation;
+        const key = source.id + ':' + selection.orientation + ':' + selection.mode;
         if (!tasks.has(key)) tasks.set(key, { source, selection });
       }
     }

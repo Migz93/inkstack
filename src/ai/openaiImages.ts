@@ -83,7 +83,9 @@ export async function requestOpenAiImage({ connection, apiKey, prompt, orientati
   let size = 0;
   try {
     for (;;) {
-      const chunk = await reader.read();
+      const chunk = await reader.read().catch(() => {
+        throw new ImageRequestError('The OpenAI image response stream was interrupted');
+      });
       if (chunk.done) break;
       size += chunk.value.length;
       if (size > Math.ceil(maxOutputBytes * 4 / 3) + 64 * 1024) {
