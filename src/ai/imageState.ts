@@ -55,7 +55,8 @@ export function previousPromptIndex(key: ImageKey) {
 }
 
 export function recentImageAttempt(sourceId: string) {
-  // Migration 017 gave the older ready row an earlier requested_at when splitting a legacy row.
+  // Migration 017 backfills before creating the order triggers, so legacy rows share update_order = 0.
+  // Their updated_at and requested_at timestamps distinguish a reservation from an older ready image.
   return getDb().prepare(`SELECT error, ready AND png IS NOT NULL AS ready FROM ai_image_attempts
     WHERE source_id = ? ORDER BY update_order DESC, updated_at DESC, requested_at DESC, id DESC LIMIT 1`).get(sourceId) as
     { error: string | null; ready: 0 | 1 } | undefined;

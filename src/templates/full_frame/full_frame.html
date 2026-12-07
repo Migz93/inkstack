@@ -30,6 +30,7 @@
       window.addEventListener('inkstack:layout-ready', () => {
         const screenShape = Math.sign(innerWidth - innerHeight);
         const match = Array.from(frame.querySelectorAll('img')).find(image =>
+          image.naturalWidth > 0 && image.naturalHeight > 0 &&
           Math.sign(image.naturalWidth - image.naturalHeight) === screenShape);
         if (!match) throw new Error('No photos match this screen orientation');
         frame.replaceChildren(match);

@@ -82,8 +82,12 @@ async function prepareConcurrently<T>(tasks: Iterable<T>, signal: AbortSignal, p
 async function prepareImages(signal: AbortSignal) {
   const today = new Date().toISOString().slice(0, 10);
   if (lastPruneDay !== today) {
-    pruneImageAttempts();
     lastPruneDay = today;
+    try {
+      pruneImageAttempts();
+    } catch {
+      console.warn('Could not prune old AI image attempts');
+    }
   }
   const timezone = resolveAppTimezone(getSettings());
   const tasks = new Map<string, { source: Source; selection: PhotoSelectionRequest }>();

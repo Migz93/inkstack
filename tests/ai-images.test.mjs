@@ -711,7 +711,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       templateId: 'full_frame', width: 40, height: 60 });
     setScreenSourceLinks(scheduledScreen.id, [{ slotId: 'image', sourceId: scheduledArt.id }]);
   }
-  const fourStarted = Promise.withResolvers();
+  const fourStarted = new EventTarget();
   const allowScheduled = Promise.withResolvers();
   let running = 0;
   let peakRunning = 0;
@@ -719,13 +719,21 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   imageStarted = () => {
     running++;
     peakRunning = Math.max(peakRunning, running);
-    if (running === 4) fourStarted.resolve();
+    if (running === 4) fourStarted.dispatchEvent(new Event('ready'));
   };
   imageFinished = () => { running--; };
   const beforeScheduled = requests.mock.callCount();
+  const pruneFixture = { ...regularKey, window: 'fixture-stale-preparation', requestedAt: 0 };
+  recordPreparationError(pruneFixture, 'Old preparation failure');
+  getDb().exec(`
+    UPDATE ai_image_attempts SET updated_at = '2000-01-01 00:00:00' WHERE window = 'fixture-stale-preparation';
+    CREATE TEMP TRIGGER fixture_prune_failure BEFORE DELETE ON ai_image_attempts
+      WHEN OLD.window = 'fixture-stale-preparation' BEGIN SELECT RAISE(ABORT, 'fixture prune failure'); END;
+  `);
   try {
+    const ready = once(fourStarted, 'ready', { signal: AbortSignal.timeout(5_000) });
     startImageScheduler();
-    await fourStarted.promise;
+    await ready;
     await setImmediate();
     assert.equal(running, 4, 'the fifth request stays queued while the first four are held');
     assert.equal(requests.mock.callCount() - beforeScheduled, 4);
@@ -735,6 +743,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal(running, 0);
     assert.equal(peakRunning, 4, 'no more than four provider requests overlap');
   } finally {
+    getDb().exec('DROP TRIGGER fixture_prune_failure');
     allowScheduled.resolve();
     stopImageScheduler();
     await waitForImageScheduler();
@@ -896,12 +905,18 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   }
 
   const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
-  const matchFrame = photos => renderScreen('full_frame', { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
+  const matchFrame = (photos, dimensions = screen) => renderScreen('full_frame', {
+    device, screen: dimensions, fontFamily: 'sans-serif', baseBodyFontPx: 16,
     templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos } } });
   const matchedFrame = await matchFrame([landscapePhoto, { imageDataUrl: asDataUrl(green) }]);
   const matchedPixels = PNG.sync.read(matchedFrame.imageBuffer);
   assert.deepEqual([...matchedPixels.data.subarray(0, 3)], [0, 255, 0], 'Match screen picks one matching photo from a provider pair');
   await assert.rejects(matchFrame([landscapePhoto]), error => error.cause?.message === 'No photos match this screen orientation');
+  const squarePhoto = { imageDataUrl: asDataUrl(coloredPng(40, 40, [0, 0, 255])) };
+  const squareFrame = await matchFrame([{ imageDataUrl: 'data:image/png;base64,AA==' }, squarePhoto],
+    { ...screen, width: 40, height: 40 });
+  assert.deepEqual([...PNG.sync.read(squareFrame.imageBuffer).data.subarray(0, 3)], [0, 0, 255],
+    'Match screen skips an unreadable image before a valid square photo');
 
   const guardConnection = saveAiConnection({ ...connectionConfig, name: 'Manual generation guards', monthlyLimit: 5 });
   const capture = createSource({ name: 'Pending weather for relink', providerId: 'test_context', category: 'weather',
