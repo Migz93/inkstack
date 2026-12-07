@@ -89,6 +89,7 @@ interface CachedContext {
 }
 
 const contextCache = new Map<string, CachedContext>();
+const contextTimeoutMs = 30_000;
 
 function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = false) {
   const source = available(id, category);
@@ -106,12 +107,13 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
     return cached.pending.then(() => Date.now() - cached.lastSuccess <= staleLimit ? cached.data : null);
   }
   if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
+  const request = waitForProvider(fetchProviderData(source), AbortSignal.timeout(contextTimeoutMs));
   const entry: CachedContext = {
     updatedAt: source.updatedAt,
     expires: now + 300_000,
     lastSuccess: retained?.lastSuccess ?? 0,
     data: retained?.data ?? null,
-    pending: fetchProviderData(source).catch(() => null).then(data => {
+    pending: request.catch(() => null).then(data => {
       if (data !== null) {
         entry.data = data;
         entry.lastSuccess = Date.now();

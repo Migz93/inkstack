@@ -156,7 +156,9 @@ In AI Artwork or AI Photo Remix, select a weather or calendar source in
 or `{{calendar.title}}` in your prompt to include that value. The calendar
 title is the first event starting that day when no override applies.
 Inkstack sends only the fields used by the selected prompt. If a selected
-value is unavailable, Inkstack substitutes “unavailable”.
+value is unavailable, Inkstack substitutes “unavailable”. A background
+weather or calendar lookup waits up to 30 seconds. If it times out, Inkstack
+can still use a recent cached result.
 
 In Image Rotation, select **Add calendar override**, then choose a calendar,
 its exact event title and the image source to show. The first matching rule

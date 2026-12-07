@@ -153,8 +153,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       assert.equal(url, 'https://api.openai.com/v1/images/generations');
       const body = JSON.parse(options.body);
       assert.equal(body.n, 1);
-      assert([rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.", 'Draw today.', 'Draw an event.']
-        .includes(body.prompt), body.prompt);
+      assert([rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.", 'Draw today.', 'Draw an event.',
+        'Draw in unavailable.'].includes(body.prompt), body.prompt);
     }
     if (holdImage) {
       const finished = imageFinished;
@@ -859,5 +859,34 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert(claimImage({ ...layoutHistory, window: 'fixture-match:match_screen', requestedAt: today.getTime() + 1 }, 1, providerConnection.id));
   assert.equal(previousPromptIndex({ ...layoutHistory, window: 'fixture-next', requestedAt: tomorrow.getTime() }), 0);
   assert.equal(previousPromptIndex({ ...layoutHistory, window: 'fixture-next:match_screen', requestedAt: tomorrow.getTime() }), 1);
+
+  const timeoutConnection = saveAiConnection({ ...connectionConfig, name: 'Context timeout fixture' });
+  const stuckWeather = createSource({ name: 'Unresponsive weather', providerId: 'test_context', category: 'weather',
+    config: { holdWeather: true } });
+  const timeoutArtwork = artwork('Artwork with slow context', timeoutConnection.id, 'Draw in {{weather.condition}}.',
+    { weatherSourceId: stuckWeather.id });
+  const weatherRequested = Promise.withResolvers();
+  const releaseStuckWeather = Promise.withResolvers();
+  const contextDeadline = new AbortController();
+  const originalTimeout = AbortSignal.timeout;
+  const timeouts = t.mock.method(AbortSignal, 'timeout', delay =>
+    delay === 30_000 ? contextDeadline.signal : originalTimeout(delay));
+  globalThis.inkstackFixtureHoldWeather = () => {
+    weatherRequested.resolve();
+    return releaseStuckWeather.promise;
+  };
+  const beforeTimeout = requests.mock.callCount();
+  try {
+    const pending = resolve(timeoutArtwork, today, true);
+    await weatherRequested.promise;
+    contextDeadline.abort(new DOMException('Context deadline elapsed', 'TimeoutError'));
+    assert.match((await pending).imageDataUrl, /^data:image\/png;base64,/);
+    assert.equal(requests.mock.callCount(), beforeTimeout + 1);
+    assert.equal(JSON.parse(requests.mock.calls[beforeTimeout].arguments[1].body).prompt, 'Draw in unavailable.');
+  } finally {
+    releaseStuckWeather.resolve();
+    timeouts.mock.restore();
+    delete globalThis.inkstackFixtureHoldWeather;
+  }
 
 });
