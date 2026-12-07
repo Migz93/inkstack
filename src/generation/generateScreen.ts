@@ -103,6 +103,7 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
       try {
         const result = composite
           ? await resolveImageSource(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
+            .then(photo => !selection && photo && 'photos' in photo ? photo.photos[0] : photo)
           : await fetchProviderData(source, { forecast, photoSelection: selection });
         if (!result) {
           if (composite) {

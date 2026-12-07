@@ -209,12 +209,23 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
   const customTemplate = 'custom-photo';
   await writeFile(path.join(fixture, customTemplate + '.html'), `<!doctype html><script>
-    if (window.__INKSTACK_DATA__.image.caption !== 'Keep this caption') throw new Error('Custom photo data was rewritten');
+    const image = window.__INKSTACK_DATA__.image;
+    if (window.__INKSTACK_SETTINGS__.testRotation) {
+      if (!image.imageDataUrl?.startsWith('data:image/png;base64,')) throw new Error('Rotation did not supply an embedded image');
+    } else if (image.caption !== 'Keep this caption') throw new Error('Custom photo data was rewritten');
   </script>`);
   registerTemplatePlugin({ id: customTemplate, type: 'template', path: fixture, enabled: true,
-    isBuiltIn: false, manifest: { id: customTemplate, slots: [] } });
+    isBuiltIn: false, manifest: { id: customTemplate, slots: [{ slotId: 'image', category: 'image', min: 1, max: 1 }] } });
   await renderScreen(customTemplate, { device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
     templateSettings: {}, sourceDataBySlot: { image: { photos: [], caption: 'Keep this caption' } } });
+
+  const customRotation = createSource({ name: 'Custom template rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [] } });
+  const customScreen = createScreen({ name: 'Custom template', deviceId: device.id, templateId: customTemplate,
+    width: 40, height: 60, templateSettings: { testRotation: true }, einkProcessingEnabled: false });
+  setScreenSourceLinks(customScreen.id, [{ slotId: 'image', sourceId: customRotation.id }]);
+  const customFrame = await generateScreen(device, customScreen);
+  assert.equal(customFrame.success, true, customFrame.error);
 
   const paused = updateSource(base.id, { enabled: false });
   assert.equal(paused.enabled, false);
