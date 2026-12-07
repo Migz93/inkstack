@@ -13,8 +13,8 @@ const bundledRates = new Map([
   'gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-2026-09-08',
   'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
 ].map(id => [id, standardRates]));
-let catalog: { rates: ReadonlyMap<string, Rates>; source: OpenAiPriceCatalog['source'] } = {
-  rates: bundledRates, source: 'bundled',
+let catalog: { rates: ReadonlyMap<string, Rates>; source: OpenAiPriceCatalog['source']; bundledModels: string[] } = {
+  rates: bundledRates, source: 'bundled', bundledModels: [...bundledRates.keys()],
 };
 let refreshAfter = 0;
 let pending: Promise<typeof catalog> | undefined;
@@ -33,6 +33,7 @@ async function refreshPrices() {
     const response = await fetch(priceMapUrl, { redirect: 'error', signal: AbortSignal.timeout(4_000) });
     const entries = z.record(z.string(), z.unknown()).parse(JSON.parse(await readResponseText(response, 8 * 1024 * 1024)));
     const rates = new Map(bundledRates);
+    const fallback = new Set(bundledRates.keys());
     let matches = 0;
     for (const [id, value] of Object.entries(entries)) {
       if (!openAiImageModelId.test(id)) continue;
@@ -43,10 +44,11 @@ async function refreshPrices() {
         imageInput: entry.data.input_cost_per_image_token * 1_000_000,
         imageOutput: entry.data.output_cost_per_image_token * 1_000_000,
       });
+      fallback.delete(id);
       matches++;
     }
     if (!matches) throw new Error('No OpenAI image rates in the catalog');
-    catalog = { rates, source: 'litellm' };
+    catalog = { rates, source: 'litellm', bundledModels: [...fallback] };
     refreshAfter = Date.now() + dayMs;
   } catch {
     refreshAfter = Date.now() + 10 * 60_000;

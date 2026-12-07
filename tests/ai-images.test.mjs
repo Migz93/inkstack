@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
@@ -67,7 +68,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { discoverPlugins } = await import('../dist/plugins/discover.js');
   const { registerProviderPlugin, registerTemplatePlugin } = await import('../dist/plugins/registry.js');
   const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
-  const { createDevice, updateDevice } = await import('../dist/db/repos/devicesRepo.js');
+  const { createDevice, getEnabledDevices, updateDevice } = await import('../dist/db/repos/devicesRepo.js');
   const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
   const { getAiConnection, listAiConnections, saveAiConnection } = await import('../dist/ai/connections.js');
   const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
@@ -146,6 +147,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   let generatedPng = green;
   let rejectImage = false;
   let failCatalog = false;
+  let excludeSavedModel = false;
+  let holdCatalog;
   let brokenStream = false;
   let rejectCredential = false;
   const referencesSent = [];
@@ -168,7 +171,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       const body = JSON.parse(options.body);
       assert.equal(body.n, 1);
       assert([rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.", 'Draw today.', 'Draw an event.',
-        'Draw in unavailable.'].includes(body.prompt), body.prompt);
+        'Draw in unavailable.', 'Draw today. Fog'].includes(body.prompt), body.prompt);
     }
     if (holdImage) {
       const finished = imageFinished;
@@ -198,10 +201,11 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     if (url === 'https://api.openai.com/v1/models') {
       assert.equal(options.headers.Authorization, 'Bearer synthetic-ai-key');
       return Response.json({ data: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-3', 'gpt-6', 'gpt-image-1']
-        .map(id => ({ id })) });
+        .filter(id => !excludeSavedModel || id !== 'gpt-image-2.6-flare').map(id => ({ id })) });
     }
     if (url === 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json') {
       assert.equal(options.headers, undefined, 'the public price catalog receives no credential');
+      await holdCatalog?.();
       if (failCatalog) return new Response('', { status: 503 });
       return Response.json({ 'gpt-image-2.6-flare': { litellm_provider: 'openai', mode: 'image_generation',
         input_cost_per_token: 0.000005, input_cost_per_image_token: 0.000008, output_cost_per_image_token: 0.000031 } });
@@ -337,6 +341,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('option', { name: 'gpt-image-3', exact: true }).waitFor({ state: 'attached' });
   assert.equal(await page.getByRole('option', { name: 'gpt-6', exact: true }).count(), 0);
   await page.getByText(/Estimated output per image: \$0\.0351 portrait or landscape/).waitFor();
+  await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-sunburst');
+  await page.getByText(/Using bundled rates/).waitFor();
+  await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
+  excludeSavedModel = true;
+  await page.getByRole('button', { name: 'Refresh models from OpenAI' }).click();
+  await page.getByText('Choose a model available for this key before saving.').waitFor();
+  assert(await page.getByRole('button', { name: 'Save connection' }).isDisabled());
+  excludeSavedModel = false;
+  await page.getByRole('button', { name: 'Refresh models from OpenAI' }).click();
+  await page.getByText('Choose a model available for this key before saving.').waitFor({ state: 'detached' });
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-3');
   await page.getByText('No output estimate is available for this model and quality.').waitFor();
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
@@ -587,7 +601,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByRole('button', { name: 'Save connection' }).click();
   await refreshError.waitFor({ state: 'detached' });
 
-  const { claimImage, finishImage, fallbackImage, previousPromptIndex, recentImageAttempt, recordPreparationError } =
+  const { claimImage, finishImage, fallbackImage, hasActiveImageRequest, previousPromptIndex, pruneImageAttempts, recentImageAttempt, recordPreparationError } =
     await import('../dist/ai/imageState.js');
   const regularKey = { rootId: art.id, sourceId: art.id, orientation: 'landscape', isEvent: 0 };
   const earlier = { ...regularKey, window: 'test-earlier', requestedAt: today.getTime() };
@@ -1003,6 +1017,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
         prepareAi: true, canPrepare: () => shouldStart, shouldStart: () => shouldStart,
       });
       await activeRequest.promise;
+      assert(hasActiveImageRequest({ connectionId: guardConnection.id }), 'removing a connection is blocked during its paid request');
       shouldStart = false;
       releaseActive.resolve();
       assert.deepEqual(await generation, { success: true });
@@ -1119,5 +1134,138 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert(blockedRecovery);
   assert.deepEqual(await readFile(path.join(archiveDir, await fileFor(blockedRecovery.id))), green);
   assert.equal(requests.mock.callCount(), originalRequests, 'retry archives the cached PNG without requesting another image');
+
+
+  const coordinated = saveAiConnection({ ...connectionConfig, name: 'Coordinated preparation', monthlyLimit: 12 });
+  const heldWeatherSource = name => createSource({ name, providerId: 'test_context', category: 'weather', config: { holdWeather: true } });
+  const joinedWeather = heldWeatherSource('Shared preparation weather');
+  const joinedArtwork = artwork('Shared preparation', coordinated.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: joinedWeather.id });
+  const staleWeather = heldWeatherSource('Changed preparation weather');
+  const staleArtwork = artwork('Stale forecast', coordinated.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: staleWeather.id });
+  const scheduledWeather = heldWeatherSource('Unlinked scheduled weather');
+  const scheduledArtwork = artwork('Unlinked scheduled artwork', coordinated.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: scheduledWeather.id });
+  async function holdWeather(run) {
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    globalThis.inkstackFixtureHoldWeather = () => { entered.resolve(); return release.promise; };
+    try {
+      await run(entered.promise, release.resolve);
+    } finally {
+      release.resolve();
+      delete globalThis.inkstackFixtureHoldWeather;
+    }
+  }
+  const beforeJoin = requests.mock.callCount();
+  await holdWeather(async (entered, release) => {
+    let assigned = true;
+    const signal = new AbortController().signal;
+    const first = resolveImageSource(joinedArtwork, portrait, today, 'Europe/London', signal, true, undefined, () => assigned);
+    await entered;
+    const second = resolveImageSource(joinedArtwork, portrait, today, 'Europe/London', signal, true, undefined, () => true);
+    assigned = false;
+    release();
+    assert((await first).imageDataUrl);
+    assert((await second).imageDataUrl);
+  });
+  assert.equal(requests.mock.callCount(), beforeJoin + 1, 'one still-assigned requester keeps the shared work alive');
+
+  await holdWeather(async (entered, release) => {
+    const stale = resolveImageSource(staleArtwork, portrait, today, 'Europe/London', new AbortController().signal, true);
+    await entered;
+    updateSource(staleWeather.id, { config: { holdWeather: false } });
+    release();
+    await assert.rejects(stale, /source changed during preparation/);
+  });
+  assert.equal(requests.mock.callCount(), beforeJoin + 1, 'stale prompt data never spends a request');
+
+  for (const enabled of getEnabledDevices()) updateDevice(enabled.id, { enabled: false });
+  const scheduledDeviceToUnlink = createDevice({ name: 'Scheduled assignment' });
+  const scheduledScreenToUnlink = createScreen({ name: 'Scheduled assignment', deviceId: scheduledDeviceToUnlink.id,
+    templateId: 'full_frame', width: 40, height: 60 });
+  setScreenSourceLinks(scheduledScreenToUnlink.id, [{ slotId: 'image', sourceId: scheduledArtwork.id }]);
+  await holdWeather(async (entered, release) => {
+    try {
+      startImageScheduler();
+      await entered;
+      setScreenSourceLinks(scheduledScreenToUnlink.id, []);
+      release();
+      await waitForImageScheduler();
+      assert.equal(requests.mock.callCount(), beforeJoin + 1, 'scheduled preparation rechecks the assignment before charging');
+    } finally {
+      stopImageScheduler();
+      release();
+      await waitForImageScheduler();
+    }
+  });
+
+  const cadence = { rootId: joinedArtwork.id, sourceId: joinedArtwork.id, orientation: 'square', isEvent: 0 };
+  const weekly = { ...cadence, window: 'day:7:100', requestedAt: 100 };
+  const daily = { ...cadence, window: 'day:1:701', requestedAt: 200 };
+  const dailyNext = { ...cadence, window: 'day:1:702', requestedAt: 300 };
+  for (const key of [weekly, daily, dailyNext]) {
+    assert(claimImage(key, 0, coordinated.id));
+    finishImage(key, green);
+  }
+  db.prepare("UPDATE ai_image_attempts SET updated_at = '2000-01-01 00:00:00' WHERE source_id = ? AND orientation = 'square'")
+    .run(joinedArtwork.id);
+  pruneImageAttempts();
+  const remaining = db.prepare("SELECT window FROM ai_image_attempts WHERE source_id = ? AND orientation = 'square' AND png IS NOT NULL ORDER BY window")
+    .pluck().all(joinedArtwork.id);
+  assert.deepEqual(remaining, [dailyNext.window, weekly.window], 'changing cadence keeps the earlier namespace’s latest PNG');
+
+  const noPhoto = createSource({ name: 'Empty original folder', providerId: 'test_context', category: 'image' });
+  const goodPhoto = createSource({ name: 'Fallback original', providerId: 'test_context', category: 'image',
+    config: { imageDataUrl: asDataUrl(green) } });
+  const originalRotation = createSource({ name: 'Originals only', providerId: 'image_rotation', category: 'image', config: {
+    cadence: { unit: 'day', interval: 1 }, choices: [{ sourceId: noPhoto.id, weight: 1 }, { sourceId: goodPhoto.id, weight: 1 }], events: [],
+  } });
+  const firstEmptyDay = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 10, index + 1))).find(date =>
+    createHash('sha256').update(originalRotation.id + ':day:1:' + date.getTime() / 86_400_000).digest().readUInt32BE(0) < 2 ** 31);
+  assert(firstEmptyDay, 'fixture includes a day when the empty source is selected');
+  const { resolvePreparedImage } = await import('../dist/ai/imageSources.js');
+  assert.equal((await resolvePreparedImage(originalRotation, portrait, firstEmptyDay, 'UTC')).imageDataUrl, asDataUrl(green));
+
+
+  const paidBeforePricing = artwork('Paid image before pricing', coordinated.id, 'Draw today.');
+  const pricingEntered = Promise.withResolvers();
+  const releasePricing = Promise.withResolvers();
+  holdCatalog = () => { pricingEntered.resolve(); return releasePricing.promise; };
+  const pricingTime = Date.now() + 2 * 86_400_000;
+  const pricingClock = t.mock.method(Date, 'now', () => pricingTime);
+  const paid = resolve(paidBeforePricing, today, true);
+  try {
+    await pricingEntered.promise;
+    await setImmediate();
+    assert.deepEqual(recentImageAttempt(paidBeforePricing.id), { ready: 1, error: null },
+      'the paid PNG is already saved while pricing is pending');
+  } finally {
+    holdCatalog = undefined;
+    releasePricing.resolve();
+    await paid;
+    pricingClock.mock.restore();
+  }
+
+  const firstEventArt = artwork('First hourly event artwork', coordinated.id, 'Draw an event.');
+  const secondEventArt = artwork('Second hourly event artwork', coordinated.id, 'Draw an event.');
+  const hourly = createSource({ name: 'Hourly event rotation', providerId: 'image_rotation', category: 'image', config: {
+    cadence: { unit: 'hour', interval: 1 }, choices: [
+      { sourceId: firstEventArt.id, weight: 1 }, { sourceId: secondEventArt.id, weight: 1 },
+    ], events: [],
+  } });
+  const hourlyEvent = createSource({ name: 'Hourly calendar override', providerId: 'image_rotation', category: 'image', config: {
+    ...rotation.config, events: [{ ...rotation.config.events[0], imageSourceId: hourly.id }],
+  } });
+  const beforeHourly = requests.mock.callCount();
+  await resolve(hourlyEvent, before, true);
+  assert.equal(requests.mock.callCount(), beforeHourly + 1);
+  for (const hours of [0, 6, 12, 18, 23]) {
+    const at = new Date(new Date(fixtureDay + 'T00:00:00Z').getTime() + hours * 3_600_000);
+    assert((await resolvePreparedImage(hourlyEvent, portrait, at, 'UTC'))?.imageDataUrl,
+      'the event keeps its prepared choice as the hour changes');
+  }
+  assert.equal(requests.mock.callCount(), beforeHourly + 1);
 
 });

@@ -65,6 +65,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
   const [modelMessage, setModelMessage] = useState('');
   const modelRequest = useRef<AbortController | undefined>(undefined);
   const connectionId = connection?.id;
+  const modelUnavailable = models !== undefined && !models.includes(model);
   const modelOptions = [...new Set([...(models ?? openAIImageModels), model])];
   const landscapePrice = imageOutputCost(model, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[model]);
   const squarePrice = imageOutputCost(model, quality, openAiImageSizes.square, prices?.imageOutputUsdPerMillion[model]);
@@ -116,6 +117,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (modelUnavailable) return;
     setSaving(true);
     setError('');
     try {
@@ -169,9 +171,15 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
               }}>
               {modelOptions.map(value => {
                 const cost = imageOutputCost(value, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[value]);
-                return <option key={value} value={value}>{value}{cost !== undefined ? ' · ' + formatCost(cost, costDisplay, true) : ''}</option>;
+                const unlisted = models !== undefined && !models.includes(value);
+                return <option key={value} value={value} disabled={unlisted}>
+                  {value}{unlisted ? ' · Unavailable for this key' : cost !== undefined ? ' · ' + formatCost(cost, costDisplay, true) : ''}
+                </option>;
               })}
             </select>
+            {modelUnavailable && <p role="status" className="text-xs text-muted-foreground">
+              Choose a model available for this key before saving.
+            </p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="ai-quality">Quality</Label>
@@ -183,7 +191,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
               {landscapePrice !== undefined && squarePrice !== undefined
                 ? `Estimated output per image: ${formatCost(landscapePrice, costDisplay, true)} portrait or landscape · ${formatCost(squarePrice, costDisplay, true)} square. Prompts and reference photos cost extra.`
                 : quality === 'auto' ? 'Output cost varies with automatic quality.' : 'No output estimate is available for this model and quality.'}
-              {prices?.source === 'bundled' && ' Using bundled rates.'}
+              {(prices?.bundledModels?.includes(model) ?? prices?.source === 'bundled') && ' Using bundled rates.'}
             </p>
           </div>
           <div className="space-y-2">
@@ -203,7 +211,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">{saving ? 'Saving…' : 'Save connection'}</Button>
+            <Button type="submit" disabled={modelUnavailable}>{saving ? 'Saving…' : 'Save connection'}</Button>
           </div>
         </fieldset>
       </form>

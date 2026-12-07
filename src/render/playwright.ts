@@ -162,7 +162,12 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
       baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub, matchFullFrameGroup,
     });
 
-    if (pageErrors.length) throw new Error('Template failed to render', { cause: pageErrors[0] });
+    if (pageErrors.length) {
+      const cause = pageErrors[0];
+      const noMatch = 'No photos match this screen orientation';
+      const missingMatch = matchFullFrameGroup && (cause.message === noMatch || cause.message === 'No displayable image');
+      throw new Error(missingMatch ? noMatch : 'Template failed to render', { cause });
+    }
     const imageBuffer = await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });
     return { imageBuffer, renderedHubSlots };
   } finally {

@@ -39,6 +39,7 @@ export interface AiConnection {
 export interface OpenAiPriceCatalog {
   imageOutputUsdPerMillion: Record<string, number>;
   source: 'litellm' | 'bundled';
+  bundledModels: string[];
 }
 
 export const artworkPrompts = [

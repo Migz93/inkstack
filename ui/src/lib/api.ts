@@ -75,13 +75,17 @@ async function generate(path: string) {
   const statusPath = '/api/generate/jobs/' + encodeURIComponent(started.jobId);
   const deadline = Date.now() + 15 * 60_000;
   while (Date.now() < deadline) {
-    const job = await withRequestTimeout(signal => fetchApi<{ status: 'pending' | 'complete'; error?: string }>(
-      statusPath, { cache: 'no-store', signal },
-    ), Math.max(0, deadline - Date.now())).catch(error => {
-      if (!(error instanceof DOMException) || error.name !== 'TimeoutError') throw error;
-    });
-    if (!job) break;
-    if (job.status === 'complete') {
+    let job: { status: 'pending' | 'complete'; error?: string } | undefined;
+    try {
+      job = await withRequestTimeout(signal => fetchApi<typeof job>(statusPath, { cache: 'no-store', signal }),
+        Math.max(0, deadline - Date.now()));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') break;
+      const transient = error instanceof TypeError ||
+        (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500));
+      if (!transient) throw error;
+    }
+    if (job?.status === 'complete') {
       if (job.error) throw new Error(job.error);
       return;
     }

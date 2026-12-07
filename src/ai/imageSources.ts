@@ -14,7 +14,8 @@ import { ImageRequestError, prepareReference, requestOpenAiImage } from './opena
 export type PhotoResult = ImageData | ImageSelectionData;
 
 const imageProviders = { openai: requestOpenAiImage };
-const preparing = new Map<string, Promise<Buffer>>();
+const preparing = new Map<string, { result: Promise<Buffer>; guards: Set<() => boolean> }>();
+const allowDispatch = () => true;
 const keyOpenError = "Could not open the AI connection’s saved key";
 
 interface RotationWindow {
@@ -34,6 +35,7 @@ interface ResolveOptions {
   manual?: boolean;
   deferUpcoming?: (prepare: () => Promise<void>) => void;
   referenceSources?: Map<string, Source>;
+  contextSources: Map<string, Source>;
   renderCalendarDeadline?: AbortSignal;
   requirePrepared?: boolean;
   canDispatch?: () => boolean;
@@ -84,7 +86,7 @@ function windowKey(cadence: Cadence, now: Date, timezone?: string) {
 
 type ContextResult = Awaited<ReturnType<typeof fetchProviderData>>;
 interface CachedContext {
-  updatedAt: string;
+  source: Source;
   expires: number;
   lastSuccess: number;
   data: ContextResult;
@@ -94,14 +96,15 @@ interface CachedContext {
 const contextCache = new Map<string, CachedContext>();
 const contextTimeoutMs = 30_000;
 
-function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = false) {
+function contextData(id: string, category: 'calendar' | 'weather', dependencies: Map<string, Source>, cachedOnly = false) {
   const source = available(id, category);
   if (!source) {
     contextCache.delete(id);
     return Promise.resolve(null);
   }
+  if (!dependencies.has(id)) dependencies.set(id, source);
   const previous = contextCache.get(id);
-  const cached = previous?.updatedAt === source.updatedAt ? previous : undefined;
+  const cached = previous && sameSource(previous.source, source) ? previous : undefined;
   const now = Date.now();
   const staleLimit = category === 'calendar' ? 24 * 60 * 60_000 : 30 * 60_000;
   const retained = cached && now - cached.lastSuccess <= staleLimit ? cached : undefined;
@@ -112,7 +115,7 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
   if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
   const request = waitForProvider(fetchProviderData(source), AbortSignal.timeout(contextTimeoutMs));
   const entry: CachedContext = {
-    updatedAt: source.updatedAt,
+    source,
     expires: now + 300_000,
     lastSuccess: retained?.lastSuccess ?? 0,
     data: retained?.data ?? null,
@@ -150,11 +153,11 @@ async function eventWindow(rule: RotationConfig['events'][number], day: string, 
   let data: ContextResult;
   if (options.work) {
     options.work.throwIfAborted();
-    data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar'), options.work);
+    data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar', options.contextSources), options.work);
   } else {
-    data = await contextData(rule.calendarSourceId, 'calendar', true);
+    data = await contextData(rule.calendarSourceId, 'calendar', options.contextSources, true);
     if (!data && options.renderCalendarDeadline && !options.renderCalendarDeadline.aborted) {
-      data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar'), options.renderCalendarDeadline)
+      data = await waitForProvider(contextData(rule.calendarSourceId, 'calendar', options.contextSources), options.renderCalendarDeadline)
         .catch(() => null);
     }
   }
@@ -210,10 +213,11 @@ async function prepareNextOverride(config: RotationConfig, day: string | undefin
   if (day && options.work && !options.manual && !options.needsPhoto) {
     const upcomingDay = nextDay(day);
     const prepareUpcoming = async () => {
-      const upcoming = await matchingOverride(config, upcomingDay, options);
+      const upcomingOptions = { ...options, contextSources: new Map<string, Source>() };
+      const upcoming = await matchingOverride(config, upcomingDay, upcomingOptions);
       if (upcoming && isCompositeSource(upcoming.target)) {
         const now = eventPreparationTime(upcoming.window.event, upcomingDay, options.timezone);
-        await resolvePhoto(upcoming.target, { ...options, now, window: upcoming.window });
+        await resolvePhoto(upcoming.target, { ...upcomingOptions, now, window: upcoming.window });
       }
     };
     if (options.deferUpcoming) options.deferUpcoming(prepareUpcoming);
@@ -222,19 +226,25 @@ async function prepareNextOverride(config: RotationConfig, day: string | undefin
 }
 
 async function resolveRotationChoice(source: Source, config: RotationConfig, options: ResolveOptions) {
-  const key = windowKey(config.cadence, options.now, options.timezone);
+  const event = options.window?.event;
+  const now = event
+    ? eventPreparationTime(event, eventDay(event, options.timezone) ?? localDay(options.now, options.timezone), options.timezone)
+    : options.now;
+  const key = windowKey(config.cadence, now, options.timezone);
   const candidates = chooseSource(config, source.id, key);
   const window = options.window?.event ? options.window : { key: [options.window?.key, source.id, key].filter(Boolean).join('/') };
+  const originalsOnly = options.requirePrepared && candidates[0] && !isCompositeSource(candidates[0]);
   for (const candidate of candidates) {
+    if (originalsOnly && isCompositeSource(candidate)) continue;
     // The worker visits only the winning source. Display may fall back.
     if (options.work && !options.needsPhoto && !isCompositeSource(candidate)) return;
     try {
-      const photo = await resolvePhoto(candidate, { ...options, window });
+      const photo = await resolvePhoto(candidate, { ...options, now, window });
       if (photo || (options.work && !options.needsPhoto)) return photo;
     } catch (error) {
       if (options.work) throw error;
     }
-    if (options.requirePrepared) return;
+    if (options.requirePrepared && !originalsOnly) return;
   }
 }
 
@@ -244,10 +254,10 @@ async function expandPrompt(prompt: string, config: GeneratedConfig, options: Re
   const variables = Array.from(prompt.matchAll(contextPattern), item => item[1]);
   if (!variables.length) return prompt;
   const weather = config.weatherSourceId && variables.some(value => value.startsWith('weather.'))
-    ? await waitForProvider(contextData(config.weatherSourceId, 'weather'), options.work) as WeatherData | null : null;
+    ? await waitForProvider(contextData(config.weatherSourceId, 'weather', options.contextSources), options.work) as WeatherData | null : null;
   const day = localDay(options.now, options.timezone);
   const calendar = !options.window?.event && config.calendarSourceId && variables.includes('calendar.title')
-    ? await waitForProvider(contextData(config.calendarSourceId, 'calendar'), options.work) : null;
+    ? await waitForProvider(contextData(config.calendarSourceId, 'calendar', options.contextSources), options.work) : null;
   const event = options.window?.event ?? (Array.isArray(calendar) ? calendar.find(item => eventDay(item, options.timezone) === day) : undefined);
   const values: Record<string, string | undefined> = {
     'weather.condition': weather?.forecast?.status ?? weather?.status,
@@ -284,16 +294,27 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
   }
   const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window]);
   let pending = preparing.get(pendingKey);
+  const guard = options.canDispatch ?? allowDispatch;
   if (!pending) {
-    pending = prepareGenerated(source, config, options, options.work, key, referenceId)
+    const guards = new Set([guard]);
+    const shared = { ...options, canDispatch: () => [...guards].some(check => check()) };
+    const result = prepareGenerated(source, config, shared, options.work, key, referenceId)
       .finally(() => preparing.delete(pendingKey));
+    pending = { result, guards };
     preparing.set(pendingKey, pending);
+  } else {
+    pending.guards.add(guard);
   }
   try {
-    return savedPhoto(await pending, source);
+    return savedPhoto(await pending.result, source);
   } catch (error) {
     if (options.manual || options.needsPhoto) throw error;
   }
+}
+
+function sameSource(left: Source, right: Source) {
+  return left.updatedAt === right.updatedAt && left.providerId === right.providerId &&
+    JSON.stringify(left.config) === JSON.stringify(right.config);
 }
 
 async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
@@ -342,11 +363,10 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
     if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, message);
     throw new ImageRequestError(message);
   }
-  const dependencies = new Map([...options.visited, ...referenceSources]);
-  for (const selected of dependencies.values()) {
+  const dependencies = [...options.visited.values(), ...referenceSources.values(), ...options.contextSources.values()];
+  for (const selected of dependencies) {
     const current = getSourceById(selected.id);
-    if (!current?.enabled || current.updatedAt !== selected.updatedAt || !getProviderPlugin(current.providerId)?.enabled ||
-        JSON.stringify(current.config) !== JSON.stringify(selected.config)) {
+    if (!current?.enabled || !getProviderPlugin(current.providerId)?.enabled || !sameSource(current, selected)) {
       throw new ImageRequestError('The image source changed during preparation. Generate again.');
     }
   }
@@ -372,20 +392,17 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
     throw new ImageRequestError('The AI request is already reserved or the connection has reached its monthly request limit');
   }
   try {
-    const [{ png, usage }, catalog] = await Promise.all([
-      imageProviders[connection.provider]({ connection, apiKey, prompt, orientation: key.orientation, reference, signal }),
-      getOpenAiPriceCatalog().catch(() => undefined),
-    ]);
+    const pricing = getOpenAiPriceCatalog().catch(() => undefined);
+    const { png, usage } = await imageProviders[connection.provider]({ connection, apiKey, prompt, orientation: key.orientation, reference, signal });
     const archived = finishImage(key, png, { connectionId: connection.id, retentionDays: connection.retention_days });
+    const flush = archived ? flushArchiveImage(archived).catch(() => console.warn('Could not write an AI image to the archive')) : undefined;
     try {
-      const cost = openAiImageCost(catalog?.rates.get(connection.model), usage);
+      const cost = openAiImageCost((await pricing)?.rates.get(connection.model), usage);
       if (cost !== undefined) recordImageCost(connection.id, month, cost);
     } catch {
       console.warn('Could not record the estimated AI image cost');
     }
-    if (archived) {
-      await flushArchiveImage(archived).catch(() => console.warn('Could not write an AI image to the archive'));
-    }
+    await flush;
     return png;
   } catch (error) {
     if (error instanceof ImageRequestError && error.status === 401) {
@@ -426,11 +443,11 @@ export function resolveImageSource(source: Source, selection: PhotoSelectionRequ
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
   canDispatch?: ResolveOptions['canDispatch']) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
-  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(),
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
     work, manual, deferUpcoming, renderCalendarDeadline, canDispatch });
 }
 
 export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined) {
-  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(),
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
     requirePrepared: true, renderCalendarDeadline: AbortSignal.timeout(1500) });
 }

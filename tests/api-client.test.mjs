@@ -54,3 +54,25 @@ test('a stalled generation status request ends at the polling deadline', { timeo
   assert.equal(deadline.mock.callCount(), 1);
   assert.equal(fetch.mock.callCount(), 3);
 });
+
+
+test('generation polls the same job after a transient status failure', async t => {
+  let posts = 0;
+  let reads = 0;
+  globalThis.window = { setTimeout: callback => queueMicrotask(callback) };
+  t.after(() => { delete globalThis.window; });
+  t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {
+    if (url === '/auth/csrf-token') return Response.json({ token: 'fixture-token' });
+    if (url === '/api/generate/screen/fixture') {
+      assert.equal(method, 'POST');
+      posts++;
+      return Response.json({ jobId: 'fixture-job' });
+    }
+    assert.equal(url, '/api/generate/jobs/fixture-job');
+    reads++;
+    return reads === 1 ? new Response(null, { status: 503 }) : Response.json({ status: 'complete' });
+  });
+  await api.generateScreen('fixture');
+  assert.equal(posts, 1);
+  assert.equal(reads, 2);
+});

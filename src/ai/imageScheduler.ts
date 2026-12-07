@@ -108,14 +108,23 @@ async function prepareImages(signal: AbortSignal) {
       }
     }
   }
+  function isAssigned(sourceId: string, selection: PhotoSelectionRequest) {
+    return !signal.aborted && getEnabledDevices().some(device => getScreensByDeviceId(device.id).some(screen => {
+      const current = workerSelection(screen, sourceId);
+      return current.orientation === selection.orientation && current.mode === selection.mode &&
+        compositeSources(screen).some(entry => entry.source.id === sourceId);
+    }));
+  }
   const upcoming: Array<{ sourceId: string; prepare: () => Promise<void> }> = [];
   function warn(sourceId: string) {
     if (!signal.aborted) console.warn('Could not prepare an image source for the scheduled refresh', sourceId);
   }
   await prepareConcurrently(tasks.values(), signal, async ({ source, selection }) => {
+    const canDispatch = () => isAssigned(source.id, selection);
+    if (!canDispatch()) return;
     try {
       await resolveImageSource(source, selection, new Date(), timezone, signal, false,
-        prepare => upcoming.push({ sourceId: source.id, prepare }));
+        prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch);
     } catch {
       warn(source.id);
     }

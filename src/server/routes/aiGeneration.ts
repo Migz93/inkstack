@@ -1,3 +1,4 @@
+import { hasActiveImageRequest } from '../../ai/imageState.js';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -36,6 +37,7 @@ aiGenerationRouter.get('/openai/prices', async (_req, res) => {
   const catalog = await getOpenAiPriceCatalog();
   const result: OpenAiPriceCatalog = {
     source: catalog.source,
+    bundledModels: catalog.bundledModels,
     imageOutputUsdPerMillion: Object.fromEntries([...catalog.rates].map(([model, rates]) => [model, rates.imageOutput])),
   };
   res.json(result);
@@ -98,6 +100,9 @@ aiGenerationRouter.delete('/connections/:id', (req, res) => {
     return config.success && config.data.connectionId === id;
   });
   if (used) return res.status(409).json({ error: 'Change or remove the sources using this connection first' });
+  if (hasActiveImageRequest({ connectionId: id })) {
+    return res.status(409).json({ error: 'Wait for this connection’s image requests to finish before removing it' });
+  }
   if (!deleteAiConnection(id)) return res.status(404).json({ error: 'AI connection not found' });
   res.json({ success: true });
 });

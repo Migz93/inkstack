@@ -150,7 +150,8 @@ source.
   cleanup before starting the current version against that restored data.
   Supply its matching key file when moving to the current version.
 - **Rollback across AI window migration 017.** Older AI-enabled builds do not
-  see reservations made after this migration. Stop Inkstack, record each
+  see reservations or cached AI images saved after this migration. The current
+  build can use those images again after rollback ends. Stop Inkstack, record each
   connection's limit in the private recovery record, and set all
   `ai_connections.monthly_limit` values to zero before starting the older build
   on the upgraded database. Keep AI paused on that build. Restore the recorded

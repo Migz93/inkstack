@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { csrfSynchronisedProtection } from '../../auth/csrf.js';
 import { aiGenerationRouter } from './aiGeneration.js';
 import { imageSourceDependents, validateImageSource } from '../../ai/sourceValidation.js';
-import { recentImageAttempt } from '../../ai/imageState.js';
+import { hasActiveImageRequest, recentImageAttempt } from '../../ai/imageState.js';
 import { aiArtworkId, aiRemixId } from '../../types/aiImages.js';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
@@ -543,6 +543,9 @@ apiRouter.put('/sources/:id', (req, res) => {
 apiRouter.delete('/sources/:id', (req, res) => {
   if (imageSourceDependents(req.params.id).length) {
     return res.status(409).json({ error: 'Change or remove the image sources that depend on this source first' });
+  }
+  if (hasActiveImageRequest({ sourceId: req.params.id })) {
+    return res.status(409).json({ error: 'Wait for this source’s AI image request to finish before removing it' });
   }
   const deleted = deleteSource(req.params.id);
 

@@ -69,6 +69,16 @@ export function hasAvailableRequests(connectionId: string, limit: number, month 
   return (current?.requests ?? 0) < limit;
 }
 
+export function hasActiveImageRequest({ connectionId, sourceId }: { connectionId?: string; sourceId?: string }) {
+  return !!getDb().prepare(`SELECT 1 FROM ai_image_attempts WHERE attempted = 1 AND ready = 0 AND error IS NULL
+    AND (dispatch_connection_id = @connectionId OR root_id = @sourceId OR source_id = @sourceId) LIMIT 1`)
+    .get({ connectionId: connectionId ?? null, sourceId: sourceId ?? null });
+}
+
+function cacheNamespace(window: string) {
+  return window.split('/').map(part => part.replace(/^(day|hour):(\d+):-?\d+(:match_screen)?$/, '$1:$2$3')).join('/');
+}
+
 export function claimImage(key: ImageKey, promptIndex: number, connectionId: string) {
   const db = getDb();
   return db.transaction(() => {
@@ -76,13 +86,14 @@ export function claimImage(key: ImageKey, promptIndex: number, connectionId: str
     const month = usageMonth();
     if (!connection || !hasAvailableRequests(connection.id, connection.monthly_limit, month)) return false;
     const claim = db.prepare(`
-      INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, attempted, prompt_index)
-      VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, 1, @promptIndex)
+      INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, attempted, prompt_index, dispatch_connection_id, cache_namespace)
+      VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, 1, @promptIndex, @connectionId, @namespace)
       ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE SET
         attempted = 1, requested_at = excluded.requested_at, prompt_index = excluded.prompt_index,
-        error = NULL, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP
+        error = NULL, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP,
+        dispatch_connection_id = excluded.dispatch_connection_id, cache_namespace = excluded.cache_namespace
       WHERE ai_image_attempts.attempted = 0 AND ai_image_attempts.rejected_credential IS NOT @credential
-    `).run({ ...key, promptIndex, credential: connection.credential_revision });
+    `).run({ ...key, promptIndex, connectionId, namespace: cacheNamespace(key.window), credential: connection.credential_revision });
     if (!claim.changes) return false;
     db.prepare(`
       INSERT INTO ai_usage (connection_id, month, requests) VALUES (?, ?, 1)
@@ -148,7 +159,7 @@ export function settleInterruptedImages() {
 }
 
 export function pruneImageAttempts() {
-  // Keep paid reservations and the newest successful regular image for each source and orientation.
+  // Keep paid reservations and the latest regular image per cadence and layout. Older unclassified PNGs stay available.
   getDb().exec(`
     UPDATE ai_image_attempts AS older SET png = NULL WHERE png IS NOT NULL AND archive_connection_id IS NULL AND (
       (is_event = 1 AND updated_at < datetime('now', '-7 days')) OR
@@ -158,6 +169,7 @@ export function pruneImageAttempts() {
           AND newer.orientation = older.orientation AND newer.is_event = 0 AND newer.png IS NOT NULL
           AND (substr(newer.window, -length('${matchLayoutSuffix}')) = '${matchLayoutSuffix}')
             = (substr(older.window, -length('${matchLayoutSuffix}')) = '${matchLayoutSuffix}')
+          AND newer.cache_namespace = older.cache_namespace
           AND (newer.requested_at, newer.id) > (older.requested_at, older.id)
       ))
     );

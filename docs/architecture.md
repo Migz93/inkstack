@@ -72,15 +72,18 @@ A background scheduler prepares only sources reachable from screens on enabled
 devices with an enabled template. It uses the rotation's period when choosing a
 child and stores AI request attempts, cached PNGs and per-connection usage in
 SQLite. An immediate transaction reserves both the period and a monthly request
-before the API call. Device and preview renders consume the saved image or the
-original fallback. Daily selection uses the app time zone. The usage allowance
+before the API call. Scheduled renders can consume the saved image or an
+original fallback. A manual render reports an error if a required generated
+image is unavailable. Daily selection uses the app time zone. The usage allowance
 uses UTC months.
 
 Successful AI responses also enter an archive independent of the render cache.
 SQLite keeps a PNG until Inkstack can write it durably under
 `/config/ai-images/`. The display cache protects the PNG if the archive
-cannot accept it immediately. The scheduler retries transfers and writes. The archive index
-retains the originating connection's policy after it is removed.
+cannot accept it immediately. The scheduler retries transfers and writes.
+Inkstack blocks deletion of a source or connection while its paid request is
+in progress so the finished image can retain the connection's policy.
+Completed archives retain their last policy after the connection is removed.
 
 ### Scheduling
 
