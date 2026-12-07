@@ -25,7 +25,8 @@
     if (!images.length) throw new Error('No displayable image');
     const frame = document.getElementById('photos');
     frame.classList.toggle('pair', images.length === 2);
-    frame.classList.toggle('contain', window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
+    const smartFallback = !matchScreen && images.length === 1 && data?.fit === 'contain';
+    frame.classList.toggle('contain', smartFallback || window.__INKSTACK_SETTINGS__?.imageFit === 'fit');
     if (matchScreen && Array.isArray(data?.photos)) {
       window.addEventListener('inkstack:layout-ready', () => {
         const screenShape = Math.sign(innerWidth - innerHeight);

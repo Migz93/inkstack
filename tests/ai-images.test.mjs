@@ -1017,6 +1017,15 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   }
 
   const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
+  const smartFrame = await renderScreen('full_frame', {
+    device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
+    templateSettings: { photoLayout: 'smart', imageFit: 'fill' },
+    sourceDataBySlot: { image: { photos: [landscapePhoto], fit: 'contain' } },
+  });
+  const smartPixels = PNG.sync.read(smartFrame.imageBuffer);
+  const smartCentre = (Math.floor(smartPixels.height / 2) * smartPixels.width + Math.floor(smartPixels.width / 2)) * 4;
+  assert.deepEqual([...smartPixels.data.subarray(0, 3)], [255, 255, 255], 'Smart keeps the margins around a lone off-orientation photo');
+  assert.deepEqual([...smartPixels.data.subarray(smartCentre, smartCentre + 3)], [255, 0, 0], 'Smart displays the selected photo');
   const matchFrame = (photos, dimensions = screen) => renderScreen('full_frame', {
     device, screen: dimensions, fontFamily: 'sans-serif', baseBodyFontPx: 16,
     templateSettings: { photoLayout: 'match_screen' }, sourceDataBySlot: { image: { photos } } });
