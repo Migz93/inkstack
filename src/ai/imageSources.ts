@@ -14,8 +14,10 @@ import { ImageRequestError, prepareReference, requestOpenAiImage } from './opena
 export type PhotoResult = ImageData | ImageSelectionData;
 
 const imageProviders = { openai: requestOpenAiImage };
-const preparing = new Map<string, { result: Promise<Buffer>; guards: Set<() => boolean> }>();
-const allowDispatch = () => true;
+type DispatchGuard = () => string | undefined;
+const preparing = new Map<string, { result: Promise<Buffer>; guards: Set<DispatchGuard> }>();
+const assignmentConflict = 'The screen or generation job changed during image preparation';
+const scheduleConflict = 'The image schedule changed during preparation. Generate again.';
 const keyOpenError = "Could not open the AI connection’s saved key";
 
 interface RotationWindow {
@@ -41,7 +43,7 @@ interface ResolveOptions {
   keepFailedOverride?: boolean;
   readinessOnly?: boolean;
   dispatchClock?: () => Date;
-  canDispatch?: () => boolean;
+  dispatchConflict?: DispatchGuard;
 }
 
 export function isCompositeSource(source: Source) {
@@ -245,17 +247,22 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
   const window = options.window?.event ? options.window : { key: [options.window?.key, source.id, key].filter(Boolean).join('/') };
   const originalsOnly = options.requirePrepared && candidates[0] && !isCompositeSource(candidates[0]);
   const winningSourceId = candidates[0]?.id;
-  const canDispatch = options.work && !options.needsPhoto
-    ? () => (options.canDispatch?.() ?? true) &&
-      (!!event || !options.dispatchClock || windowKey(config.cadence, options.dispatchClock(), options.timezone) === key) &&
-      chooseSource(config, source.id, key)[0]?.id === winningSourceId
-    : options.canDispatch;
+  const dispatchConflict = options.work && !options.needsPhoto
+    ? () => {
+      const conflict = options.dispatchConflict?.();
+      if (conflict) return conflict;
+      if (!event && options.dispatchClock && windowKey(config.cadence, options.dispatchClock(), options.timezone) !== key) {
+        return scheduleConflict;
+      }
+      if (chooseSource(config, source.id, key)[0]?.id !== winningSourceId) return assignmentConflict;
+    }
+    : options.dispatchConflict;
   for (const candidate of candidates) {
     if (originalsOnly && isCompositeSource(candidate)) continue;
     // The worker visits only the winning source. Display may fall back.
     if (options.work && !options.needsPhoto && !isCompositeSource(candidate)) return;
     try {
-      const photo = await resolvePhoto(candidate, { ...options, now, window, canDispatch });
+      const photo = await resolvePhoto(candidate, { ...options, now, window, dispatchConflict });
       if (photo || (options.work && !options.needsPhoto)) return photo;
     } catch (error) {
       if (options.work) throw error;
@@ -288,6 +295,16 @@ function savedPhoto(png: Buffer, source: Source): ImageData {
   return { sourceName: source.name, imageDataUrl: 'data:image/png;base64,' + png.toString('base64') };
 }
 
+function sharedDispatchConflict(guards: Iterable<DispatchGuard>) {
+  let conflict: string | undefined;
+  for (const check of guards) {
+    const reason = check();
+    if (!reason) return;
+    conflict ??= reason;
+  }
+  return conflict;
+}
+
 async function resolveGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions,
   referenceId?: string): Promise<PhotoResult | undefined> {
   const window = options.window?.key ?? windowKey(config.cadence, options.now, options.timezone);
@@ -313,12 +330,16 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     [id, updatedAt, providerId, config]);
   const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window, revisions]);
   let pending = preparing.get(pendingKey);
-  const canDispatch = options.canDispatch ?? allowDispatch;
-  const guard = () => canDispatch() && (options.window !== undefined || !options.dispatchClock ||
-    windowKey(config.cadence, options.dispatchClock(), options.timezone) === window);
+  const guard: DispatchGuard = () => {
+    const conflict = options.dispatchConflict?.();
+    if (conflict) return conflict;
+    if (!options.window && options.dispatchClock && windowKey(config.cadence, options.dispatchClock(), options.timezone) !== window) {
+      return scheduleConflict;
+    }
+  };
   if (!pending) {
     const guards = new Set([guard]);
-    const shared = { ...options, canDispatch: () => [...guards].some(check => check()) };
+    const shared = { ...options, dispatchConflict: () => sharedDispatchConflict(guards) };
     const result = prepareGenerated(source, config, shared, options.work, key, referenceId)
       .finally(() => preparing.delete(pendingKey));
     pending = { result, guards };
@@ -347,9 +368,7 @@ function preparationConflict(options: ResolveOptions, referenceSources: Map<stri
       return 'The image source changed during preparation. Generate again.';
     }
   }
-  if (options.canDispatch && !options.canDispatch()) {
-    return 'The screen or generation job changed during image preparation';
-  }
+  return options.dispatchConflict?.();
 }
 
 async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
@@ -474,11 +493,12 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
-  canDispatch?: ResolveOptions['canDispatch'],
+  canDispatch?: () => boolean,
   { readinessOnly = false, dispatchClock }: { readinessOnly?: boolean; dispatchClock?: () => Date } = {}) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
+  const dispatchConflict = () => canDispatch?.() === false ? assignmentConflict : undefined;
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
-    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch, readinessOnly, dispatchClock });
+    work, manual, deferUpcoming, renderCalendarDeadline, dispatchConflict, readinessOnly, dispatchClock });
 }
 
 export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,

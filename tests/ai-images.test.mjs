@@ -1424,7 +1424,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     await entered;
     liveTime = new Date(today.getTime() + 3_600_000);
     release();
-    await assert.rejects(pending, /changed during image preparation/);
+    await assert.rejects(pending, /The image schedule changed during preparation\. Generate again\./);
   });
   assert.equal(requests.mock.callCount(), beforeBoundary, 'an expired regular window never consumes a request');
   assert((await prepareWindow())?.imageDataUrl);
