@@ -115,10 +115,9 @@ retention setting in effect for the images it created.
 Inkstack estimates this month's spend from the text and image input tokens and
 the image output tokens OpenAI returns.
 Requests without token or pricing information still count toward the limit and
-are marked as missing from the estimate. This includes requests made before
-cost tracking was added. The editor also estimates the output cost for the
-selected model, quality and image shape. Prompts and reference photos add
-input costs.
+are marked as missing from the estimate. The editor also estimates the output
+cost for the selected model, quality and image shape. Prompts and reference
+photos add input costs.
 
 The editor checks which image models the saved key can see. When adding a
 connection or changing its key, use **Refresh models from OpenAI**. Inkstack

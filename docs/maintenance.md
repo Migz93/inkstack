@@ -24,9 +24,7 @@ Each connection can keep images for a number of days from generation or keep
 them forever with `0`. Connection changes apply to its existing archive.
 Daily cleanup removes expired archive files. Failed writes and incomplete
 cleanup retry after a short delay. It leaves the panel's published
-image, display cache and usage records in place. Upgrades export AI images
-still cached in SQLite and keep those older images indefinitely because the
-original connection is unavailable.
+image, display cache and usage records in place.
 
 Inkstack retains the newest 25,000 board check-ins per device, including sleep
 reports. Older check-ins are removed as new ones arrive. Unpairing keeps the
