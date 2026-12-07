@@ -936,16 +936,17 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.deepEqual(referencesSent.at(-1), blueEvent, 'prewarming uses the upcoming day’s winning reference');
 
   const emptyReference = createSource({ name: 'Empty photo folder', providerId: 'test_context', category: 'image', config: {} });
+  const emptyOverride = createSource({ name: 'Empty calendar photo folder', providerId: 'test_context', category: 'image', config: {} });
   updateSource(datedReferenceId, { config: { ...datedReferenceConfig, choices: [
     { sourceId: emptyReference.id, weight: 1 }, { sourceId: greenReference.id, weight: 1 },
-  ] } });
+  ], events: [{ calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: emptyOverride.id }] } });
   const fallbackRemix = createSource({ name: 'Fallback reference', providerId: 'ai_photo_remix', category: 'image',
     config: { ...handoff, imageSourceId: datedReferenceId } });
   const uploadsBeforeFallback = referencesSent.length;
   assert.match((await resolveImageSource(fallbackRemix, portrait, today, 'Europe/London',
     new AbortController().signal, true)).imageDataUrl, /^data:image\/png;base64,/);
   assert.equal(referencesSent.length, uploadsBeforeFallback + 1);
-  assert.deepEqual(referencesSent.at(-1), green, 'an empty winning source lets the remix read the next rotation choice');
+  assert.deepEqual(referencesSent.at(-1), green, 'an empty calendar override lets the remix read a usable rotation choice');
 
   const credentialArt = artwork('Credential retry', providerConnection.id, 'Draw today.');
   const originalOpenAiKey = getAiConnection(providerConnection.id).api_key;

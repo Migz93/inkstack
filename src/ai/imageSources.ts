@@ -204,7 +204,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     const selected = resolvePhoto(today.target, { ...options, window: today.window });
     current = options.work ? await selected : await selected.catch(() => undefined);
   }
-  if (!today || (!options.work && !current && !options.keepFailedOverride)) {
+  if (!today || ((!options.work || options.needsPhoto) && !current && !options.keepFailedOverride)) {
     current = await resolveRotationChoice(source, config, options);
   }
   if (source.id === options.rootId) await prepareNextOverride(config, day, options);
