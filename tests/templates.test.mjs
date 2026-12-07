@@ -305,14 +305,15 @@ test('Hub lays photo pairs across the short side and fits a single remaining pho
 test('Full Frame honors the chosen fit even when the source prefers contain', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
   const html = await readFile('src/templates/full_frame/full_frame.html', 'utf8');
   for (const [imageFit, expected] of [['fill', 'cover'], ['fit', 'contain']]) {
+    const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
     const setup = `<script>
       window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: 'data:image/png;base64,AA==' }], fit: 'contain' } };
       window.__INKSTACK_SETTINGS__ = { imageFit: ${JSON.stringify(imageFit)} };
     </script>`;
     await page.setContent(html.replace('</head>', setup + '</head>'));
+    assert.equal(await page.locator('img').count(), 1);
     assert.equal(await page.locator('img').evaluate(image => getComputedStyle(image).objectFit), expected);
   }
 });
