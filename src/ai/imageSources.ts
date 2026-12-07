@@ -7,7 +7,7 @@ import { fetchProviderData } from '../generation/providersRunner.js';
 import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from '../types/aiImages.js';
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
-import { aiCredentialVersion, getAiConnection, readAiApiKey } from './connections.js';
+import { getAiConnection, readAiApiKey } from './connections.js';
 import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, matchLayoutSuffix, previousPromptIndex, recordPreparationError, releaseRejectedCredential, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
@@ -310,7 +310,7 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   }
   const connection = getAiConnection(config.connectionId);
   if (!connection) throw new ImageRequestError('The AI connection is unavailable');
-  if (row?.rejected_credential === aiCredentialVersion(connection)) {
+  if (row?.rejected_credential === connection.credential_revision) {
     throw new ImageRequestError(row.error ?? 'OpenAI rejected the saved key. Update it and try again.');
   }
   if (!hasAvailableRequests(connection.id, connection.monthly_limit)) {
@@ -390,7 +390,7 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
   } catch (error) {
     if (error instanceof ImageRequestError && error.status === 401) {
       const message = 'OpenAI rejected the saved key (HTTP 401). Update it and try again.';
-      releaseRejectedCredential(key, connection.id, month, aiCredentialVersion(connection), message);
+      releaseRejectedCredential(key, connection.id, month, connection.credential_revision, message);
       throw new ImageRequestError(message, 401);
     }
     const message = signal.aborted ? 'The AI request for this period was interrupted'

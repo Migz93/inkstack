@@ -328,7 +328,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const quotedOnly = await preferenceRequest('example="a\\",respond-async,b"');
   assert.equal(quotedOnly.status(), 400);
   assert.match((await quotedOnly.json()).error, /device not found/i);
-  const requestedAsync = await preferenceRequest('example="a,respond-async,b", Respond-Async');
+  assert.equal((await preferenceRequest('example="incomplete, respond-async')).status(), 400);
+  const requestedAsync = await preferenceRequest('example="a,respond-async,b", Respond-Async; detail="a,b"');
   assert.equal(requestedAsync.status(), 202);
   assert.equal(requestedAsync.headers()['preference-applied'], 'respond-async');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -873,8 +874,12 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   rejectCredential = true;
   try {
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
+    const rejectedRevision = getAiConnection(retriedConnection.id).credential_revision;
+    saveAiConnection({ ...connectionConfig, name: 'Renamed rejected key fixture', apiKey: undefined, monthlyLimit: 1 },
+      getAiConnection(retriedConnection.id));
+    assert.equal(getAiConnection(retriedConnection.id).credential_revision, rejectedRevision);
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
-    assert.equal(requests.mock.callCount(), beforeRejection + 1, 'the same rejected key does not retry on every poll');
+    assert.equal(requests.mock.callCount(), beforeRejection + 1, 'editing the name without replacing the key preserves the rejection');
     assert.equal(listAiConnections().find(item => item.id === retriedConnection.id).requestsThisMonth, 0);
   } finally {
     rejectCredential = false;

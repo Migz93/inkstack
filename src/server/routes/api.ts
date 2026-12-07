@@ -555,12 +555,28 @@ apiRouter.delete('/sources/:id', (req, res) => {
 
 // ============ Generation ============
 
+function prefersAsyncGeneration(header: string | undefined): boolean {
+  if (!header) return false;
+  let start = 0;
+  let quoted = false;
+  // A sentinel comma lets the final complete preference use the same check.
+  for (let index = 0; index <= header.length; index++) {
+    const character = header[index] ?? ',';
+    if (quoted && character === '\\') {
+      index++;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === ',') {
+      const name = header.slice(start, index).split(';', 1)[0].trim().toLowerCase();
+      if (name === 'respond-async') return true;
+      start = index + 1;
+    }
+  }
+  return false;
+}
+
 function respondToManualGeneration(req: Request, res: Response, key: string, action: () => Promise<string | undefined>) {
-  // Scan from the start of the header so commas inside quoted values stay in their preference.
-  const preferences = req.get('Prefer')?.matchAll(/((?:[^",]|"(?:[^"\\]|\\.)*")*)(?:,|$)/gy);
-  const acceptsAsync = preferences && Array.from(preferences, ([, item]) =>
-    item.split(';', 1)[0].trim().toLowerCase()).includes('respond-async');
-  if (!acceptsAsync) return false;
+  if (!prefersAsyncGeneration(req.get('Prefer'))) return false;
   const jobId = enqueueManualJob(key, action);
   if (!jobId) res.status(429).json({ error: 'Too many generation jobs are running. Try again shortly.' });
   else res.set('Preference-Applied', 'respond-async').status(202).json({ jobId });

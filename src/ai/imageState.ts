@@ -1,7 +1,7 @@
 import type { PhotoSelectionRequest } from '../types.js';
 import { getDb } from '../db/db.js';
 import { queueCachedImageArchive, queueImageArchive } from './imageArchive.js';
-import { aiCredentialVersion, getAiConnection, usageMonth } from './connections.js';
+import { getAiConnection, usageMonth } from './connections.js';
 
 export interface ImageKey {
   rootId: string;
@@ -82,7 +82,7 @@ export function claimImage(key: ImageKey, promptIndex: number, connectionId: str
         attempted = 1, requested_at = excluded.requested_at, prompt_index = excluded.prompt_index,
         error = NULL, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP
       WHERE ai_image_attempts.attempted = 0 AND ai_image_attempts.rejected_credential IS NOT @credential
-    `).run({ ...key, promptIndex, credential: aiCredentialVersion(connection) });
+    `).run({ ...key, promptIndex, credential: connection.credential_revision });
     if (!claim.changes) return false;
     db.prepare(`
       INSERT INTO ai_usage (connection_id, month, requests) VALUES (?, ?, 1)
