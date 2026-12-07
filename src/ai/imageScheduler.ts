@@ -4,6 +4,7 @@ import { getSettings } from '../db/repos/settingsRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
 import { resolveAppTimezone } from '../time/timezone.js';
+import { maintainImageArchive } from './imageArchive.js';
 import { pruneImageAttempts } from './imageState.js';
 import { ImageRequestError } from './openaiImages.js';
 import { isCompositeSource, photoSelection, resolveImageSource } from './imageSources.js';
@@ -79,16 +80,19 @@ async function prepareConcurrently<T>(tasks: Iterable<T>, signal: AbortSignal, p
   }));
 }
 
-async function prepareImages(signal: AbortSignal) {
+function pruneImageCache() {
   const today = new Date().toISOString().slice(0, 10);
-  if (lastPruneDay !== today) {
-    lastPruneDay = today;
-    try {
-      pruneImageAttempts();
-    } catch {
-      console.warn('Could not prune old AI image attempts');
-    }
+  if (lastPruneDay === today) return false;
+  lastPruneDay = today;
+  try {
+    pruneImageAttempts();
+  } catch {
+    console.warn('Could not prune old AI image attempts');
   }
+  return true;
+}
+
+async function prepareImages(signal: AbortSignal) {
   const timezone = resolveAppTimezone(getSettings());
   const tasks = new Map<string, { source: Source; selection: PhotoSelectionRequest }>();
   for (const device of getEnabledDevices()) {
@@ -128,8 +132,14 @@ export function startImageScheduler() {
   const work = controller;
   const poll = () => {
     if (pending) return;
-    pending = prepareImages(work.signal).catch(() => {
-      if (!work.signal.aborted) console.warn('Could not check image source schedules');
+    const pruneArchive = pruneImageCache();
+    pending = Promise.allSettled([
+      prepareImages(work.signal),
+      maintainImageArchive(pruneArchive, work.signal),
+    ]).then(([preparation, archive]) => {
+      if (work.signal.aborted) return;
+      if (preparation.status === 'rejected') console.warn('Could not check image source schedules');
+      if (archive.status === 'rejected') console.warn('Could not check the AI image archive');
     }).finally(() => { pending = undefined; });
   };
   poll();

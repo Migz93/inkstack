@@ -103,6 +103,13 @@ the same interval. The count resets at the start of each UTC month. A limit
 of zero pauses new requests. The key is stored with Inkstack's encrypted
 credentials and is never returned by the admin API.
 
+**Keep generated images (days)** controls how long Inkstack keeps original
+AI-generated PNGs in `/config/ai-images/`. The folder is flat, with dated
+filenames. Enter `0`, the default, to keep images forever. A shorter setting
+also applies to older images from the connection at the next daily cleanup.
+Deleting a source keeps the PNGs. Removing a connection leaves its last
+retention setting in effect for the images it created.
+
 Inkstack estimates this month's spend from the text and image input tokens and
 the image output tokens OpenAI returns.
 Requests without token or pricing information still count toward the limit and

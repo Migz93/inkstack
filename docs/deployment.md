@@ -129,7 +129,7 @@ image-link tokens, encrypted built-in source credentials and the encrypted
 board setup Wi-Fi password. It also holds the credentials key. Keep the
 backup private.
 
-Include `output/`, `history/`, `fonts/`, and custom providers and templates
+Include `output/`, `history/`, `ai-images/`, `fonts/`, and custom providers and templates
 if you want to restore the images and assets as well. Back up any external
 bind mounts used for local photos or [custom hardware](custom-hardware.md)
 separately. Restore the data with the runtime permissions above, then

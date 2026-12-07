@@ -9,6 +9,7 @@ export const aiConnectionInput = z.object({
   model: z.string().max(100).regex(openAiImageModelId),
   quality: z.enum(imageQualities),
   monthlyLimit: z.number().int().min(0).max(10000),
+  retentionDays: z.number().int().nonnegative().optional(),
 }).refine(input => qualitiesForImageModel(input.model).includes(input.quality), 'Quality is unavailable for this model');
 export type AiConnectionInput = z.infer<typeof aiConnectionInput>;
 

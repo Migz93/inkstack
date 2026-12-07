@@ -30,6 +30,7 @@ export interface AiConnection {
   model: string;
   quality: ImageQuality;
   monthlyLimit: number;
+  retentionDays: number;
   requestsThisMonth: number;
   estimatedCostUsd: number;
   costedRequestsThisMonth: number;

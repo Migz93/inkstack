@@ -1,5 +1,6 @@
 import type { PhotoSelectionRequest } from '../types.js';
 import { getDb } from '../db/db.js';
+import { queueImageArchive } from './imageArchive.js';
 import { aiCredentialVersion, getAiConnection, usageMonth } from './connections.js';
 
 export interface ImageKey {
@@ -121,14 +122,20 @@ export function recordPreparationError(key: ImageKey, error: string) {
   `).run({ ...key, error });
 }
 
-export function finishImage(key: ImageKey, result: Buffer | string) {
+export function finishImage(key: ImageKey, result: Buffer | string, archive?: { connectionId: string; retentionDays: number }) {
   if (typeof result === 'string') {
     getDb().prepare(`UPDATE ai_image_attempts SET error = @error, updated_at = CURRENT_TIMESTAMP
       WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, error: result });
     return;
   }
-  getDb().prepare(`UPDATE ai_image_attempts SET png = @png, ready = 1, error = NULL, updated_at = CURRENT_TIMESTAMP
-    WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, png: result });
+  const db = getDb();
+  return db.transaction(() => {
+    db.prepare(`UPDATE ai_image_attempts SET png = @png, ready = 1, error = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, png: result });
+    if (!archive) return;
+    const { connectionId, retentionDays } = archive;
+    return queueImageArchive(result, connectionId, getAiConnection(connectionId)?.retention_days ?? retentionDays);
+  }).immediate();
 }
 
 export function settleInterruptedImages() {

@@ -110,6 +110,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
     }
   }
   const [limit, setLimit] = useState(String(connection?.monthlyLimit ?? 30));
+  const [retentionDays, setRetentionDays] = useState(String(connection?.retentionDays ?? 0));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -118,7 +119,9 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
     setSaving(true);
     setError('');
     try {
-      onSaved(await api.saveAiConnection({ name, provider: 'openai', apiKey, model, quality, monthlyLimit: Number(limit) }, connection?.id));
+      onSaved(await api.saveAiConnection({
+        name, provider: 'openai', apiKey, model, quality, monthlyLimit: Number(limit), retentionDays: Number(retentionDays),
+      }, connection?.id));
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the AI connection.');
@@ -188,6 +191,14 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
             <Input id="ai-limit" type="number" min={0} max={10000} step={1} required value={limit}
               onChange={event => setLimit(event.target.value)} />
             <p className="text-xs text-muted-foreground">Shared by every source using this connection. Set 0 to pause new requests.</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ai-retention">Keep generated images (days)</Label>
+            <Input id="ai-retention" type="number" min={0} step={1} required value={retentionDays}
+              aria-describedby="ai-retention-help" onChange={event => setRetentionDays(event.target.value)} />
+            <p id="ai-retention-help" className="text-xs text-muted-foreground">
+              Set 0 to keep images forever. Shorter limits also apply to images already saved by this connection.
+            </p>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
@@ -281,6 +292,10 @@ export function AiGenerationPage() {
               <h2 className="font-semibold">{connection.name}</h2>
               <p className="text-sm text-muted-foreground">{connection.model} · {connection.quality}</p>
               <p className="text-sm text-muted-foreground">{connection.requestsThisMonth} of {connection.monthlyLimit} requests this month (UTC)</p>
+              <p className="text-sm text-muted-foreground">
+                {connection.retentionDays === 0 ? 'Generated images kept forever'
+                  : `Generated images kept for ${connection.retentionDays} days`}
+              </p>
               <p className="text-sm text-muted-foreground">
                 Estimated cost this month: {connection.costedRequestsThisMonth || !connection.requestsThisMonth
                   ? formatCost(connection.estimatedCostUsd, costDisplay)

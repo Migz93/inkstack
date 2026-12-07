@@ -5,6 +5,7 @@
 | Task | When it runs | Implementation |
 |---|---|---|
 | Prune board check-ins | When a board reports in | [check-in records](../src/db/repos/boardCheckInsRepo.ts) |
+| Save pending AI PNGs and prune expired archives | Scheduler retry and daily expiry | [AI image archive](../src/ai/imageArchive.ts) |
 | Prune PNG history | After device generation | [history storage](../src/storage/history.ts) |
 | Remove device files | When a device is deleted, through its generation queue | [API routes](../src/server/routes/api.ts) |
 | Remove the current screen PNG and its output assignment | When a screen is deleted, through its device's generation queue | [API routes](../src/server/routes/api.ts) |
@@ -17,6 +18,14 @@ History defaults to 30 days and 100 archives per device. Settings controls both
 limits. Pruning removes image archives, and database run records remain
 visible. The latest published PNG lives separately under `output/` and is
 replaced after a successful render.
+
+AI Artwork and AI Photo Remix archive generated PNGs in `/config/ai-images/`.
+Each connection can keep images for a number of days from generation or keep
+them forever with `0`. Connection changes apply to its existing archive.
+Daily cleanup removes expired archive files. It leaves the panel's published
+image, display cache and usage records in place. Upgrades export AI images
+still cached in SQLite and keep those older images indefinitely because the
+original connection is unavailable.
 
 Inkstack retains the newest 25,000 board check-ins per device, including sleep
 reports. Older check-ins are removed as new ones arrive. Unpairing keeps the

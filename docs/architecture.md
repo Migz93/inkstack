@@ -76,6 +76,11 @@ before the API call. Device and preview renders consume the saved image or the
 original fallback. Daily selection uses the app time zone. The usage allowance
 uses UTC months.
 
+Successful AI responses also enter an archive independent of the render cache.
+SQLite temporarily stores a PNG until Inkstack can write it atomically under
+`/config/ai-images/`. The scheduler retries failed writes. The archive index
+retains the originating connection's policy after it is removed.
+
 ### Scheduling
 
 The scheduler runs enabled devices on the global cron or their per-device

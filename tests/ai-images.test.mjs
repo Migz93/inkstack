@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
@@ -340,14 +340,19 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByText('No output estimate is available for this model and quality.').waitFor();
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
   await page.getByLabel('Monthly request limit').fill('5');
+  const retentionField = page.getByLabel('Keep generated images (days)');
+  assert.equal(await retentionField.inputValue(), '0');
+  await retentionField.fill('7');
   await page.getByRole('button', { name: 'Save connection' }).click();
   await page.getByText('3 of 5 requests this month (UTC)').waitFor();
+  await page.getByText('Generated images kept for 7 days').waitFor();
   await page.getByText('Estimated cost this month: $0.07 · Cost unavailable for 1 of 3 requests').waitFor();
   await page.getByLabel('Display currency').selectOption('GBP');
   await page.getByText('Estimated cost this month: £0.06 · Cost unavailable for 1 of 3 requests').waitFor();
   await page.getByText('ECB reference rate from 4 Dec 2026').waitFor();
   await page.reload();
   await page.getByText('Estimated cost this month: £0.06 · Cost unavailable for 1 of 3 requests').waitFor();
+  await page.getByText('Generated images kept for 7 days').waitFor();
   assert.equal(await page.getByLabel('Display currency').inputValue(), 'GBP');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByText(/Estimated output per image: £0\.0263 portrait or landscape/).waitFor();
@@ -1023,4 +1028,47 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(recoveredFrame.success, true, recoveredFrame.error);
   assert.deepEqual([...PNG.sync.read(recoveredFrame.imageBuffer).data.subarray(0, 3)], [0, 255, 0],
     'a generated image that became ready after preparation can still publish');
+
+  const archiveDir = path.join(config, 'ai-images');
+  const archived = db.prepare('SELECT id FROM ai_image_archive WHERE connection_id = ? AND pending_png IS NULL ORDER BY created_at DESC LIMIT 1')
+    .get(guardConnection.id);
+  assert(archived, 'mocked OpenAI images are archived even when cost recording fails');
+  async function fileFor(id) {
+    return (await readdir(archiveDir)).find(file => file.endsWith('-' + id + '.png'));
+  }
+  const generatedFile = await fileFor(archived.id);
+  assert.match(generatedFile, /^\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-f0-9]{32}\.png$/);
+  assert.deepEqual(await readFile(path.join(archiveDir, generatedFile)), green);
+
+  const { queueImageArchive, flushArchiveImage, maintainImageArchive } = await import('../dist/ai/imageArchive.js');
+  const archiveConnection = saveAiConnection({ ...connectionConfig, name: 'Archive retry fixture' });
+  const pendingArchive = queueImageArchive(blueEvent, archiveConnection.id, 0);
+  await rename(archiveDir, archiveDir + '-temporarily-hidden');
+  await writeFile(archiveDir, 'fixture path obstruction');
+  try {
+    await assert.rejects(flushArchiveImage(pendingArchive));
+    assert.deepEqual(db.prepare('SELECT pending_png FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive), blueEvent);
+  } finally {
+    await rm(archiveDir);
+    await rename(archiveDir + '-temporarily-hidden', archiveDir);
+  }
+  const archiveSignal = new AbortController().signal;
+  await maintainImageArchive(false, archiveSignal);
+  const recoveredFile = await fileFor(pendingArchive);
+  assert.deepEqual(await readFile(path.join(archiveDir, recoveredFile)), blueEvent);
+  assert.equal(db.prepare('SELECT pending_png FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive), null);
+
+  const archiveUpdate = { ...connectionConfig, name: archiveConnection.name, retentionDays: 1 };
+  assert.equal(saveAiConnection(archiveUpdate, getAiConnection(archiveConnection.id)).retentionDays, 1);
+  assert.equal(saveAiConnection({ ...connectionConfig, name: archiveConnection.name },
+    getAiConnection(archiveConnection.id)).retentionDays, 1);
+  db.prepare('DELETE FROM ai_connections WHERE id = ?').run(archiveConnection.id);
+  db.prepare('DELETE FROM sources WHERE id = ?').run(paidArtwork.id);
+  await writeFile(path.join(archiveDir, 'leave-alone.png'), green);
+  const future = Date.now() + 3 * 86_400_000;
+  await maintainImageArchive(true, archiveSignal, future);
+  assert.equal(await fileFor(pendingArchive), undefined, 'expiry applies to existing files and survives connection removal');
+  assert.equal(await fileFor(archived.id), generatedFile, 'zero-day archives stay forever');
+  assert.deepEqual(await readFile(path.join(archiveDir, 'leave-alone.png')), green);
+  assert(fallbackImage({ ...newer, requestedAt: future }), 'archive expiry leaves the display cache alone');
 });

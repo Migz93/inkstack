@@ -1,3 +1,4 @@
+import { flushArchiveImage } from './imageArchive.js';
 import { openAiImageCost, getOpenAiPriceCatalog } from './openaiPricing.js';
 import { createHash } from 'node:crypto';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
@@ -375,12 +376,15 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
       imageProviders[connection.provider]({ connection, apiKey, prompt, orientation: key.orientation, reference, signal }),
       getOpenAiPriceCatalog().catch(() => undefined),
     ]);
-    finishImage(key, png);
+    const archived = finishImage(key, png, { connectionId: connection.id, retentionDays: connection.retention_days });
     try {
       const cost = openAiImageCost(catalog?.rates.get(connection.model), usage);
       if (cost !== undefined) recordImageCost(connection.id, month, cost);
     } catch {
       console.warn('Could not record the estimated AI image cost');
+    }
+    if (archived) {
+      await flushArchiveImage(archived).catch(() => console.warn('Could not write an AI image to the archive'));
     }
     return png;
   } catch (error) {
