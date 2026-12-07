@@ -12,6 +12,7 @@ interface ArchiveImage {
 
 const writes = new Map<string, Promise<void>>();
 const daysToMilliseconds = 86_400_000;
+const writeRetryDelay = 60_000;
 const expired = 'pending_png IS NULL AND retention_days > 0 AND created_at <= @now - retention_days * @day';
 
 function imagePath(image: ArchiveImage) {
@@ -32,7 +33,11 @@ export async function flushArchiveImage(id: string): Promise<void> {
     WHERE id = ? AND pending_png IS NOT NULL`).get(id) as (ArchiveImage & { pending_png: Buffer }) | undefined;
   if (!image) return;
   const write = atomicWriteFile(imagePath(image), image.pending_png, { durable: true }).then(() => {
-    getDb().prepare('UPDATE ai_image_archive SET pending_png = NULL WHERE id = ?').run(id);
+    getDb().prepare('UPDATE ai_image_archive SET pending_png = NULL, retry_after = 0 WHERE id = ?').run(id);
+  }).catch(error => {
+    getDb().prepare('UPDATE ai_image_archive SET retry_after = ? WHERE id = ? AND pending_png IS NOT NULL')
+      .run(Date.now() + writeRetryDelay, id);
+    throw error;
   }).finally(() => { writes.delete(id); });
   writes.set(id, write);
   await write;
@@ -49,14 +54,15 @@ function openArchiveDirectory() {
 export async function maintainImageArchive(prune: boolean, signal: AbortSignal, now = Date.now()) {
   const db = getDb();
   const pending = db.prepare(`SELECT id FROM ai_image_archive
-    WHERE pending_png IS NOT NULL ORDER BY created_at, id LIMIT 25`).all() as { id: string }[];
-  let failed = false;
+    WHERE pending_png IS NOT NULL AND retry_after <= ? ORDER BY created_at, id LIMIT 25`).all(now) as { id: string }[];
+  let writeFailed = false;
+  let pruneComplete = true;
   for (const { id } of pending) {
-    if (signal.aborted) return;
+    if (signal.aborted) return false;
     try {
       await flushArchiveImage(id);
     } catch {
-      failed = true;
+      writeFailed = true;
     }
   }
 
@@ -82,13 +88,14 @@ export async function maintainImageArchive(prune: boolean, signal: AbortSignal, 
     });
     for (const { id } of candidates) {
       await setImmediate();
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       try {
         pruneIfExpired.immediate(id);
       } catch {
-        failed = true;
+        pruneComplete = false;
       }
     }
   }
-  if (failed) console.warn('Could not complete AI image archive maintenance');
+  if (writeFailed || !pruneComplete) console.warn('Could not complete AI image archive maintenance');
+  return pruneComplete;
 }

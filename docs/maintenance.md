@@ -22,7 +22,8 @@ replaced after a successful render.
 AI Artwork and AI Photo Remix archive generated PNGs in `/config/ai-images/`.
 Each connection can keep images for a number of days from generation or keep
 them forever with `0`. Connection changes apply to its existing archive.
-Daily cleanup removes expired archive files. It leaves the panel's published
+Daily cleanup removes expired archive files. Failed writes and incomplete
+cleanup retry after a short delay. It leaves the panel's published
 image, display cache and usage records in place. Upgrades export AI images
 still cached in SQLite and keep those older images indefinitely because the
 original connection is unavailable.

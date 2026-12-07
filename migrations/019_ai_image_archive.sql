@@ -6,7 +6,8 @@ CREATE TABLE ai_image_archive (
   connection_id TEXT,
   created_at INTEGER NOT NULL,
   retention_days INTEGER NOT NULL CHECK (retention_days >= 0),
-  pending_png BLOB
+  pending_png BLOB,
+  retry_after INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX ai_image_archive_by_connection ON ai_image_archive(connection_id);

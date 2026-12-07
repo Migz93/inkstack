@@ -15,7 +15,11 @@ const concurrentSources = 4;
 let timer: ReturnType<typeof setInterval> | undefined;
 let controller = new AbortController();
 let pending: Promise<void> | undefined;
-let lastPruneDay: string | undefined;
+let lastCachePruneDay: string | undefined;
+let lastArchivePruneDay: string | undefined;
+let nextCachePruneAt = 0;
+let nextArchivePruneAt = 0;
+const pruneRetryDelay = 60_000;
 
 export interface ImagePreparationFailure {
   slotId: string;
@@ -80,16 +84,15 @@ async function prepareConcurrently<T>(tasks: Iterable<T>, signal: AbortSignal, p
   }));
 }
 
-function pruneImageCache() {
-  const today = new Date().toISOString().slice(0, 10);
-  if (lastPruneDay === today) return false;
-  lastPruneDay = today;
+function pruneImageCache(day: string, now: number) {
+  if (lastCachePruneDay === day || nextCachePruneAt > now) return;
   try {
     pruneImageAttempts();
+    lastCachePruneDay = day;
   } catch {
+    nextCachePruneAt = now + pruneRetryDelay;
     console.warn('Could not prune old AI image attempts');
   }
-  return true;
 }
 
 async function prepareImages(signal: AbortSignal) {
@@ -132,14 +135,21 @@ export function startImageScheduler() {
   const work = controller;
   const poll = () => {
     if (pending) return;
-    const pruneArchive = pruneImageCache();
+    const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    pruneImageCache(day, now);
+    const pruneArchive = lastArchivePruneDay !== day && nextArchivePruneAt <= now;
     pending = Promise.allSettled([
       prepareImages(work.signal),
-      maintainImageArchive(pruneArchive, work.signal),
+      maintainImageArchive(pruneArchive, work.signal, now),
     ]).then(([preparation, archive]) => {
       if (work.signal.aborted) return;
       if (preparation.status === 'rejected') console.warn('Could not check image source schedules');
       if (archive.status === 'rejected') console.warn('Could not check the AI image archive');
+      if (pruneArchive) {
+        if (archive.status === 'fulfilled' && archive.value) lastArchivePruneDay = day;
+        else nextArchivePruneAt = Date.now() + pruneRetryDelay;
+      }
     }).finally(() => { pending = undefined; });
   };
   poll();

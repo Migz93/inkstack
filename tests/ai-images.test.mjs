@@ -1014,6 +1014,9 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
   const paidArtwork = artwork('Artwork when cost recording fails', guardConnection.id, 'Draw today.');
   const db = getDb();
+  const archivesForConnection = () => db.prepare('SELECT id, pending_png FROM ai_image_archive WHERE connection_id = ?')
+    .all(guardConnection.id);
+  const archiveIdsBefore = new Set(archivesForConnection().map(row => row.id));
   db.exec("CREATE TEMP TRIGGER fixture_cost_write_failure BEFORE UPDATE OF estimated_cost_microusd ON ai_usage BEGIN SELECT RAISE(ABORT, 'fixture accounting failure'); END");
   try {
     assert.match((await resolve(paidArtwork, today, true)).imageDataUrl, /^data:image\/png;base64,/);
@@ -1030,9 +1033,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     'a generated image that became ready after preparation can still publish');
 
   const archiveDir = path.join(config, 'ai-images');
-  const archived = db.prepare('SELECT id FROM ai_image_archive WHERE connection_id = ? AND pending_png IS NULL ORDER BY created_at DESC LIMIT 1')
-    .get(guardConnection.id);
-  assert(archived, 'mocked OpenAI images are archived even when cost recording fails');
+  const newArchives = archivesForConnection().filter(row => !archiveIdsBefore.has(row.id));
+  assert.equal(newArchives.length, 1, 'this paid request is archived even when cost recording fails');
+  const [archived] = newArchives;
+  assert.equal(archived.pending_png, null);
   async function fileFor(id) {
     return (await readdir(archiveDir)).find(file => file.endsWith('-' + id + '.png'));
   }
@@ -1053,7 +1057,12 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     await rename(archiveDir + '-temporarily-hidden', archiveDir);
   }
   const archiveSignal = new AbortController().signal;
+  const newerArchive = queueImageArchive(green, archiveConnection.id, 0);
   await maintainImageArchive(false, archiveSignal);
+  assert.equal(await fileFor(pendingArchive), undefined, 'a failed archive waits before retrying');
+  assert(await fileFor(newerArchive), 'the failed archive cannot block a newer entry');
+  const retryTime = db.prepare('SELECT retry_after FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive);
+  await maintainImageArchive(false, archiveSignal, retryTime);
   const recoveredFile = await fileFor(pendingArchive);
   assert.deepEqual(await readFile(path.join(archiveDir, recoveredFile)), blueEvent);
   assert.equal(db.prepare('SELECT pending_png FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive), null);
@@ -1066,7 +1075,13 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   db.prepare('DELETE FROM sources WHERE id = ?').run(paidArtwork.id);
   await writeFile(path.join(archiveDir, 'leave-alone.png'), green);
   const future = Date.now() + 3 * 86_400_000;
-  await maintainImageArchive(true, archiveSignal, future);
+  const recoveredPath = path.join(archiveDir, recoveredFile);
+  await rm(recoveredPath);
+  await mkdir(recoveredPath);
+  assert.equal(await maintainImageArchive(true, archiveSignal, future), false, 'an unfinished expiry pass reports a retry');
+  await rm(recoveredPath, { recursive: true });
+  await writeFile(recoveredPath, blueEvent);
+  assert.equal(await maintainImageArchive(true, archiveSignal, future), true);
   assert.equal(await fileFor(pendingArchive), undefined, 'expiry applies to existing files and survives connection removal');
   assert.equal(await fileFor(archived.id), generatedFile, 'zero-day archives stay forever');
   assert.deepEqual(await readFile(path.join(archiveDir, 'leave-alone.png')), green);
