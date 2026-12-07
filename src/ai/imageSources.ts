@@ -38,6 +38,7 @@ interface ResolveOptions {
   contextSources: Map<string, Source>;
   renderCalendarDeadline?: AbortSignal;
   requirePrepared?: boolean;
+  readinessOnly?: boolean;
   canDispatch?: () => boolean;
 }
 
@@ -290,8 +291,9 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
   const key: ImageKey = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
     window: window + layoutSuffix,
     isEvent: options.window?.event ? 1 : 0, requestedAt: options.now.getTime() };
-  const row = imageState(key);
-  if (row?.png) return savedPhoto(row.png, source);
+  const readinessOnly = options.readinessOnly && !options.needsPhoto;
+  const row = imageState(key, !readinessOnly);
+  if (row?.has_png) return row.png ? savedPhoto(row.png, source) : undefined;
 
   const reference = referenceId ? available(referenceId, 'image') : undefined;
   if (!options.work) {
@@ -317,7 +319,8 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     pending.guards.add(guard);
   }
   try {
-    return savedPhoto(await pending.result, source);
+    const png = await pending.result;
+    if (!readinessOnly) return savedPhoto(png, source);
   } catch (error) {
     if (options.manual || options.needsPhoto) throw error;
   }
@@ -326,6 +329,19 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
 function sameSource(left: Source, right: Source) {
   return left.updatedAt === right.updatedAt && left.providerId === right.providerId &&
     JSON.stringify(left.config) === JSON.stringify(right.config);
+}
+
+function preparationConflict(options: ResolveOptions, referenceSources: Map<string, Source>) {
+  const dependencies = [...options.visited.values(), ...referenceSources.values(), ...options.contextSources.values()];
+  for (const selected of dependencies) {
+    const current = getSourceById(selected.id);
+    if (!current?.enabled || !getProviderPlugin(current.providerId)?.enabled || !sameSource(current, selected)) {
+      return 'The image source changed during preparation. Generate again.';
+    }
+  }
+  if (options.canDispatch && !options.canDispatch()) {
+    return 'The screen or generation job changed during image preparation';
+  }
 }
 
 async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
@@ -374,19 +390,13 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
     const message = error instanceof ImageRequestError ? error.message
       : error instanceof DOMException && error.name === 'TimeoutError' ? 'Timed out reading a photo for the remix'
         : 'Could not prepare the image or open the AI connection';
-    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, message);
+    const conflict = preparationConflict(options, referenceSources);
+    if (conflict) throw new ImageRequestError(conflict);
+    recordPreparationError(key, message);
     throw new ImageRequestError(message);
   }
-  const dependencies = [...options.visited.values(), ...referenceSources.values(), ...options.contextSources.values()];
-  for (const selected of dependencies) {
-    const current = getSourceById(selected.id);
-    if (!current?.enabled || !getProviderPlugin(current.providerId)?.enabled || !sameSource(current, selected)) {
-      throw new ImageRequestError('The image source changed during preparation. Generate again.');
-    }
-  }
-  if (options.canDispatch && !options.canDispatch()) {
-    throw new ImageRequestError('The screen or generation job changed during image preparation');
-  }
+  const conflict = preparationConflict(options, referenceSources);
+  if (conflict) throw new ImageRequestError(conflict);
   const latestConnection = getAiConnection(connection.id);
   if (!latestConnection) throw new ImageRequestError('The AI connection is unavailable');
   return dispatchImage(key, chosen.index, latestConnection, prompt, upload, signal);
@@ -456,10 +466,10 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
-  canDispatch?: ResolveOptions['canDispatch']) {
+  canDispatch?: ResolveOptions['canDispatch'], { readinessOnly = false } = {}) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
-    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch });
+    work, manual, deferUpcoming, renderCalendarDeadline, canDispatch, readinessOnly });
 }
 
 export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined) {

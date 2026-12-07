@@ -26,6 +26,11 @@ Daily cleanup removes expired archive files. Failed writes and incomplete
 cleanup retry after a short delay. It leaves the panel's published
 image, display cache and usage records in place.
 
+Upgrades from an internal AI preview older than migration 019 also archive
+its cached PNGs. Those images have no connection attribution and are kept
+indefinitely, as Inkstack cannot apply a connection’s retention settings to
+those files.
+
 Inkstack retains the newest 25,000 board check-ins per device, including sleep
 reports. Older check-ins are removed as new ones arrive. Unpairing keeps the
 device history. Deleting a device removes its check-ins.

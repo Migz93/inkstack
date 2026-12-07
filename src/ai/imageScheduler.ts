@@ -131,7 +131,7 @@ async function prepareImages(signal: AbortSignal) {
     if (!canDispatch()) return;
     try {
       await resolveImageSource(source, selection, new Date(), timezone, signal, false,
-        prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch);
+        prepare => upcoming.push({ sourceId: source.id, prepare }), canDispatch, { readinessOnly: true });
     } catch {
       warn(source.id);
     }

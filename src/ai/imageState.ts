@@ -16,6 +16,7 @@ interface ImageRow {
   attempted: 0 | 1;
   ready: 0 | 1;
   png: Buffer | null;
+  has_png: 0 | 1;
   error: string | null;
   rejected_credential: string | null;
   preparation_retry_delayed: 0 | 1;
@@ -31,12 +32,13 @@ function layoutParams(key: ImageKey) {
   return { ...key, layoutSuffix: matchLayoutSuffix, matchLayout: Number(key.window.endsWith(matchLayoutSuffix)) };
 }
 
-export function imageState(key: ImageKey) {
-  return getDb().prepare(`SELECT attempted, ready, png, error, rejected_credential,
+export function imageState(key: ImageKey, includePng = true) {
+  return getDb().prepare(`SELECT attempted, ready, CASE WHEN @includePng THEN png END AS png,
+    png IS NOT NULL AS has_png, error, rejected_credential,
     (error IS NOT NULL AND rejected_credential IS NULL AND updated_at > datetime('now', '-1 minute'))
       AS preparation_retry_delayed
     FROM ai_image_attempts WHERE ${matchingWindow}`)
-    .get(key) as ImageRow | undefined;
+    .get({ ...key, includePng: Number(includePng) }) as ImageRow | undefined;
 }
 
 export function fallbackImage(key: ImageKey) {

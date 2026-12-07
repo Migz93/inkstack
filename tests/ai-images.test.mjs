@@ -91,7 +91,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { initializeDatabase, runMigrations, getDb, closeDatabase: closeDb } = await import('../dist/db/db.js');
   const { discoverPlugins } = await import('../dist/plugins/discover.js');
   const { registerProviderPlugin, registerTemplatePlugin } = await import('../dist/plugins/registry.js');
-  const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
+  const { createSource, getSourceById, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
   const { createDevice, getEnabledDevices, updateDevice } = await import('../dist/db/repos/devicesRepo.js');
   const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
   const { getAiConnection, listAiConnections, saveAiConnection } = await import('../dist/ai/connections.js');
@@ -558,6 +558,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(coldImage.imageDataUrl, asDataUrl(blueEvent), 'a cold render finds the saved event image without dispatch');
   assert.equal(requests.mock.callCount(), 8);
   assert.equal(listAiConnections().find(item => item.id === eventConnection.id).requestsThisMonth, 2);
+  const quietRead = await resolveImageSource(eventRotation, portrait, today, 'Europe/London',
+    new AbortController().signal, false, undefined, undefined, { readinessOnly: true });
+  assert.equal(quietRead, undefined, 'scheduler checks do not return cached image bytes');
+  assert.equal(requests.mock.callCount(), 8, 'scheduler checks recognize ready current and upcoming events');
 
   const parentRotation = createSource({ name: 'Parent rotation', providerId: 'image_rotation', category: 'image',
     config: { ...rotation.config, choices: [{ sourceId: eventRotation.id, weight: 1 }, { sourceId: base.id, weight: 0 }],
@@ -1351,6 +1355,23 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   } finally {
     photoTimeouts.mock.restore();
   }
+
+  const staleReferenceConnection = saveAiConnection({ ...connectionConfig, name: 'Changed reference connection' });
+  const staleReference = createSource({ name: 'Changing reference remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...handoff, connectionId: staleReferenceConnection.id, imageSourceId: stuckReference.id } });
+  const beforeStaleReference = requests.mock.callCount();
+  await holdWeather(async (entered, release) => {
+    const pending = resolveImageSource(staleReference, portrait, today, 'UTC', new AbortController().signal, true);
+    await entered;
+    updateSource(staleReference.id, { config: { ...staleReference.config, imageSourceId: greenReference.id } });
+    release();
+    await assert.rejects(pending, /source changed during preparation/);
+  });
+  assert.equal(recentImageAttempt(staleReference.id), undefined, 'a failing obsolete reference does not set a retry delay');
+  const currentRemix = getSourceById(staleReference.id);
+  const readNow = await resolveImageSource(currentRemix, portrait, today, 'UTC', new AbortController().signal);
+  assert(readNow?.imageDataUrl, 'the scheduler can prepare the replacement reference immediately');
+  assert.equal(requests.mock.callCount(), beforeStaleReference + 1);
 
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {
