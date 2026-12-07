@@ -24,8 +24,8 @@ Each connection can keep images for a number of days from generation or keep
 them forever with `0`. Connection changes apply to its existing archive.
 Daily cleanup removes expired archive files. Failed writes and incomplete
 cleanup retry after a short delay. Startup removes temporary files left by
-interrupted archive writes before retrying the pending images. It leaves the panel's published
-image, display cache and usage records in place.
+interrupted archive writes before retrying the pending images. The panel's
+published image, display cache and usage records stay in place.
 
 Upgrades from an internal AI preview older than migration 019 also archive
 its cached PNGs. Those images have no connection attribution and are kept

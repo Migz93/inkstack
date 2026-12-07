@@ -20,6 +20,7 @@ test('Full Frame handles Smart fallback and strict Match screen orientation', as
   const { initializeDatabase, runMigrations, closeDatabase } = await import('../dist/db/db.js');
   const { registerTemplatePlugin } = await import('../dist/plugins/registry.js');
   const { renderScreen, shutdownPlaywright } = await import('../dist/render/playwright.js');
+  const { ensureDirectories } = await import('../dist/storage/paths.js');
   t.after(async () => {
     try {
       await shutdownPlaywright();
@@ -28,6 +29,7 @@ test('Full Frame handles Smart fallback and strict Match screen orientation', as
       await rm(config, { recursive: true, force: true });
     }
   });
+  await ensureDirectories();
   initializeDatabase();
   runMigrations();
 
