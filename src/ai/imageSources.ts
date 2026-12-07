@@ -158,25 +158,25 @@ function chooseSource(config: RotationConfig, sourceId: string, key: string) {
 }
 
 async function resolveRotation(source: Source, config: RotationConfig, options: ResolveOptions): Promise<PhotoResult | undefined> {
-  let upcomingDay: string | undefined;
-  if (config.events.length && !options.window?.event) {
-    const day = localDay(options.now, options.timezone);
-    const today = await matchingOverride(config, day, options);
-    if (today) {
-      if (options.work && !options.needsPhoto && !isCompositeSource(today.target)) return;
-      const selected = resolvePhoto(today.target, { ...options, window: today.window });
-      if (options.work) return selected;
-      const result = await selected.catch(() => undefined);
-      if (result) return result;
-    } else if (options.work && !options.manual) {
-      upcomingDay = nextDay(day);
-    }
+  const day = config.events.length && !options.window?.event ? localDay(options.now, options.timezone) : undefined;
+  const today = day ? await matchingOverride(config, day, options) : undefined;
+  let current: PhotoResult | undefined;
+  if (today && (!options.work || options.needsPhoto || isCompositeSource(today.target))) {
+    const selected = resolvePhoto(today.target, { ...options, window: today.window });
+    current = options.work ? await selected : await selected.catch(() => undefined);
   }
-  const current = await resolveRotationChoice(source, config, options);
-  if (upcomingDay) {
-    const day = upcomingDay;
+  if (!today || (!options.work && !current)) {
+    current = await resolveRotationChoice(source, config, options);
+  }
+  await prepareNextOverride(config, day, options);
+  return current;
+}
+
+async function prepareNextOverride(config: RotationConfig, day: string | undefined, options: ResolveOptions) {
+  if (day && options.work && !options.manual) {
+    const upcomingDay = nextDay(day);
     const prepareUpcoming = async () => {
-      const upcoming = await matchingOverride(config, day, options);
+      const upcoming = await matchingOverride(config, upcomingDay, options);
       if (upcoming && isCompositeSource(upcoming.target)) {
         await resolvePhoto(upcoming.target, { ...options, window: upcoming.window });
       }
@@ -184,7 +184,6 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     if (options.deferUpcoming) options.deferUpcoming(prepareUpcoming);
     else await prepareUpcoming();
   }
-  return current;
 }
 
 async function resolveRotationChoice(source: Source, config: RotationConfig, options: ResolveOptions) {

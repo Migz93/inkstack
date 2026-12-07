@@ -377,6 +377,15 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     config: { ...configForAi, connectionId: eventConnection.id } });
   const eventRotation = createSource({ name: 'Two-event rotation', providerId: 'image_rotation', category: 'image',
     config: { ...rotation.config, events: [{ calendarSourceId: twoEvents.id, title: "Alex's birthday", imageSourceId: eventArtwork.id }] } });
+  const dueAfterToday = [];
+  const scheduledToday = await resolveImageSource(eventRotation, portrait, today, 'Europe/London',
+    new AbortController().signal, false, prepare => dueAfterToday.push(prepare));
+  assert.match(scheduledToday.imageDataUrl, /^data:image\/png;base64,/);
+  assert.equal(requests.mock.callCount(), 7, 'the current event is ready before tomorrow is prepared');
+  assert.equal(dueAfterToday.length, 1);
+  await dueAfterToday[0]();
+  assert.match((await resolve(eventRotation, tomorrow)).imageDataUrl, /^data:image\/png;base64,/,
+    'consecutive event days each have an image ready before the second day starts');
   for (const day of [today, tomorrow, today, tomorrow]) {
     await resolve(eventRotation, day, true);
     assert.match((await resolve(eventRotation, day)).imageDataUrl, /^data:image\/png;base64,/);
@@ -482,6 +491,25 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   recordPreparationError(otherOrientation, 'most recent diagnostic');
   getDb().prepare("UPDATE ai_image_attempts SET updated_at = '2026-12-07 12:00:00' WHERE source_id = ?").run(art.id);
   assert.equal(recentImageAttempt(art.id).error, 'most recent diagnostic', 'same-second writes retain their update order');
+
+  // Migration 017 inserts a split ready row after the newer failed reservation.
+  const legacySource = createSource({ name: 'Legacy ordering fixture', providerId: 'ai_artwork', category: 'image', config: configForAi });
+  const migrated = { ...regularKey, sourceId: legacySource.id };
+  const failedLegacy = { ...migrated, window: 'legacy-failed', requestedAt: today.getTime() };
+  const readyLegacy = { ...migrated, window: 'legacy-ready', requestedAt: today.getTime() - 1 };
+  const insertLegacy = getDb().prepare(`
+    INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, attempted, ready, png, error)
+    VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, 1, @ready, @png, @error)
+  `);
+  insertLegacy.run({ ...failedLegacy, ready: 0, png: null, error: 'failure imported from migration 017' });
+  insertLegacy.run({ ...readyLegacy, ready: 1, png: green, error: null });
+  getDb().prepare(`UPDATE ai_image_attempts SET update_order = 0, updated_at = '2026-12-06 12:00:00'
+    WHERE window IN ('legacy-failed', 'legacy-ready')`).run();
+  assert.equal(recentImageAttempt(legacySource.id).error, 'failure imported from migration 017',
+    'the newer reservation outranks the older image when historical timestamps tie');
+  recordPreparationError({ ...migrated, window: 'post-migration', requestedAt: tomorrow.getTime() }, 'new diagnostic');
+  assert.equal(recentImageAttempt(legacySource.id).error, 'new diagnostic', 'new writes still outrank the backfill');
+
 
   const priorityConnection = saveAiConnection({ ...connectionConfig, name: 'Priority fixture', monthlyLimit: 1 });
   const artwork = (name, connectionId, message, extra = {}) => createSource({
