@@ -4,12 +4,13 @@ import { getSettings } from '../db/repos/settingsRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
 import { resolveAppTimezone } from '../time/timezone.js';
-import { pruneEventImages } from './imageState.js';
+import { pruneImageAttempts } from './imageState.js';
 import { ImageRequestError } from './openaiImages.js';
 import { isCompositeSource, photoSelection, resolveImageSource } from './imageSources.js';
-import type { Screen, TemplateManifest } from '../types.js';
+import type { PhotoSelectionRequest, Screen, Source, TemplateManifest } from '../types.js';
 
 const pollInterval = 15_000;
+const concurrentSources = 4;
 let timer: ReturnType<typeof setInterval> | undefined;
 let controller = new AbortController();
 let pending: Promise<void> | undefined;
@@ -56,30 +57,54 @@ export async function prepareManualScreenImages(screen: Screen, now: Date) {
   return failures;
 }
 
+async function prepareConcurrently<T>(tasks: Iterable<T>, signal: AbortSignal, prepare: (task: T) => Promise<void>) {
+  const queue = tasks[Symbol.iterator]();
+  await Promise.all(Array.from({ length: concurrentSources }, async () => {
+    while (!signal.aborted) {
+      const next = queue.next();
+      if (next.done) return;
+      await prepare(next.value);
+    }
+  }));
+}
+
 async function prepareImages(signal: AbortSignal) {
   const today = new Date().toISOString().slice(0, 10);
   if (lastPruneDay !== today) {
-    pruneEventImages();
+    pruneImageAttempts();
     lastPruneDay = today;
   }
   const timezone = resolveAppTimezone(getSettings());
-  const seen = new Set<string>();
+  const tasks = new Map<string, { source: Source; selection: PhotoSelectionRequest }>();
   for (const device of getEnabledDevices()) {
     for (const screen of getScreensByDeviceId(device.id)) {
       for (const { source } of compositeSources(screen)) {
         if (signal.aborted) return;
         const selection = workerSelection(screen, source.id);
         const key = source.id + ':' + selection.orientation;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        try {
-          await resolveImageSource(source, selection, new Date(), timezone, signal);
-        } catch {
-          if (!signal.aborted) console.warn('Could not prepare an image source for the scheduled refresh', source.id);
-        }
+        if (!tasks.has(key)) tasks.set(key, { source, selection });
       }
     }
   }
+  const upcoming: Array<{ sourceId: string; prepare: () => Promise<void> }> = [];
+  function warn(sourceId: string) {
+    if (!signal.aborted) console.warn('Could not prepare an image source for the scheduled refresh', sourceId);
+  }
+  await prepareConcurrently(tasks.values(), signal, async ({ source, selection }) => {
+    try {
+      await resolveImageSource(source, selection, new Date(), timezone, signal, false,
+        prepare => upcoming.push({ sourceId: source.id, prepare }));
+    } catch {
+      warn(source.id);
+    }
+  });
+  await prepareConcurrently(upcoming, signal, async ({ sourceId, prepare }) => {
+    try {
+      await prepare();
+    } catch {
+      warn(sourceId);
+    }
+  });
 }
 
 export function startImageScheduler() {

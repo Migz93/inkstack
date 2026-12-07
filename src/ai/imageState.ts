@@ -6,41 +6,44 @@ export interface ImageKey {
   rootId: string;
   sourceId: string;
   orientation: PhotoSelectionRequest['orientation'];
-  occurrence: 0 | string;
+  window: string;
+  isEvent: 0 | 1;
+  requestedAt: number;
 }
 
 interface ImageRow {
-  attempted_window: string | null;
-  ready_window: string | null;
-  prompt_index: number | null;
+  attempted: 0 | 1;
+  ready: 0 | 1;
   png: Buffer | null;
   error: string | null;
 }
 
+const matchingSource = 'root_id = @rootId AND source_id = @sourceId AND orientation = @orientation';
+const matchingWindow = matchingSource + ' AND window = @window';
 const interrupted = 'The AI request for this period was interrupted';
 
-function imageTable(key: ImageKey) {
-  return key.occurrence === 0 ? 'ai_images' : 'ai_event_images';
-}
-
-const whereKey = 'root_id = @rootId AND source_id = @sourceId AND orientation = @orientation AND occurrence = @occurrence';
-
 export function imageState(key: ImageKey) {
-  return getDb().prepare(`SELECT attempted_window, ready_window, prompt_index, png, error FROM ${imageTable(key)} WHERE ${whereKey}`)
+  return getDb().prepare(`SELECT attempted, ready, png, error FROM ai_image_attempts WHERE ${matchingWindow}`)
     .get(key) as ImageRow | undefined;
 }
 
+export function fallbackImage(key: ImageKey) {
+  return getDb().prepare(`SELECT png FROM ai_image_attempts WHERE ${matchingSource}
+    AND is_event = 0 AND requested_at <= @requestedAt AND png IS NOT NULL
+    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(key) as { png: Buffer } | undefined;
+}
+
+export function previousPromptIndex(key: ImageKey) {
+  const row = getDb().prepare(`SELECT prompt_index FROM ai_image_attempts WHERE ${matchingSource}
+    AND is_event = @isEvent AND requested_at <= @requestedAt AND window <> @window AND prompt_index IS NOT NULL
+    ORDER BY requested_at DESC, id DESC LIMIT 1`).get(key) as { prompt_index: number } | undefined;
+  return row?.prompt_index;
+}
+
 export function recentImageAttempt(sourceId: string) {
-  return getDb().prepare(`
-    SELECT error, ready FROM (
-      SELECT error, ready_window = attempted_window AND png IS NOT NULL AS ready, updated_at
-        FROM ai_images WHERE source_id = @sourceId AND occurrence = 0
-      UNION ALL
-      SELECT error, ready_window = attempted_window AND png IS NOT NULL, updated_at
-        FROM ai_event_images WHERE source_id = @sourceId
-    ) ORDER BY updated_at DESC LIMIT 1
-  `).get({ sourceId }) as
-    { error: string | null; ready: 0 | 1 | null } | undefined;
+  return getDb().prepare(`SELECT error, ready AND png IS NOT NULL AS ready FROM ai_image_attempts
+    WHERE source_id = ? ORDER BY update_order DESC, updated_at DESC, id DESC LIMIT 1`).get(sourceId) as
+    { error: string | null; ready: 0 | 1 } | undefined;
 }
 
 export function hasAvailableRequests(connectionId: string, limit: number, month = usageMonth()) {
@@ -49,14 +52,21 @@ export function hasAvailableRequests(connectionId: string, limit: number, month 
   return (current?.requests ?? 0) < limit;
 }
 
-export function claimImage(key: ImageKey, window: string, promptIndex: number, connectionId: string) {
+export function claimImage(key: ImageKey, promptIndex: number, connectionId: string) {
   const db = getDb();
   return db.transaction(() => {
     const connection = getAiConnection(connectionId);
-    if (!connection || imageState(key)?.attempted_window === window) return false;
     const month = usageMonth();
-    if (!hasAvailableRequests(connection.id, connection.monthly_limit, month)) return false;
-    markAttempt(key, window, promptIndex, null);
+    if (!connection || !hasAvailableRequests(connection.id, connection.monthly_limit, month)) return false;
+    const claim = db.prepare(`
+      INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, attempted, prompt_index)
+      VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, 1, @promptIndex)
+      ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE SET
+        attempted = 1, requested_at = excluded.requested_at, prompt_index = excluded.prompt_index,
+        error = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE ai_image_attempts.attempted = 0
+    `).run({ ...key, promptIndex });
+    if (!claim.changes) return false;
     db.prepare(`
       INSERT INTO ai_usage (connection_id, month, requests) VALUES (?, ?, 1)
       ON CONFLICT(connection_id, month) DO UPDATE SET requests = requests + 1
@@ -72,47 +82,42 @@ export function recordImageCost(connectionId: string, month: string, microUsd: n
   `).run(microUsd, connectionId, month);
 }
 
-function markAttempt(key: ImageKey, window: string, promptIndex: number, error: string | null) {
+export function recordPreparationError(key: ImageKey, error: string) {
   getDb().prepare(`
-    INSERT INTO ${imageTable(key)} (root_id, source_id, orientation, occurrence, attempted_window, prompt_index, error)
-    VALUES (@rootId, @sourceId, @orientation, @occurrence, @window, @promptIndex, @error)
-    ON CONFLICT(root_id, source_id, orientation, occurrence) DO UPDATE
-      SET attempted_window = excluded.attempted_window, prompt_index = excluded.prompt_index,
-          error = excluded.error, updated_at = CURRENT_TIMESTAMP
-  `).run({ ...key, window, promptIndex, error });
-}
-
-export function recordPreparationError(key: ImageKey, window: string, error: string) {
-  getDb().prepare(`
-    INSERT INTO ${imageTable(key)} (root_id, source_id, orientation, occurrence, error)
-    VALUES (@rootId, @sourceId, @orientation, @occurrence, @error)
-    ON CONFLICT(root_id, source_id, orientation, occurrence) DO UPDATE
+    INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, error)
+    VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, @error)
+    ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE
       SET error = excluded.error, updated_at = CURRENT_TIMESTAMP
-      WHERE attempted_window IS NOT @window
-  `).run({ ...key, window, error });
+      WHERE ai_image_attempts.attempted = 0
+  `).run({ ...key, error });
 }
 
-export function finishImage(key: ImageKey, window: string, result: Buffer | string) {
+export function finishImage(key: ImageKey, result: Buffer | string) {
   if (typeof result === 'string') {
-    getDb().prepare(`UPDATE ${imageTable(key)} SET error = @error, updated_at = CURRENT_TIMESTAMP WHERE ${whereKey} AND attempted_window = @window`)
-      .run({ ...key, window, error: result });
+    getDb().prepare(`UPDATE ai_image_attempts SET error = @error, updated_at = CURRENT_TIMESTAMP
+      WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, error: result });
     return;
   }
-  getDb().prepare(`UPDATE ${imageTable(key)} SET png = @png, ready_window = @window, error = NULL,
-    updated_at = CURRENT_TIMESTAMP WHERE ${whereKey} AND attempted_window = @window`).run({ ...key, window, png: result });
+  getDb().prepare(`UPDATE ai_image_attempts SET png = @png, ready = 1, error = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE ${matchingWindow} AND attempted = 1 AND ready = 0`).run({ ...key, png: result });
 }
 
 export function settleInterruptedImages() {
-  for (const table of ['ai_images', 'ai_event_images']) {
-    getDb().prepare(`UPDATE ${table} SET error = ? WHERE attempted_window IS NOT NULL
-      AND attempted_window IS NOT ready_window AND error IS NULL`).run(interrupted);
-  }
+  getDb().prepare(`UPDATE ai_image_attempts SET error = ? WHERE attempted = 1 AND ready = 0 AND error IS NULL`).run(interrupted);
 }
 
-export function pruneEventImages() {
-  // Keep reservations after discarding the image so a window cannot be charged twice.
+export function pruneImageAttempts() {
+  // Keep paid reservations and the newest successful regular image for each source and orientation.
   getDb().exec(`
-    UPDATE ai_event_images SET png = NULL WHERE png IS NOT NULL AND updated_at < datetime('now', '-7 days');
-    DELETE FROM ai_event_images WHERE attempted_window IS NULL AND updated_at < datetime('now', '-7 days');
+    UPDATE ai_image_attempts AS older SET png = NULL WHERE png IS NOT NULL AND (
+      (is_event = 1 AND updated_at < datetime('now', '-7 days')) OR
+      (is_event = 0 AND updated_at < datetime('now', '-15 minutes') AND EXISTS (
+        SELECT 1 FROM ai_image_attempts AS newer
+        WHERE newer.root_id = older.root_id AND newer.source_id = older.source_id
+          AND newer.orientation = older.orientation AND newer.is_event = 0 AND newer.png IS NOT NULL
+          AND (newer.requested_at, newer.id) > (older.requested_at, older.id)
+      ))
+    );
+    DELETE FROM ai_image_attempts WHERE attempted = 0 AND updated_at < datetime('now', '-7 days');
   `);
 }

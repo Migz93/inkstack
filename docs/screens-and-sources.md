@@ -158,7 +158,8 @@ its exact event title and the image source to show. The first matching rule
 wins when multiple overrides match. For a birthday,
 select a remix source that references a folder of photos of that person.
 Inkstack can prepare the override the day before and selects it on the event's
-start date in the app's time zone. It compares titles without case differences.
+start date in the app's time zone. Scheduled jobs prepare current images
+before upcoming overrides use any remaining monthly requests. It compares titles without case differences.
 A prompt containing `{{calendar.title}}` uses the matching event on an override.
 
 ## Hub Weather

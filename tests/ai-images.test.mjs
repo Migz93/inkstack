@@ -37,7 +37,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const { discoverPlugins } = await import('../dist/plugins/discover.js');
   const { registerProviderPlugin, registerTemplatePlugin } = await import('../dist/plugins/registry.js');
   const { createSource, updateSource } = await import('../dist/db/repos/sourcesRepo.js');
-  const { createDevice } = await import('../dist/db/repos/devicesRepo.js');
+  const { createDevice, updateDevice } = await import('../dist/db/repos/devicesRepo.js');
   const { createScreen, setScreenSourceLinks } = await import('../dist/db/repos/screensRepo.js');
   const { getAiConnection, listAiConnections, saveAiConnection } = await import('../dist/ai/connections.js');
   const { validateImageSource } = await import('../dist/ai/sourceValidation.js');
@@ -64,6 +64,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
         if (globalThis.inkstackFixturePhotoFails) throw new Error('Fixture photo share unavailable');
         return { imageDataUrl: config.imageDataUrl };
       }
+      if (config.holdWeather) await globalThis.inkstackFixtureHoldWeather?.();
       if (config.calendar && globalThis.inkstackFixtureCalendarFails) throw new Error('Fixture feed unavailable');
       return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
         end: "2026-12-07", allDay: true, uid: "birthday" },
@@ -108,6 +109,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
   const green = coloredPng(40, 60, [0, 255, 0]);
   let rejectImage = false;
+  let failCatalog = false;
   let holdImage;
   let imageStarted;
   let editPrompt = "Paint Alex's birthday in Fog.";
@@ -123,7 +125,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       assert.equal(url, 'https://api.openai.com/v1/images/generations');
       const body = JSON.parse(options.body);
       assert.equal(body.n, 1);
-      assert.equal(body.prompt, rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.");
+      assert([rejectImage ? 'Paint unavailable in Fog.' : "Paint Alex's birthday in Fog.", 'Draw today.', 'Draw an event.']
+        .includes(body.prompt), body.prompt);
     }
     if (holdImage) {
       imageStarted?.();
@@ -149,6 +152,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     }
     if (url === 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json') {
       assert.equal(options.headers, undefined, 'the public price catalog receives no credential');
+      if (failCatalog) return new Response('', { status: 503 });
       return Response.json({ 'gpt-image-2.6-flare': { litellm_provider: 'openai', mode: 'image_generation',
         input_cost_per_token: 0.000005, input_cost_per_image_token: 0.000008, output_cost_per_image_token: 0.000031 } });
     }
@@ -192,7 +196,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(catalogRequests.mock.calls.filter(call => call.arguments[0].startsWith('https://raw.githubusercontent.com/')).length, 1);
   await resolve(art, new Date('2026-12-08T12:00:00Z'), true);
   assert.equal(requests.mock.callCount(), 3, 'a failed request is charged to the monthly request limit once');
-  assert.equal(getDb().prepare('SELECT error FROM ai_images WHERE source_id = ?').get(art.id).error,
+  assert.equal(getDb().prepare('SELECT error FROM ai_image_attempts WHERE source_id = ? AND error IS NOT NULL').get(art.id).error,
     'OpenAI image request failed (HTTP 503)');
 
   const device = createDevice({ name: 'Panels' });
@@ -356,8 +360,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   globalThis.inkstackFixturePhotoFails = true;
   try {
     await assert.rejects(retry(), /Could not prepare the image/);
-    const row = getDb().prepare('SELECT attempted_window, error FROM ai_images WHERE source_id = ?').get(retryRemix.id);
-    assert.equal(row.attempted_window, null);
+    const row = getDb().prepare('SELECT attempted, error FROM ai_image_attempts WHERE source_id = ?').get(retryRemix.id);
+    assert.equal(row.attempted, 0);
     assert(row.error);
     assert.equal(requests.mock.callCount(), 5, 'a failed photo read never contacts OpenAI');
   } finally {
@@ -396,7 +400,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await assert.rejects(resolveImageSource(abortRemix, portrait, today, 'Europe/London', new AbortController().signal, true),
     /request for this period was interrupted/);
   assert.equal(requests.mock.callCount(), 9, 'an interrupted paid request is never sent twice');
-  assert.match(getDb().prepare('SELECT error FROM ai_images WHERE source_id = ?').get(abortRemix.id).error, /interrupted/);
+  assert.match(getDb().prepare('SELECT error FROM ai_image_attempts WHERE source_id = ? AND error IS NOT NULL').get(abortRemix.id).error, /interrupted/);
 
   const { generateDevice } = await import('../dist/generation/generateDevice.js');
   const { prepareManualScreenImages } = await import('../dist/ai/imageScheduler.js');
@@ -459,6 +463,122 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal(await disposableHeading.count(), 0, 'an older list request cannot restore the removed card');
   } finally {
     releaseList.resolve();
+  }
+
+
+  const { claimImage, finishImage, fallbackImage, recentImageAttempt, recordPreparationError } =
+    await import('../dist/ai/imageState.js');
+  const regularKey = { rootId: art.id, sourceId: art.id, orientation: 'landscape', isEvent: 0 };
+  const earlier = { ...regularKey, window: 'test-earlier', requestedAt: today.getTime() };
+  const newer = { ...regularKey, window: 'test-newer', requestedAt: tomorrow.getTime() };
+  assert(claimImage(newer, 0, eventConnection.id));
+  assert(claimImage(earlier, 0, eventConnection.id));
+  const firstImage = coloredPng(20, 10, [255, 0, 0]);
+  finishImage(newer, green);
+  finishImage(earlier, firstImage);
+  assert.equal(claimImage(newer, 0, eventConnection.id), false);
+  assert.deepEqual(fallbackImage(newer).png, green, 'late older results cannot replace the newest image');
+  const otherOrientation = { ...newer, orientation: 'square', window: 'test-diagnostic' };
+  recordPreparationError(otherOrientation, 'most recent diagnostic');
+  getDb().prepare("UPDATE ai_image_attempts SET updated_at = '2026-12-07 12:00:00' WHERE source_id = ?").run(art.id);
+  assert.equal(recentImageAttempt(art.id).error, 'most recent diagnostic', 'same-second writes retain their update order');
+
+  const priorityConnection = saveAiConnection({ ...connectionConfig, name: 'Priority fixture', monthlyLimit: 1 });
+  const artwork = (name, connectionId, message, extra = {}) => createSource({
+    name, providerId: 'ai_artwork', category: 'image', config: {
+      ...configForAi, connectionId, prompts: [{ text: message, enabled: true }], ...extra,
+    },
+  });
+  const regularArt = artwork('Today first', priorityConnection.id, 'Draw today.');
+  const upcomingArt = artwork('Tomorrow second', priorityConnection.id, 'Draw an event.');
+  const priorityRotation = createSource({ name: 'Budget priority', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, choices: [{ sourceId: regularArt.id, weight: 100 }, { sourceId: base.id, weight: 0 }],
+      events: [{ calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: upcomingArt.id }] } });
+  const beforePriority = requests.mock.callCount();
+  await resolve(priorityRotation, before, true);
+  assert.equal(requests.mock.callCount(), beforePriority + 1);
+  assert.equal(JSON.parse(requests.mock.calls[beforePriority].arguments[1].body).prompt, 'Draw today.');
+  assert.match((await resolve(priorityRotation, before)).imageDataUrl, /^data:image\/png;base64,/);
+
+  const heldWeather = createSource({ name: 'Slow weather', providerId: 'test_context', category: 'weather',
+    config: { holdWeather: true } });
+  const changedArt = artwork('Changing selection', eventConnection.id, 'Paint {{calendar.title}} in {{weather.condition}}.',
+    { weatherSourceId: heldWeather.id });
+  const choices = [{ sourceId: changedArt.id, weight: 100 }, { sourceId: base.id, weight: 0 }];
+  const reconfigured = createSource({ name: 'Changing rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, choices, events: [] } });
+  const weatherStarted = Promise.withResolvers();
+  const releaseWeather = Promise.withResolvers();
+  globalThis.inkstackFixtureHoldWeather = () => { weatherStarted.resolve(); return releaseWeather.promise; };
+  try {
+    const oldSelection = resolveImageSource(reconfigured, portrait, today, 'Europe/London', new AbortController().signal, true);
+    await weatherStarted.promise;
+    updateSource(reconfigured.id, { config: { ...reconfigured.config,
+      choices: [{ sourceId: changedArt.id, weight: 0 }, { sourceId: base.id, weight: 100 }] } });
+    releaseWeather.resolve();
+    await assert.rejects(oldSelection, /source changed during preparation/);
+    assert.equal(requests.mock.callCount(), beforePriority + 1, 'a superseded rotation never spends quota');
+  } finally {
+    releaseWeather.resolve();
+    delete globalThis.inkstackFixtureHoldWeather;
+  }
+
+  const agedCalendar = createSource({ name: 'Expiring calendar', providerId: 'test_context', category: 'calendar',
+    config: { calendar: true } });
+  const agedRotation = createSource({ name: 'Expiring calendar rotation', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [{ calendarSourceId: agedCalendar.id, title: "Alex's birthday", imageSourceId: changedArt.id }] } });
+  let cacheNow = Date.now();
+  const cacheClock = t.mock.method(Date, 'now', () => cacheNow);
+  try {
+    await resolve(agedRotation, tomorrow, true); // Populate the cache without using the expired event.
+    cacheNow += 24 * 60 * 60_000 - 1000;
+    globalThis.inkstackFixtureCalendarFails = true;
+    await resolve(agedRotation, tomorrow, true); // Failed refresh creates a cache hit spanning the expiry.
+    cacheNow += 2000;
+    await resolve(agedRotation, today, true);
+    assert.equal(requests.mock.callCount(), beforePriority + 1, 'expired calendar data cannot spend quota');
+  } finally {
+    delete globalThis.inkstackFixtureCalendarFails;
+    cacheClock.mock.restore();
+  }
+
+  const { getOpenAiPriceCatalog } = await import('../dist/ai/openaiPricing.js?offline-fixture');
+  failCatalog = true;
+  try {
+    const pricing = await getOpenAiPriceCatalog();
+    assert.equal(pricing.source, 'bundled');
+    assert.deepEqual(pricing.rates.get('gpt-image-2.5-flare-2026-09-08'), pricing.rates.get('gpt-image-2.5-flare'));
+    assert.equal(pricing.rates.has('gpt-image-3'), false);
+  } finally {
+    failCatalog = false;
+  }
+
+  const { startImageScheduler, stopImageScheduler, waitForImageScheduler } = await import('../dist/ai/imageScheduler.js');
+  updateDevice(device.id, { enabled: false });
+  const schedulerDevice = createDevice({ name: 'Scheduler concurrency fixture' });
+  for (let index = 0; index < 5; index++) {
+    const scheduledArt = artwork('Scheduled ' + index, eventConnection.id, 'Draw today.');
+    const scheduledScreen = createScreen({ name: 'Scheduled ' + index, deviceId: schedulerDevice.id,
+      templateId: 'full_frame', width: 40, height: 60 });
+    setScreenSourceLinks(scheduledScreen.id, [{ slotId: 'image', sourceId: scheduledArt.id }]);
+  }
+  const fourStarted = Promise.withResolvers();
+  const allowScheduled = Promise.withResolvers();
+  let running = 0;
+  holdImage = allowScheduled.promise;
+  imageStarted = () => { if (++running === 4) fourStarted.resolve(); };
+  const beforeScheduled = requests.mock.callCount();
+  try {
+    startImageScheduler();
+    await fourStarted.promise;
+    assert.equal(requests.mock.callCount() - beforeScheduled, 4, 'the worker starts four requests and queues the fifth');
+    allowScheduled.resolve();
+    await waitForImageScheduler();
+    assert.equal(requests.mock.callCount() - beforeScheduled, 5);
+  } finally {
+    allowScheduled.resolve();
+    stopImageScheduler();
+    await waitForImageScheduler();
   }
 
 });

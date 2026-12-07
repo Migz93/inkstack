@@ -7,7 +7,7 @@ import { aiArtworkId, aiRemixId, compositeImageProviders, imageRotationId } from
 import type { CalendarEvent, ImageData, ImageSelectionData, PhotoSelectionRequest, Source, WeatherData } from '../types.js';
 import { artworkConfig, remixConfig, rotationConfig, type Cadence, type GeneratedConfig, type RotationConfig } from './config.js';
 import { getAiConnection, readAiApiKey } from './connections.js';
-import { claimImage, recordImageCost, finishImage, hasAvailableRequests, imageState, recordPreparationError, type ImageKey } from './imageState.js';
+import { claimImage, recordImageCost, fallbackImage, finishImage, hasAvailableRequests, imageState, previousPromptIndex, recordPreparationError, type ImageKey } from './imageState.js';
 import { ImageRequestError, prepareReference, requestOpenAiImage } from './openaiImages.js';
 
 export type PhotoResult = ImageData | ImageSelectionData;
@@ -25,11 +25,12 @@ interface ResolveOptions {
   selection: PhotoSelectionRequest;
   now: Date;
   timezone: string | undefined;
-  visited: ReadonlySet<string>;
+  visited: ReadonlyMap<string, Source>;
   window?: RotationWindow;
   work?: AbortSignal;
   needsPhoto?: boolean;
   manual?: boolean;
+  deferUpcoming?: (prepare: () => Promise<void>) => void;
 }
 
 export function isCompositeSource(source: Source) {
@@ -98,7 +99,9 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
   const staleLimit = category === 'calendar' ? 24 * 60 * 60_000 : 30 * 60_000;
   const retained = cached && now - cached.lastSuccess <= staleLimit ? cached : undefined;
   if (cachedOnly) return Promise.resolve(retained?.data ?? null);
-  if (cached && cached.expires > now) return cached.pending;
+  if (cached && cached.expires > now) {
+    return cached.pending.then(() => Date.now() - cached.lastSuccess <= staleLimit ? cached.data : null);
+  }
   if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
   const entry: CachedContext = {
     updatedAt: source.updatedAt,
@@ -112,7 +115,7 @@ function contextData(id: string, category: 'calendar' | 'weather', cachedOnly = 
       } else {
         entry.expires = Date.now() + 60_000;
       }
-      return entry.data;
+      return Date.now() - entry.lastSuccess <= staleLimit ? entry.data : null;
     }),
   };
   contextCache.set(id, entry);
@@ -155,6 +158,7 @@ function chooseSource(config: RotationConfig, sourceId: string, key: string) {
 }
 
 async function resolveRotation(source: Source, config: RotationConfig, options: ResolveOptions): Promise<PhotoResult | undefined> {
+  let upcomingDay: string | undefined;
   if (config.events.length && !options.window?.event) {
     const day = localDay(options.now, options.timezone);
     const today = await matchingOverride(config, day, options);
@@ -165,12 +169,25 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
       const result = await selected.catch(() => undefined);
       if (result) return result;
     } else if (options.work && !options.manual) {
-      const upcoming = await matchingOverride(config, nextDay(day), options);
+      upcomingDay = nextDay(day);
+    }
+  }
+  const current = await resolveRotationChoice(source, config, options);
+  if (upcomingDay) {
+    const day = upcomingDay;
+    const prepareUpcoming = async () => {
+      const upcoming = await matchingOverride(config, day, options);
       if (upcoming && isCompositeSource(upcoming.target)) {
         await resolvePhoto(upcoming.target, { ...options, window: upcoming.window });
       }
-    }
+    };
+    if (options.deferUpcoming) options.deferUpcoming(prepareUpcoming);
+    else await prepareUpcoming();
   }
+  return current;
+}
+
+async function resolveRotationChoice(source: Source, config: RotationConfig, options: ResolveOptions) {
   const key = windowKey(config.cadence, options.now, options.timezone);
   const candidates = chooseSource(config, source.id, key);
   const window = options.window?.event ? options.window : { key: [options.window?.key, source.id, key].filter(Boolean).join('/') };
@@ -213,10 +230,10 @@ function savedPhoto(png: Buffer, source: Source): ImageData {
 async function resolveGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions,
   referenceId?: string): Promise<PhotoResult | undefined> {
   const key: ImageKey = { rootId: options.rootId, sourceId: source.id, orientation: options.selection.orientation,
-    occurrence: options.window?.event ? options.window.key : 0 };
-  const window = options.window?.key ?? windowKey(config.cadence, options.now, options.timezone);
+    window: options.window?.key ?? windowKey(config.cadence, options.now, options.timezone),
+    isEvent: options.window?.event ? 1 : 0, requestedAt: options.now.getTime() };
   const row = imageState(key);
-  if (row?.png && row.ready_window === window) return savedPhoto(row.png, source);
+  if (row?.png) return savedPhoto(row.png, source);
 
   const reference = referenceId ? available(referenceId, 'image') : undefined;
   if (!options.work) {
@@ -224,13 +241,13 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
       const original = await resolvePhoto(reference, options).catch(() => undefined);
       if (original) return original;
     }
-    if (row?.png && !options.window?.event) return savedPhoto(row.png, source);
-    return;
+    const previous = key.isEvent ? undefined : fallbackImage(key);
+    return previous ? savedPhoto(previous.png, source) : undefined;
   }
-  const pendingKey = JSON.stringify([key, window]);
+  const pendingKey = JSON.stringify([key.rootId, key.sourceId, key.orientation, key.window]);
   let pending = preparing.get(pendingKey);
   if (!pending) {
-    pending = prepareGenerated(source, config, options, options.work, key, window, referenceId)
+    pending = prepareGenerated(source, config, options, options.work, key, referenceId)
       .finally(() => preparing.delete(pendingKey));
     preparing.set(pendingKey, pending);
   }
@@ -242,12 +259,13 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
 }
 
 async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
-  key: ImageKey, window: string, referenceId?: string): Promise<Buffer> {
+  key: ImageKey, referenceId?: string): Promise<Buffer> {
   signal.throwIfAborted();
   const row = imageState(key);
-  if (row?.png && row.ready_window === window) return row.png;
-  if (row?.attempted_window === window) {
-    throw new ImageRequestError(row.error ?? 'The AI request for this period was interrupted');
+  if (row?.png) return row.png;
+  if (row?.attempted) {
+    throw new ImageRequestError(row.error ?? (row.ready ? 'The cached AI image for this period has expired'
+      : 'The AI request for this period was interrupted'));
   }
   const connection = getAiConnection(config.connectionId);
   if (!connection) throw new ImageRequestError('The AI connection is unavailable');
@@ -258,9 +276,10 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   if (referenceId && !reference) throw new ImageRequestError('The remix source photo is unavailable');
 
   const candidates = config.prompts.map((prompt, index) => ({ ...prompt, index })).filter(prompt => prompt.enabled);
-  const distinct = candidates.filter(prompt => prompt.index !== row?.prompt_index);
+  const lastPrompt = previousPromptIndex(key);
+  const distinct = candidates.filter(prompt => prompt.index !== lastPrompt);
   const choices = distinct.length ? distinct : candidates;
-  const chosen = choices[Math.floor(fraction(source.id + ':' + window) * choices.length)];
+  const chosen = choices[Math.floor(fraction(source.id + ':' + key.window) * choices.length)];
   let upload: Blob | undefined;
   let prompt: string;
   try {
@@ -275,20 +294,22 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   } catch (error) {
     signal.throwIfAborted();
     const message = error instanceof ImageRequestError ? error.message : 'Could not prepare the image or open the AI connection';
-    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, window, message);
+    if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, message);
     throw new ImageRequestError(message);
   }
-  const current = getSourceById(source.id);
-  if (!current?.enabled || current.updatedAt !== source.updatedAt ||
-    !getSourceById(options.rootId)?.enabled || !getProviderPlugin(source.providerId)?.enabled) {
-    throw new ImageRequestError('The image source changed during preparation. Generate again.');
+  for (const selected of options.visited.values()) {
+    const current = getSourceById(selected.id);
+    if (!current?.enabled || current.updatedAt !== selected.updatedAt || !getProviderPlugin(current.providerId)?.enabled ||
+        JSON.stringify(current.config) !== JSON.stringify(selected.config)) {
+      throw new ImageRequestError('The image source changed during preparation. Generate again.');
+    }
   }
   const latestConnection = getAiConnection(connection.id);
   if (!latestConnection) throw new ImageRequestError('The AI connection is unavailable');
-  return dispatchImage(key, window, chosen.index, latestConnection, prompt, upload, signal);
+  return dispatchImage(key, chosen.index, latestConnection, prompt, upload, signal);
 }
 
-async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
+async function dispatchImage(key: ImageKey, promptIndex: number,
   connection: NonNullable<ReturnType<typeof getAiConnection>>, prompt: string, reference: Blob | undefined, signal: AbortSignal) {
   let apiKey: string;
   try {
@@ -296,7 +317,7 @@ async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
   } catch {
     throw new ImageRequestError('Could not open the AI connection’s saved key');
   }
-  const month = claimImage(key, window, promptIndex, connection.id);
+  const month = claimImage(key, promptIndex, connection.id);
   if (!month) {
     throw new ImageRequestError('The AI request is already reserved or the connection has reached its monthly request limit');
   }
@@ -307,12 +328,12 @@ async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
     ]);
     const cost = openAiImageCost(catalog.rates.get(connection.model), usage);
     if (cost !== undefined) recordImageCost(connection.id, month, cost);
-    finishImage(key, window, png);
+    finishImage(key, png);
     return png;
   } catch (error) {
     const message = signal.aborted ? 'The AI request for this period was interrupted'
       : error instanceof ImageRequestError ? error.message : 'Could not save the generated image';
-    finishImage(key, window, message);
+    finishImage(key, message);
     signal.throwIfAborted();
     throw new ImageRequestError(message);
   }
@@ -321,7 +342,7 @@ async function dispatchImage(key: ImageKey, window: string, promptIndex: number,
 async function resolvePhoto(source: Source, options: ResolveOptions): Promise<PhotoResult | undefined> {
   if (!source.enabled || !getProviderPlugin(source.providerId)?.enabled || options.visited.has(source.id)) return;
   if (!isCompositeSource(source)) return asPhotos(await fetchProviderData(source, { photoSelection: options.selection }));
-  const travelled = { ...options, visited: new Set(options.visited).add(source.id) };
+  const travelled = { ...options, visited: new Map(options.visited).set(source.id, source) };
   if (source.providerId === imageRotationId) {
     const config = rotationConfig.safeParse(source.config);
     if (config.success) return resolveRotation(source, config.data, travelled);
@@ -335,6 +356,6 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 }
 
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
-  work?: AbortSignal, manual = false) {
-  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Set(), work, manual });
+  work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming']) {
+  return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), work, manual, deferUpcoming });
 }
