@@ -38,6 +38,7 @@ interface ResolveOptions {
   contextSources: Map<string, Source>;
   renderCalendarDeadline?: AbortSignal;
   requirePrepared?: boolean;
+  keepFailedOverride?: boolean;
   readinessOnly?: boolean;
   canDispatch?: () => boolean;
 }
@@ -203,7 +204,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     const selected = resolvePhoto(today.target, { ...options, window: today.window });
     current = options.work ? await selected : await selected.catch(() => undefined);
   }
-  if (!today || (!options.work && !current)) {
+  if (!today || (!options.work && !current && !options.keepFailedOverride)) {
     current = await resolveRotationChoice(source, config, options);
   }
   if (source.id === options.rootId) await prepareNextOverride(config, day, options);
@@ -472,7 +473,8 @@ export function resolveImageSource(source: Source, selection: PhotoSelectionRequ
     work, manual, deferUpcoming, renderCalendarDeadline, canDispatch, readinessOnly });
 }
 
-export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined) {
+export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
+  { keepFailedOverride = false } = {}) {
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
-    requirePrepared: true, renderCalendarDeadline: AbortSignal.timeout(1500) });
+    requirePrepared: true, keepFailedOverride, renderCalendarDeadline: AbortSignal.timeout(1500) });
 }

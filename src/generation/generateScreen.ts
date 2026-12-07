@@ -101,11 +101,17 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
         // A required manual remix must be ready even if the screen changed after preparation.
-        const readImage = slot.min > 0 && (requirePreparedImages || failed) ? resolvePreparedImage : resolveImageSource;
-        const result = composite
-          ? await readImage(source, selection ?? photoSelection(screen), now, resolveAppTimezone(getSettings()))
-            .then(photo => !selection && photo && 'photos' in photo ? photo.photos[0] : photo)
-          : await fetchProviderData(source, { forecast, photoSelection: selection });
+        let result;
+        if (composite) {
+          const imageSelection = selection ?? photoSelection(screen);
+          const timezone = resolveAppTimezone(getSettings());
+          const photo = slot.min > 0 && (requirePreparedImages || failed)
+            ? await resolvePreparedImage(source, imageSelection, now, timezone, { keepFailedOverride: !!failed })
+            : await resolveImageSource(source, imageSelection, now, timezone);
+          result = !selection && photo && 'photos' in photo ? photo.photos[0] : photo;
+        } else {
+          result = await fetchProviderData(source, { forecast, photoSelection: selection });
+        }
         if (!result) {
           if (failed) continue;
           if (composite) {

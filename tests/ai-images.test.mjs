@@ -604,6 +604,21 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(hubResult.success, true, hubResult.error);
   assert.match(getRunsByDeviceId(device.id).find(run => run.status === 'success').errorMessage, /monthly request limit/);
   assert.match((await generateDevice(device.id, screen.id, { prepareAi: true })).error, /monthly request limit/);
+  const pausedConnection = saveAiConnection({ ...connectionConfig, name: 'Paused override fixture', monthlyLimit: 0 });
+  const pausedRemix = createSource({ name: 'Paused calendar remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...remix.config, connectionId: pausedConnection.id } });
+  const pausedRotation = createSource({ name: 'Rotation with failed override', providerId: 'image_rotation', category: 'image',
+    config: { ...rotation.config, events: [{ calendarSourceId: calendar.id, title: "Alex's birthday", imageSourceId: pausedRemix.id }] } });
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: pausedRotation.id }]);
+  const published = await readFile(framed.outputPath);
+  const pausedFailures = await prepareManualScreenImages(screen, today);
+  assert.equal(pausedFailures.length, 1);
+  const failedOverride = await generateScreen(device, screen, today, pausedFailures, true);
+  assert.equal(failedOverride.success, false);
+  assert.match(failedOverride.error, /monthly request limit/);
+  assert.deepEqual(await readFile(framed.outputPath), published, 'manual override failure preserves the published image');
+  assert.equal((await generateScreen(device, screen, today)).success, true, 'scheduled rendering can still use its fallback');
+  setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: limitedArtwork.id }]);
   const earlierFailures = await prepareManualScreenImages(screen, new Date());
   assert.equal(earlierFailures.length, 1);
   setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: base.id }]);
