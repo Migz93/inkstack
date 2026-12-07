@@ -559,20 +559,20 @@ function prefersAsyncGeneration(header: string | undefined): boolean {
   if (!header) return false;
   let start = 0;
   let quoted = false;
-  // A sentinel comma lets the final complete preference use the same check.
-  for (let index = 0; index <= header.length; index++) {
-    const character = header[index] ?? ',';
+  const isAsyncPreference = (end: number) =>
+    header.slice(start, end).split(';', 1)[0].trim().toLowerCase() === 'respond-async';
+  for (let index = 0; index < header.length; index++) {
+    const character = header[index];
     if (quoted && character === '\\') {
       index++;
     } else if (character === '"') {
       quoted = !quoted;
     } else if (!quoted && character === ',') {
-      const name = header.slice(start, index).split(';', 1)[0].trim().toLowerCase();
-      if (name === 'respond-async') return true;
+      if (isAsyncPreference(index)) return true;
       start = index + 1;
     }
   }
-  return false;
+  return !quoted && isAsyncPreference(header.length);
 }
 
 function respondToManualGeneration(req: Request, res: Response, key: string, action: () => Promise<string | undefined>) {
