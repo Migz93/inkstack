@@ -1439,6 +1439,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert((await prepareWindow())?.imageDataUrl);
   assert.equal(requests.mock.callCount(), beforeBoundary + 1, 'the new window can dispatch');
 
+  for (const enabled of getEnabledDevices()) updateDevice(enabled.id, { enabled: false });
   const { getSettings, setSetting } = await import('../dist/db/repos/settingsRepo.js');
   const timezoneWeather = heldWeatherSource('Timezone boundary weather');
   const timezoneConnection = saveAiConnection({ ...connectionConfig, name: 'Timezone boundary fixture' });
@@ -1449,11 +1450,13 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   setScreenSourceLinks(timezoneScreen.id, [{ slotId: 'image', sourceId: timezoneArtwork.id }]);
   const previousTimezone = getSettings().timezone;
   const beforeTimezone = requests.mock.callCount();
+  startImageScheduler();
   try {
+    await waitForImageScheduler();
     setSetting('timezone', 'UTC');
     await holdWeather(async (entered, release) => {
       const pending = prepareManualScreenImages(timezoneScreen, new Date());
-      await entered;
+      await Promise.race([entered, pending.then(() => assert.fail('Preparation ended before the timezone changed'))]);
       setSetting('timezone', 'America/Los_Angeles');
       release();
       const failures = await pending;
@@ -1461,6 +1464,8 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     });
     assert.equal(requests.mock.callCount(), beforeTimezone, 'changing the app timezone invalidates in-flight preparation before charging');
   } finally {
+    stopImageScheduler();
+    await waitForImageScheduler();
     setSetting('timezone', previousTimezone);
     setScreenSourceLinks(timezoneScreen.id, []);
   }
@@ -1510,7 +1515,6 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   });
   assert.equal(requests.mock.callCount(), beforeJoin + 1, 'stale prompt data never spends a request');
 
-  for (const enabled of getEnabledDevices()) updateDevice(enabled.id, { enabled: false });
   const scheduledDeviceToUnlink = createDevice({ name: 'Scheduled assignment' });
   const scheduledScreenToUnlink = createScreen({ name: 'Scheduled assignment', deviceId: scheduledDeviceToUnlink.id,
     templateId: 'full_frame', width: 40, height: 60 });
