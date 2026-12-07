@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { closeSync, fsyncSync, openSync, rmSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import path from 'node:path';
 import { getDb } from '../db/db.js';
@@ -31,11 +31,19 @@ export async function flushArchiveImage(id: string): Promise<void> {
   const image = getDb().prepare(`SELECT id, created_at, pending_png FROM ai_image_archive
     WHERE id = ? AND pending_png IS NOT NULL`).get(id) as (ArchiveImage & { pending_png: Buffer }) | undefined;
   if (!image) return;
-  const write = atomicWriteFile(imagePath(image), image.pending_png).then(() => {
+  const write = atomicWriteFile(imagePath(image), image.pending_png, { durable: true }).then(() => {
     getDb().prepare('UPDATE ai_image_archive SET pending_png = NULL WHERE id = ?').run(id);
   }).finally(() => { writes.delete(id); });
   writes.set(id, write);
   await write;
+}
+
+function openArchiveDirectory() {
+  try {
+    return openSync(AI_IMAGES_DIR, 'r');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
 }
 
 export async function maintainImageArchive(prune: boolean, signal: AbortSignal, now = Date.now()) {
@@ -61,7 +69,15 @@ export async function maintainImageArchive(prune: boolean, signal: AbortSignal, 
       const image = eligible.get({ ...params, id }) as ArchiveImage | undefined;
       if (!image) return;
       // Keep the expiry check and unlink together so a retention edit cannot intervene.
-      rmSync(imagePath(image), { force: true });
+      const directory = openArchiveDirectory();
+      if (directory !== undefined) {
+        try {
+          rmSync(imagePath(image), { force: true });
+          fsyncSync(directory);
+        } finally {
+          closeSync(directory);
+        }
+      }
       remove.run(id);
     });
     for (const { id } of candidates) {
