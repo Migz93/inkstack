@@ -66,6 +66,8 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
   const modelRequest = useRef<AbortController | undefined>(undefined);
   const connectionId = connection?.id;
   const modelUnavailable = models !== undefined && !models.includes(model);
+  const usesSavedModel = connection && !apiKey.trim() && model === connection.model && quality === connection.quality;
+  const modelBlocksSave = modelUnavailable && !usesSavedModel;
   const modelOptions = [...new Set([...(models ?? openAIImageModels), model])];
   const landscapePrice = imageOutputCost(model, quality, openAiImageSizes.landscape, prices?.imageOutputUsdPerMillion[model]);
   const squarePrice = imageOutputCost(model, quality, openAiImageSizes.square, prices?.imageOutputUsdPerMillion[model]);
@@ -117,7 +119,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (modelUnavailable) return;
+    if (modelBlocksSave) return;
     setSaving(true);
     setError('');
     try {
@@ -178,7 +180,8 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
               })}
             </select>
             {modelUnavailable && <p role="status" className="text-xs text-muted-foreground">
-              Choose a model available for this key before saving.
+              {modelBlocksSave ? 'Choose a model available for this key before saving.'
+                : 'This key does not list the saved model. You can still edit the connection name, request limit and retention.'}
             </p>}
           </div>
           <div className="space-y-2">
@@ -211,7 +214,7 @@ function ConnectionEditor({ connection, costDisplay, onSaved, onClose, restoreFo
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={modelUnavailable}>{saving ? 'Saving…' : 'Save connection'}</Button>
+            <Button type="submit" disabled={modelBlocksSave}>{saving ? 'Saving…' : 'Save connection'}</Button>
           </div>
         </fieldset>
       </form>

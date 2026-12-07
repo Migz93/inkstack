@@ -346,11 +346,20 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
   excludeSavedModel = true;
   await page.getByRole('button', { name: 'Refresh models from OpenAI' }).click();
+  await page.getByText(/You can still edit the connection name/).waitFor();
+  await page.getByLabel('Quality', { exact: true }).selectOption('low');
   await page.getByText('Choose a model available for this key before saving.').waitFor();
   assert(await page.getByRole('button', { name: 'Save connection' }).isDisabled());
+  await page.getByLabel('Quality', { exact: true }).selectOption('medium');
+  const versionBeforePause = getAiConnection(connection.id).credential_revision;
+  await page.getByLabel('Monthly request limit').fill('0');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await page.getByText('3 of 0 requests this month (UTC)').waitFor();
+  assert.equal(getAiConnection(connection.id).credential_revision, versionBeforePause);
+  assert.equal(getAiConnection(connection.id).model, connection.model);
   excludeSavedModel = false;
-  await page.getByRole('button', { name: 'Refresh models from OpenAI' }).click();
-  await page.getByText('Choose a model available for this key before saving.').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('option', { name: 'gpt-image-3', exact: true }).waitFor({ state: 'attached' });
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-3');
   await page.getByText('No output estimate is available for this model and quality.').waitFor();
   await page.getByLabel('Model', { exact: true }).selectOption('gpt-image-2.6-flare');
@@ -1077,11 +1086,14 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     await rename(archiveDir + '-temporarily-hidden', archiveDir);
   }
   const archiveSignal = new AbortController().signal;
+  const retryTime = db.prepare('SELECT retry_after FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive);
+  const beforeRetry = retryTime - 1;
+  const archiveClock = t.mock.method(Date, 'now', () => beforeRetry);
   const newerArchive = queueImageArchive(green, archiveConnection.id, 0);
-  await maintainImageArchive(false, archiveSignal);
+  archiveClock.mock.restore();
+  await maintainImageArchive(false, archiveSignal, beforeRetry);
   assert.equal(await fileFor(pendingArchive), undefined, 'a failed archive waits before retrying');
   assert(await fileFor(newerArchive), 'the failed archive cannot block a newer entry');
-  const retryTime = db.prepare('SELECT retry_after FROM ai_image_archive WHERE id = ?').pluck().get(pendingArchive);
   await maintainImageArchive(false, archiveSignal, retryTime);
   const recoveredFile = await fileFor(pendingArchive);
   assert.deepEqual(await readFile(path.join(archiveDir, recoveredFile)), blueEvent);
@@ -1158,6 +1170,27 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       delete globalThis.inkstackFixtureHoldWeather;
     }
   }
+  const stuckReference = createSource({ name: 'Unresponsive reference photo', providerId: 'test_context',
+    category: 'image', config: { holdWeather: true } });
+  const timedRemix = createSource({ name: 'Timed remix', providerId: 'ai_photo_remix', category: 'image',
+    config: { ...handoff, connectionId: coordinated.id, imageSourceId: stuckReference.id } });
+  const beforePhotoTimeout = requests.mock.callCount();
+  const photoDeadline = new AbortController();
+  const realTimeout = AbortSignal.timeout;
+  const photoTimeouts = t.mock.method(AbortSignal, 'timeout', delay =>
+    delay === 60_000 ? photoDeadline.signal : realTimeout(delay));
+  try {
+    await holdWeather(async entered => {
+      const pending = resolveImageSource(timedRemix, portrait, today, 'Europe/London', new AbortController().signal, true);
+      await entered;
+      photoDeadline.abort(new DOMException('Photo read deadline elapsed', 'TimeoutError'));
+      await assert.rejects(pending, /Timed out reading a photo for the remix/);
+    });
+    assert.equal(requests.mock.callCount(), beforePhotoTimeout, 'a stuck reference does not send a paid request');
+  } finally {
+    photoTimeouts.mock.restore();
+  }
+
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {
     let assigned = true;

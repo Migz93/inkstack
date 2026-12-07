@@ -95,6 +95,7 @@ interface CachedContext {
 
 const contextCache = new Map<string, CachedContext>();
 const contextTimeoutMs = 30_000;
+const photoReadTimeoutMs = 60_000;
 
 function contextData(id: string, category: 'calendar' | 'weather', dependencies: Map<string, Source>, cachedOnly = false) {
   const source = available(id, category);
@@ -141,6 +142,11 @@ function waitForProvider<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> 
     if (signal.aborted) abort();
     void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
+}
+
+function photoReadSignal(work?: AbortSignal) {
+  const deadline = AbortSignal.timeout(photoReadTimeoutMs);
+  return work ? AbortSignal.any([work, deadline]) : deadline;
 }
 
 function eventDay(event: CalendarEvent, timezone?: string) {
@@ -353,13 +359,15 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
       const photos = reference && await resolvePhoto(reference, { ...options, needsPhoto: true, referenceSources });
       const photo = photos && ('photos' in photos ? photos.photos[0] : photos);
       if (!photo) throw new ImageRequestError('The remix source has no usable photo');
-      upload = await prepareReference(photo);
+      upload = await waitForProvider(prepareReference(photo), photoReadSignal(signal));
     }
     prompt = await expandPrompt(chosen.text, config, options);
     signal.throwIfAborted();
   } catch (error) {
     signal.throwIfAborted();
-    const message = error instanceof ImageRequestError ? error.message : 'Could not prepare the image or open the AI connection';
+    const message = error instanceof ImageRequestError ? error.message
+      : error instanceof DOMException && error.name === 'TimeoutError' ? 'Timed out reading a photo for the remix'
+        : 'Could not prepare the image or open the AI connection';
     if (getSourceById(key.rootId) && getSourceById(key.sourceId)) recordPreparationError(key, message);
     throw new ImageRequestError(message);
   }
@@ -423,7 +431,8 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
   if (!source.enabled || !getProviderPlugin(source.providerId)?.enabled || options.visited.has(source.id)) return;
   if (options.referenceSources && !options.referenceSources.has(source.id)) options.referenceSources.set(source.id, source);
   if (!isCompositeSource(source)) {
-    const data = await waitForProvider(fetchProviderData(source, { photoSelection: options.selection }), options.work);
+    const signal = photoReadSignal(options.work);
+    const data = await waitForProvider(fetchProviderData(source, { photoSelection: options.selection, signal }), signal);
     return asPhotos(data);
   }
   const travelled = { ...options, visited: new Map(options.visited).set(source.id, source) };
