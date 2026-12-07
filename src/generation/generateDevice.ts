@@ -36,25 +36,24 @@ interface GenerationOptions {
 
 export async function generateDevice(deviceId: string, screenId?: string, options: GenerationOptions = {}): Promise<RunResult> {
   const preparation = new Map<string, ImagePreparationFailure[]>();
-  const now = options.prepareAi ? new Date() : undefined;
   const shouldPrepare = () => {
     const device = getDeviceById(deviceId);
     return !!device && (!options.onlyEnabled || device.enabled) && (options.canPrepare?.() ?? true);
   };
-  if (now && shouldPrepare()) {
+  if (options.prepareAi && shouldPrepare()) {
     for (const screen of getScreensByDeviceId(deviceId)) {
       if (!shouldPrepare()) break;
       if (screenId && screen.id !== screenId) continue;
-      const failures = await prepareManualScreenImages(screen, now, shouldPrepare);
+      const failures = await prepareManualScreenImages(screen, new Date(), shouldPrepare);
       if (failures.length) preparation.set(screen.id, failures);
     }
   }
-  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, options, preparation, now));
+  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, options, preparation));
 }
 
 async function runGeneration(
   deviceId: string, screenId: string | undefined, { onlyEnabled, prepareAi, shouldStart }: GenerationOptions,
-  preparation: ReadonlyMap<string, ImagePreparationFailure[]>, now: Date | undefined,
+  preparation: ReadonlyMap<string, ImagePreparationFailure[]>,
 ): Promise<RunResult> {
   const device = getDeviceById(deviceId);
   if (!device) return { success: false, error: 'Device not found' };
@@ -73,7 +72,7 @@ async function runGeneration(
   try {
     for (const screen of screens) {
       try {
-        const result = await generateScreen(device, screen, now, preparation.get(screen.id), prepareAi);
+        const result = await generateScreen(device, screen, new Date(), preparation.get(screen.id), prepareAi);
         if (result.success && result.imageBuffer) {
           images.set(screen.id, { buffer: result.imageBuffer, flipOutput: screen.flipOutput });
           for (const warning of result.warnings ?? []) warnings.push(screen.name + ': ' + warning);

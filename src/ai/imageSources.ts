@@ -208,7 +208,7 @@ async function resolveRotation(source: Source, config: RotationConfig, options: 
     current = options.work ? await selected : await selected.catch(() => undefined);
   }
   if (!today || ((!options.work || options.needsPhoto) && !current && !options.keepFailedOverride)) {
-    current = await resolveRotationChoice(source, config, options);
+    current = await resolveRotationChoice(source, config, options, day);
   }
   if (source.id === options.rootId) await prepareNextOverride(config, day, options);
   return current;
@@ -237,7 +237,7 @@ async function prepareNextOverride(config: RotationConfig, day: string | undefin
   }
 }
 
-async function resolveRotationChoice(source: Source, config: RotationConfig, options: ResolveOptions) {
+async function resolveRotationChoice(source: Source, config: RotationConfig, options: ResolveOptions, overrideDay?: string) {
   const event = options.window?.event;
   const now = event
     ? eventPreparationTime(event, eventDay(event, options.timezone) ?? localDay(options.now, options.timezone), options.timezone)
@@ -251,9 +251,9 @@ async function resolveRotationChoice(source: Source, config: RotationConfig, opt
     ? () => {
       const conflict = options.dispatchConflict?.();
       if (conflict) return conflict;
-      if (!event && options.dispatchClock && windowKey(config.cadence, options.dispatchClock(), options.timezone) !== key) {
-        return scheduleConflict;
-      }
+      const time = options.dispatchClock?.();
+      if (!event && time && (windowKey(config.cadence, time, options.timezone) !== key ||
+        (overrideDay && localDay(time, options.timezone) !== overrideDay))) return scheduleConflict;
       if (chooseSource(config, source.id, key)[0]?.id !== winningSourceId) return assignmentConflict;
     }
     : options.dispatchConflict;
@@ -422,7 +422,7 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
         : 'Could not prepare the image or open the AI connection';
     const conflict = preparationConflict(options, referenceSources);
     if (conflict) throw new ImageRequestError(conflict);
-    recordPreparationError(key, message);
+    recordPreparationError(key, message, getAiConnection(connection.id)?.credential_revision);
     throw new ImageRequestError(message);
   }
   const conflict = preparationConflict(options, referenceSources);
@@ -438,7 +438,7 @@ async function dispatchImage(key: ImageKey, promptIndex: number,
   try {
     apiKey = readAiApiKey(connection);
   } catch {
-    recordPreparationError(key, keyOpenError);
+    recordPreparationError(key, keyOpenError, connection.credential_revision);
     throw new ImageRequestError(keyOpenError);
   }
   const month = claimImage(key, promptIndex, connection.id);

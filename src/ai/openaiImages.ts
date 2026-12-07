@@ -8,6 +8,7 @@ import type { ImageData, PhotoSelectionRequest } from '../types.js';
 
 const maxOutputBytes = 12 * 1024 * 1024;
 const maxReferenceBytes = 32 * 1024 * 1024;
+const referenceOversize = 'Reference image exceeds the supported size';
 
 export class ImageRequestError extends Error {
   constructor(message: string, readonly status?: number) {
@@ -21,7 +22,8 @@ async function referenceBytes(photo: ImageData, signal?: AbortSignal) {
     const file = await open(photo.imageLocalPath, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const info = await file.stat();
-      if (info.size > maxReferenceBytes || !info.isFile()) return;
+      if (!info.isFile()) return;
+      if (info.size > maxReferenceBytes) throw new ImageRequestError(referenceOversize);
       const { size } = info;
       const bytes = Buffer.alloc(size);
       let offset = 0;
@@ -37,14 +39,17 @@ async function referenceBytes(photo: ImageData, signal?: AbortSignal) {
     }
   }
   const separator = photo.imageDataUrl.indexOf(',');
-  if (separator >= 0 && photo.imageDataUrl.length - separator - 1 <= Math.ceil(maxReferenceBytes / 3) * 4) {
-    return Buffer.from(photo.imageDataUrl.slice(separator + 1), 'base64');
+  if (separator < 0) return;
+  if (photo.imageDataUrl.length - separator - 1 > Math.ceil(maxReferenceBytes / 3) * 4) {
+    throw new ImageRequestError(referenceOversize);
   }
+  return Buffer.from(photo.imageDataUrl.slice(separator + 1), 'base64');
 }
 
 export async function prepareReference(photo: ImageData, signal?: AbortSignal): Promise<Blob> {
   const bytes = await referenceBytes(photo, signal);
-  if (!bytes?.length || bytes.length > maxReferenceBytes) throw new ImageRequestError('Reference image exceeds the supported size');
+  if (!bytes?.length) throw new ImageRequestError('The reference image is empty or unavailable');
+  if (bytes.length > maxReferenceBytes) throw new ImageRequestError(referenceOversize);
   const { type } = imageSize(bytes);
   if (type !== 'png' && type !== 'jpg' && type !== 'webp') {
     throw new ImageRequestError('OpenAI photo remix requires a PNG, JPEG or WebP reference');

@@ -66,6 +66,10 @@ test('local remix references tolerate short reads and reject files truncated dur
   assert(shortReads.mock.callCount() > 1);
   truncateOnRead = true;
   await assert.rejects(prepareReference({ imageLocalPath }), /Reference image changed while being read/);
+  await truncate(imageLocalPath, 0);
+  await assert.rejects(prepareReference({ imageLocalPath }), /reference image is empty or unavailable/);
+  await truncate(imageLocalPath, 32 * 1024 * 1024 + 1);
+  await assert.rejects(prepareReference({ imageLocalPath }), /exceeds the supported size/);
 });
 
 test('AI rotation, edits, context, limits and Full Frame work together without contacting OpenAI', { timeout: 45_000 }, async t => {
@@ -1062,6 +1066,10 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   try {
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
     const rejectedRevision = getAiConnection(retriedConnection.id).credential_revision;
+    const rejectedAttempt = getDb().prepare('SELECT window, requested_at FROM ai_image_attempts WHERE source_id = ?').get(retriedArt.id);
+    recordPreparationError({ rootId: retriedArt.id, sourceId: retriedArt.id, orientation: 'portrait',
+      window: rejectedAttempt.window, requestedAt: rejectedAttempt.requested_at, isEvent: 0 }, 'A parallel photo read failed', rejectedRevision);
+    assert.match(recentImageAttempt(retriedArt.id).error, /OpenAI rejected the saved key/);
     getDb().prepare("UPDATE ai_image_attempts SET updated_at = datetime('now', '-8 days') WHERE source_id = ?").run(retriedArt.id);
     pruneImageAttempts();
     await assert.rejects(prepareRetriedArt(), /OpenAI rejected the saved key/);
@@ -1193,6 +1201,43 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       releaseActive.resolve();
       holdImage = undefined;
       imageStarted = undefined;
+    }
+
+    const boundaryConnection = saveAiConnection({ ...connectionConfig, name: 'Queued render boundary fixture' });
+    const cachedArt = artwork('Artwork for the previous hour', boundaryConnection.id, 'Draw today.',
+      { cadence: { unit: 'hour', interval: 1 } });
+    const boundaryDevice = createDevice({ name: 'Queued render boundary' });
+    const boundaryScreen = createScreen({ name: 'Queued render boundary', deviceId: boundaryDevice.id,
+      templateId: 'full_frame', width: 40, height: 60 });
+    setScreenSourceLinks(boundaryScreen.id, [{ slotId: 'image', sourceId: cachedArt.id }]);
+    const beforeHour = new Date('2026-12-07T12:59:59Z');
+    assert((await resolve(cachedArt, beforeHour, true))?.imageDataUrl);
+    const renderBlocked = Promise.withResolvers();
+    const releaseRender = Promise.withResolvers();
+    const blocker = withDeviceQueue(boundaryDevice.id, () => {
+      renderBlocked.resolve();
+      return releaseRender.promise;
+    });
+    await renderBlocked.promise;
+    const NativeDate = Date;
+    let instant = beforeHour.getTime();
+    globalThis.Date = class extends NativeDate {
+      constructor(...values) { super(...(values.length ? values : [instant])); }
+      static now() { return instant; }
+    };
+    try {
+      const dispatchesBeforeRender = requests.mock.callCount();
+      const generation = generateDevice(boundaryDevice.id, boundaryScreen.id, { prepareAi: true });
+      await setImmediate();
+      instant += 2_000;
+      releaseRender.resolve();
+      assert.match((await generation).error, /No image ready from "Artwork for the previous hour"/);
+      assert.equal(requests.mock.callCount(), dispatchesBeforeRender, 'the earlier cached image cannot publish after the hour changes');
+    } finally {
+      globalThis.Date = NativeDate;
+      releaseRender.resolve();
+      await blocker;
+      setScreenSourceLinks(boundaryScreen.id, []);
     }
   } finally {
     stopImageScheduler();
@@ -1491,6 +1536,28 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     undefined, undefined, { dispatchClock: () => before });
   assert.equal(requests.mock.callCount(), beforeEventExpiry + 1, 'next-day prewarming can still dispatch');
   assert((await resolvePreparedImage(expiringEvent, portrait, today, 'UTC'))?.imageDataUrl);
+
+  const midnightWeather = heldWeatherSource('Local midnight weather');
+  const midnightArt = artwork('Regular artwork at local midnight', lateEventConnection.id, 'Draw today. {{weather.condition}}',
+    { weatherSourceId: midnightWeather.id });
+  const midnightRotation = createSource({ name: 'Hourly rotation at local midnight', providerId: 'image_rotation', category: 'image',
+    config: { cadence: { interval: 1, unit: 'hour' },
+      choices: [{ sourceId: midnightArt.id, weight: 1 }, { sourceId: greenReference.id, weight: 0 }],
+      events: expiringEvent.config.events } });
+  let midnightClock = new Date('2026-12-05T18:29:59Z');
+  const beforeLocalMidnight = requests.mock.callCount();
+  const prepareMidnight = () => resolveImageSource(midnightRotation, portrait, midnightClock, 'Asia/Kolkata',
+    new AbortController().signal, true, undefined, undefined, { dispatchClock: () => midnightClock });
+  await holdWeather(async (entered, release) => {
+    const pending = prepareMidnight();
+    await entered;
+    midnightClock = new Date('2026-12-05T18:30:01Z');
+    release();
+    await assert.rejects(pending, /schedule changed during preparation/);
+  });
+  assert.equal(requests.mock.callCount(), beforeLocalMidnight, 'a regular choice cannot spend a request after the local day changes');
+  assert((await prepareMidnight())?.imageDataUrl, 'the new local day can dispatch its event override');
+  assert.equal(requests.mock.callCount(), beforeLocalMidnight + 1);
 
   const beforeJoin = requests.mock.callCount();
   await holdWeather(async (entered, release) => {

@@ -52,9 +52,13 @@ test('Full Frame handles Smart fallback and strict Match screen orientation', as
   assert.deepEqual([...smartPixels.data.subarray(smartCentre, smartCentre + 3)], [255, 0, 0], 'Smart displays the selected photo');
   assert.deepEqual((await renderSmart(landscapePhoto)).imageBuffer, smartFrame.imageBuffer,
     'Smart contains a lone off-orientation image without a provider hint');
-  const survivingFrame = await renderSmart({ photos: [brokenPhoto, landscapePhoto] });
-  assert.deepEqual(PNG.sync.read(survivingFrame.imageBuffer).data, smartPixels.data,
-    'Smart drops a failed photo and gives the remaining image the whole frame');
+  const narrowPortrait = { imageDataUrl: asDataUrl(coloredPng(20, 60, [0, 255, 0])) };
+  const singlePortrait = PNG.sync.read((await renderSmart(narrowPortrait)).imageBuffer);
+  assert.deepEqual([...singlePortrait.data.subarray(0, 3)], [0, 255, 0], 'a single matching photo fills the screen');
+  const survivingFrame = await renderSmart({ photos: [brokenPhoto, narrowPortrait] });
+  const survivorPixels = PNG.sync.read(survivingFrame.imageBuffer);
+  assert.deepEqual([...survivorPixels.data.subarray(0, 3)], [255, 255, 255], 'Smart contains the surviving portrait after a failed pair');
+  assert.deepEqual([...survivorPixels.data.subarray(smartCentre, smartCentre + 3)], [0, 255, 0]);
   await assert.rejects(renderSmart({ photos: [brokenPhoto] }), error => error.cause?.message === 'No displayable image');
   const matchFrame = (image, dimensions = screen) => renderScreen('full_frame', {
     device, screen: dimensions, fontFamily: 'sans-serif', baseBodyFontPx: 16,

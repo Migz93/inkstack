@@ -125,14 +125,14 @@ export function recordImageCost(connectionId: string, month: string, microUsd: n
   `).run(microUsd, connectionId, month);
 }
 
-export function recordPreparationError(key: ImageKey, error: string) {
+export function recordPreparationError(key: ImageKey, error: string, credentialRevision?: string) {
   getDb().prepare(`
     INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, error)
     VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, @error)
     ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE
       SET error = excluded.error, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP
-      WHERE ai_image_attempts.attempted = 0
-  `).run({ ...key, error });
+      WHERE ai_image_attempts.attempted = 0 AND (rejected_credential IS NULL OR rejected_credential <> @credentialRevision)
+  `).run({ ...key, error, credentialRevision: credentialRevision ?? null });
 }
 
 export function finishImage(key: ImageKey, result: Buffer | string, archive?: { connectionId: string; retentionDays: number }) {
