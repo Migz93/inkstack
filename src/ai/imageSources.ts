@@ -114,7 +114,8 @@ function contextData(id: string, category: 'calendar' | 'weather', dependencies:
     return cached.pending.then(() => Date.now() - cached.lastSuccess <= staleLimit ? cached.data : null);
   }
   if (!previous && contextCache.size >= 128) contextCache.delete(contextCache.keys().next().value!);
-  const request = waitForProvider(fetchProviderData(source), AbortSignal.timeout(contextTimeoutMs));
+  const signal = AbortSignal.timeout(contextTimeoutMs);
+  const request = waitForProvider(fetchProviderData(source, { signal }), signal);
   const entry: CachedContext = {
     source,
     expires: now + 300_000,

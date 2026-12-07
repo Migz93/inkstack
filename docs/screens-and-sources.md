@@ -134,6 +134,10 @@ quotes. If no rate is available, Inkstack shows USD until it can convert it.
 In **Sources**, pick one of the image providers below. Assign the finished
 source to a screen on an enabled device to start its schedule.
 
+When you add your first AI connection from the source editor, Inkstack opens
+AI Generation in a new tab and keeps your draft open. Return to the editor
+after saving the connection. Use **Refresh connections** if it has yet to appear.
+
 - **AI Artwork** creates artwork from its enabled prompts. Edit the starter
   prompts or add your own.
 - **AI Photo Remix** uses one PNG, JPEG or WebP from a selected image source as

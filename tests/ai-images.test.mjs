@@ -90,13 +90,14 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const fixture = path.join(root, 'test_context');
   await mkdir(fixture);
   await writeFile(path.join(fixture, 'test_context.js'), `
-    export async function fetchData(config) {
+    export async function fetchData(config, _name, _id, signal) {
       if (config.imageDataUrl) {
         if (config.trackReads) globalThis.inkstackFixturePhotoRead?.();
         if (globalThis.inkstackFixturePhotoFails) throw new Error('Fixture photo share unavailable');
         return { imageDataUrl: config.imageDataUrl };
       }
       if (config.holdWeather) await globalThis.inkstackFixtureHoldWeather?.();
+      if (config.holdCalendar) await globalThis.inkstackFixtureHoldCalendar(signal);
       if (config.calendar && globalThis.inkstackFixtureCalendarFails) throw new Error('Fixture feed unavailable');
       return config.calendar ? [{ title: "Alex's birthday", start: "${fixtureDay}",
         end: "2026-12-07", allDay: true, uid: "birthday" },
@@ -384,8 +385,28 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(listAiConnections()[0].estimatedCostUsd, 0.074184, 'changing display currency preserves stored USD costs');
   assert.equal(catalogRequests.mock.calls.filter(call => call.arguments[0].includes('eurofxref-daily.xml')).length, 1);
   await page.getByRole('link', { name: 'Sources', exact: true }).click();
+  const connectionsUrl = '**/api/ai-generation/connections';
+  let connectionLoads = 0;
+  const connectionRoute = route => {
+    connectionLoads++;
+    return connectionLoads === 1
+      ? route.fulfill({ status: 503, json: { error: 'Fixture connection list unavailable' } })
+      : route.fulfill({ json: [] });
+  };
+  await page.route(connectionsUrl, connectionRoute);
   await page.getByRole('button', { name: 'Add Source', exact: true }).click();
   await page.getByLabel('Provider Type').selectOption('ai_photo_remix');
+  await page.getByText('Fixture connection list unavailable').waitFor();
+  await page.getByLabel('Source Name').fill('Remix from browser');
+  await page.getByRole('button', { name: 'Retry loading connections' }).click();
+  const addConnection = page.getByRole('link', { name: /Add an AI connection/ });
+  const [connectionTab] = await Promise.all([page.waitForEvent('popup'), addConnection.click()]);
+  await page.unroute(connectionsUrl, connectionRoute);
+  await connectionTab.getByRole('heading', { name: 'AI Generation', exact: true }).waitFor();
+  await connectionTab.close();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('option', { name: 'OpenAI fixture', exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await page.getByLabel('Source Name').inputValue(), 'Remix from browser');
   await page.getByLabel('Prompt 1', { exact: true }).waitFor();
   assert.match(await page.getByLabel('Prompt 1', { exact: true }).inputValue(), /hand-painted/);
   const movedPrompt = await page.getByLabel('Prompt 3', { exact: true }).inputValue();
@@ -466,9 +487,11 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
     assert.equal(photoReads, 1);
     assert.equal(await retry(false), undefined);
     assert.equal(photoReads, 1, 'a recent failure delays the scheduled retry');
-    db.prepare("UPDATE ai_image_attempts SET updated_at = datetime('now', '-2 minutes') WHERE source_id = ?").run(retryRemix.id);
+    db.prepare("UPDATE ai_image_attempts SET rejected_credential = 'old-key-revision' WHERE source_id = ?").run(retryRemix.id);
     assert.equal(await retry(false), undefined);
-    assert.equal(photoReads, 2, 'scheduled preparation retries when the delay expires');
+    assert.equal(photoReads, 2, 'a replaced key can retry a rejected attempt');
+    assert.equal(await retry(false), undefined);
+    assert.equal(photoReads, 2, 'a photo read failure with the new key delays the next scheduled retry');
     assert.equal(requests.mock.callCount(), 5, 'a failed photo read never contacts OpenAI');
     delete globalThis.inkstackFixturePhotoFails;
     assert.match((await retry(true)).imageDataUrl, /^data:image\/png;base64,/);
@@ -793,6 +816,48 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
 
 
   const providerConnection = saveAiConnection({ ...connectionConfig, name: 'Provider edge cases', monthlyLimit: 10 });
+  const assignmentDevice = createDevice({ name: 'Assignment query failure fixture' });
+  const assignmentConnection = saveAiConnection({ ...connectionConfig, name: 'Assignment query fixture' });
+  for (let index = 0; index < 2; index++) {
+    const art = artwork('Assignment artwork ' + index, assignmentConnection.id, 'Draw today.');
+    const screen = createScreen({ name: 'Assignment screen ' + index, deviceId: assignmentDevice.id,
+      templateId: 'full_frame', width: 40, height: 60 });
+    setScreenSourceLinks(screen.id, [{ slotId: 'image', sourceId: art.id }]);
+  }
+  updateDevice(schedulerDevice.id, { enabled: false });
+  const reader = getDb();
+  const prepare = reader.prepare.bind(reader);
+  let failAssignment = true;
+  const assignmentQuery = t.mock.method(reader, 'prepare', sql => {
+    if (failAssignment && sql.includes('screen_source_links AS links')) {
+      failAssignment = false;
+      throw new Error('Fixture assignment read failed');
+    }
+    return prepare(sql);
+  });
+  const providerStarted = Promise.withResolvers();
+  const releaseProvider = Promise.withResolvers();
+  holdImage = releaseProvider.promise;
+  imageStarted = providerStarted.resolve;
+  try {
+    startImageScheduler();
+    let settled = false;
+    const poll = waitForImageScheduler().then(() => { settled = true; });
+    await providerStarted.promise;
+    await setImmediate();
+    assert.equal(settled, false, 'the poll stays active until surviving workers finish');
+    releaseProvider.resolve();
+    await poll;
+  } finally {
+    releaseProvider.resolve();
+    stopImageScheduler();
+    await waitForImageScheduler();
+    assignmentQuery.mock.restore();
+    holdImage = undefined;
+    imageStarted = undefined;
+    updateDevice(assignmentDevice.id, { enabled: false });
+    updateDevice(schedulerDevice.id, { enabled: true });
+  }
   const handoff = { ...retryRemix.config, connectionId: providerConnection.id, prompts: [{ text: 'Restyle the fixture.', enabled: true }] };
   editPrompt = handoff.prompts[0].text;
   const blueReference = createSource({ name: 'Blue reference', providerId: 'test_context', category: 'image',
@@ -919,32 +984,36 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   assert.equal(previousPromptIndex({ ...layoutHistory, window: 'fixture-next:match_screen', requestedAt: tomorrow.getTime() }), 1);
 
   const timeoutConnection = saveAiConnection({ ...connectionConfig, name: 'Context timeout fixture' });
-  const stuckWeather = createSource({ name: 'Unresponsive weather', providerId: 'test_context', category: 'weather',
-    config: { holdWeather: true } });
-  const timeoutArtwork = artwork('Artwork with slow context', timeoutConnection.id, 'Draw in {{weather.condition}}.',
-    { weatherSourceId: stuckWeather.id });
-  const weatherRequested = Promise.withResolvers();
-  const releaseStuckWeather = Promise.withResolvers();
+  const stuckCalendar = createSource({ name: 'Unresponsive calendar', providerId: 'test_context', category: 'calendar',
+    config: { calendar: true, holdCalendar: true } });
+  const timeoutArtwork = artwork('Artwork with slow context', timeoutConnection.id, 'Draw in {{calendar.title}}.',
+    { calendarSourceId: stuckCalendar.id });
+  const calendarRequested = Promise.withResolvers();
+  const calendarCancelled = Promise.withResolvers();
   const contextDeadline = new AbortController();
   const originalTimeout = AbortSignal.timeout;
   const timeouts = t.mock.method(AbortSignal, 'timeout', delay =>
     delay === 30_000 ? contextDeadline.signal : originalTimeout(delay));
-  globalThis.inkstackFixtureHoldWeather = () => {
-    weatherRequested.resolve();
-    return releaseStuckWeather.promise;
+  globalThis.inkstackFixtureHoldCalendar = signal => {
+    calendarRequested.resolve(signal);
+    return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => {
+      calendarCancelled.resolve(signal.reason);
+      reject(signal.reason);
+    }, { once: true }));
   };
   const beforeTimeout = requests.mock.callCount();
   try {
     const pending = resolve(timeoutArtwork, today, true);
-    await weatherRequested.promise;
+    assert.equal(await calendarRequested.promise, contextDeadline.signal);
     contextDeadline.abort(new DOMException('Context deadline elapsed', 'TimeoutError'));
+    assert.equal(await calendarCancelled.promise, contextDeadline.signal.reason);
     assert.match((await pending).imageDataUrl, /^data:image\/png;base64,/);
     assert.equal(requests.mock.callCount(), beforeTimeout + 1);
     assert.equal(JSON.parse(requests.mock.calls[beforeTimeout].arguments[1].body).prompt, 'Draw in unavailable.');
   } finally {
-    releaseStuckWeather.resolve();
+    contextDeadline.abort();
     timeouts.mock.restore();
-    delete globalThis.inkstackFixtureHoldWeather;
+    delete globalThis.inkstackFixtureHoldCalendar;
   }
 
   const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };

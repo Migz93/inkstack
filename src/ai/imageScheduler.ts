@@ -1,5 +1,5 @@
 import { getEnabledDevices } from '../db/repos/devicesRepo.js';
-import { getScreenById, getScreensByDeviceId, getSourceLinksBySlot } from '../db/repos/screensRepo.js';
+import { getEnabledScreenAssignments, getScreenById, getScreensByDeviceId, getSourceLinksBySlot } from '../db/repos/screensRepo.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
 import { getTemplatePlugin } from '../plugins/registry.js';
@@ -28,12 +28,15 @@ export interface ImagePreparationFailure {
   message: string;
 }
 
-function compositeSources(screen: Screen) {
+function imageSlots(screen: Screen) {
   const template = getTemplatePlugin(screen.templateId);
-  if (!template?.enabled) return [];
-  return (template.manifest as TemplateManifest).slots.flatMap(slot => {
-    if (slot.category !== 'image' ||
-      (template.isBuiltIn && template.id === 'hub' && screen.templateSettings.imageEnabled === false)) return [];
+  if (!template?.enabled ||
+    (template.isBuiltIn && template.id === 'hub' && screen.templateSettings.imageEnabled === false)) return [];
+  return (template.manifest as TemplateManifest).slots.filter(slot => slot.category === 'image');
+}
+
+function compositeSources(screen: Screen) {
+  return imageSlots(screen).flatMap(slot => {
     return getSourceLinksBySlot(screen.id, slot.slotId).flatMap(link => {
       const source = getSourceById(link.sourceId);
       return source?.enabled && isCompositeSource(source) ? [{ slotId: slot.slotId, source }] : [];
@@ -75,13 +78,15 @@ export async function prepareManualScreenImages(screen: Screen, now: Date, shoul
 
 async function prepareConcurrently<T>(tasks: Iterable<T>, signal: AbortSignal, prepare: (task: T) => Promise<void>) {
   const queue = tasks[Symbol.iterator]();
-  await Promise.all(Array.from({ length: concurrentSources }, async () => {
+  const workers = await Promise.allSettled(Array.from({ length: concurrentSources }, async () => {
     while (!signal.aborted) {
       const next = queue.next();
       if (next.done) return;
       await prepare(next.value);
     }
   }));
+  const failure = workers.find(worker => worker.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 function pruneImageCache(day: string, now: number) {
@@ -109,11 +114,13 @@ async function prepareImages(signal: AbortSignal) {
     }
   }
   function isAssigned(sourceId: string, selection: PhotoSelectionRequest) {
-    return !signal.aborted && getEnabledDevices().some(device => getScreensByDeviceId(device.id).some(screen => {
+    if (signal.aborted) return false;
+    const source = getSourceById(sourceId);
+    return !!source?.enabled && isCompositeSource(source) && getEnabledScreenAssignments(sourceId).some(({ screen, slotId }) => {
       const current = workerSelection(screen, sourceId);
       return current.orientation === selection.orientation && current.mode === selection.mode &&
-        compositeSources(screen).some(entry => entry.source.id === sourceId);
-    }));
+        imageSlots(screen).some(slot => slot.slotId === slotId);
+    });
   }
   const upcoming: Array<{ sourceId: string; prepare: () => Promise<void> }> = [];
   function warn(sourceId: string) {

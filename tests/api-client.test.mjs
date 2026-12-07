@@ -56,9 +56,11 @@ test('a stalled generation status request ends at the polling deadline', { timeo
 });
 
 
-test('generation polls the same job after a transient status failure', async t => {
+test('generation keeps polling after a transient status failure and a wall-clock jump', async t => {
   let posts = 0;
   let reads = 0;
+  const wallClock = Date.now();
+  t.mock.method(Date, 'now', () => wallClock + (reads ? 60 * 60_000 : 0));
   globalThis.window = { setTimeout: callback => queueMicrotask(callback) };
   t.after(() => { delete globalThis.window; });
   t.mock.method(globalThis, 'fetch', async (url, { method } = {}) => {

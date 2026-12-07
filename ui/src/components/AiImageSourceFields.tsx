@@ -189,14 +189,29 @@ export function AiImageSourceFields({ providerId, sourceId, config, sources, pre
   const rotation = providerId === imageRotationId;
   const [connections, setConnections] = useState<AiConnection[]>();
   const [connectionError, setConnectionError] = useState('');
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [loadingConnections, setLoadingConnections] = useState(!rotation);
   useEffect(() => {
     if (rotation) return;
     const controller = new AbortController();
-    api.getAiConnections(controller.signal).then(setConnections, error => {
+    setLoadingConnections(true);
+    setConnectionError('');
+    void api.getAiConnections(controller.signal).then(list => {
+      if (!controller.signal.aborted) setConnections(list);
+    }, error => {
       if (!controller.signal.aborted) setConnectionError(error instanceof Error ? error.message : 'Could not load AI connections.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoadingConnections(false);
     });
     return () => controller.abort();
-  }, [rotation]);
+  }, [rotation, connectionAttempt]);
+
+  useEffect(() => {
+    if (rotation || connections?.length !== 0 || loadingConnections) return;
+    const refresh = () => setConnectionAttempt(attempt => attempt + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [rotation, connections, loadingConnections]);
 
   const images = sources.filter(source => source.category === 'image' && source.id !== sourceId);
   const calendars = sources.filter(source => source.category === 'calendar');
@@ -213,8 +228,13 @@ export function AiImageSourceFields({ providerId, sourceId, config, sources, pre
             {connectionId && !connections?.some(connection => connection.id === connectionId) &&
               <option value={connectionId}>Unavailable connection</option>}
           </select>
-          {connections?.length === 0 && <Link className="text-sm underline" to="/ai-generation">Add an AI connection</Link>}
+          {connections?.length === 0 && <Link className="text-sm underline" to="/ai-generation"
+            target="_blank" rel="noopener noreferrer">Add an AI connection (opens in a new tab)</Link>}
           {connectionError && <p role="alert" className="text-sm text-destructive">{connectionError}</p>}
+          {(connectionError || connections?.length === 0 || loadingConnections) && <Button type="button" size="sm" variant="outline"
+            disabled={loadingConnections} onClick={() => setConnectionAttempt(attempt => attempt + 1)}>
+            {loadingConnections ? 'Loading connections…' : connectionError ? 'Retry loading connections' : 'Refresh connections'}
+          </Button>}
         </Field>
         {providerId === aiRemixId && <Field id={prefix + 'reference'} label="Reference image source">
           <SourceSelect id={prefix + 'reference'} options={images} value={contextSource('imageSourceId')} required

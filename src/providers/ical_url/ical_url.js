@@ -3,10 +3,11 @@ import ICAL from 'ical.js';
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_OCCURRENCES = 200_000;
 
-export async function fetchData({ url }, instanceName) {
+export async function fetchData({ url }, instanceName, _instanceId, signal) {
+  const deadline = AbortSignal.timeout(30_000);
   const response = await fetch(url, {
     headers: { 'User-Agent': 'InkStack/1.0' },
-    signal: AbortSignal.timeout(30_000),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   });
   if (!response.ok) throw new Error('Calendar returned HTTP ' + response.status);
   return parseCalendar(await response.text(), instanceName);

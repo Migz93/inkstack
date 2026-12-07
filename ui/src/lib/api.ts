@@ -73,12 +73,12 @@ async function generate(path: string) {
   });
   if (!started.jobId) return;
   const statusPath = '/api/generate/jobs/' + encodeURIComponent(started.jobId);
-  const deadline = Date.now() + 15 * 60_000;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + 15 * 60_000;
+  while (performance.now() < deadline) {
     let job: { status: 'pending' | 'complete'; error?: string } | undefined;
     try {
       job = await withRequestTimeout(signal => fetchApi<typeof job>(statusPath, { cache: 'no-store', signal }),
-        Math.max(0, deadline - Date.now()));
+        Math.max(0, deadline - performance.now()));
     } catch (error) {
       if (error instanceof DOMException && error.name === 'TimeoutError') break;
       const transient = error instanceof TypeError ||
@@ -89,7 +89,7 @@ async function generate(path: string) {
       if (job.error) throw new Error(job.error);
       return;
     }
-    await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(2_000, deadline - Date.now()))));
+    await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(2_000, deadline - performance.now()))));
   }
   throw new Error('Generation is still running in the background. Check the screen again shortly.');
 }

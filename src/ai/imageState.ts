@@ -128,7 +128,7 @@ export function recordPreparationError(key: ImageKey, error: string) {
     INSERT INTO ai_image_attempts (root_id, source_id, orientation, window, is_event, requested_at, error)
     VALUES (@rootId, @sourceId, @orientation, @window, @isEvent, @requestedAt, @error)
     ON CONFLICT(root_id, source_id, orientation, window) DO UPDATE
-      SET error = excluded.error, updated_at = CURRENT_TIMESTAMP
+      SET error = excluded.error, rejected_credential = NULL, updated_at = CURRENT_TIMESTAMP
       WHERE ai_image_attempts.attempted = 0
   `).run({ ...key, error });
 }
