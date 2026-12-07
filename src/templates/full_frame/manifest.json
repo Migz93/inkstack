@@ -28,8 +28,9 @@
       "id": "imageFit",
       "label": "Image Fit",
       "type": "enum",
-      "default": "fill",
+      "default": "auto",
       "options": [
+        "auto",
         "fill",
         "fit"
       ],

@@ -1019,7 +1019,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
   const landscapePhoto = { imageDataUrl: asDataUrl(coloredPng(60, 40, [255, 0, 0])) };
   const smartFrame = await renderScreen('full_frame', {
     device, screen, fontFamily: 'sans-serif', baseBodyFontPx: 16,
-    templateSettings: { photoLayout: 'smart', imageFit: 'fill' },
+    templateSettings: { photoLayout: 'smart' },
     sourceDataBySlot: { image: { photos: [landscapePhoto], fit: 'contain' } },
   });
   const smartPixels = PNG.sync.read(smartFrame.imageBuffer);

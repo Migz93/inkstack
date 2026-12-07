@@ -306,7 +306,7 @@ test('Full Frame honors the chosen fit even when the source prefers contain', as
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const html = await readFile('src/templates/full_frame/full_frame.html', 'utf8');
-  for (const [imageFit, expected] of [['fill', 'cover'], ['fit', 'contain']]) {
+  for (const [imageFit, expected] of [['auto', 'contain'], ['fill', 'cover'], ['fit', 'contain']]) {
     const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
     const setup = `<script>
       window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: 'data:image/png;base64,AA==' }], fit: 'contain' } };
