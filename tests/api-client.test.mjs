@@ -41,9 +41,14 @@ test('a stalled generation status request ends at the polling deadline', { timeo
   let clock = 0;
   t.mock.method(performance, 'now', () => clock);
   const realSetTimeout = globalThis.setTimeout;
+  const totalDeadline = 15 * 60_000;
+  const requestTimeouts = [];
   const deadline = t.mock.method(globalThis, 'setTimeout', (callback, timeout) => {
-    assert(timeout > 0 && timeout <= 10_000);
-    return realSetTimeout(() => { clock = 15 * 60_000; callback(); }, 0);
+    requestTimeouts.push(timeout);
+    return realSetTimeout(() => {
+      clock = clock === 0 ? totalDeadline - 5_000 : totalDeadline;
+      callback();
+    }, 0);
   });
   const fetch = t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
     if (url === '/auth/csrf-token') return Response.json({ token: 'fixture-token' });
@@ -55,8 +60,9 @@ test('a stalled generation status request ends at the polling deadline', { timeo
   globalThis.window = { setTimeout: callback => realSetTimeout(callback, 0) };
   t.after(() => { delete globalThis.window; });
   await assert.rejects(api.generateScreen('fixture'), /still running in the background/);
-  assert.equal(deadline.mock.callCount(), 1);
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.deepEqual(requestTimeouts, [10_000, 5_000]);
+  assert.equal(deadline.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 4);
 });
 
 

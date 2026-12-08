@@ -1208,7 +1208,7 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       { cadence: { unit: 'hour', interval: 1 } });
     const boundaryDevice = createDevice({ name: 'Queued render boundary' });
     const boundaryScreen = createScreen({ name: 'Queued render boundary', deviceId: boundaryDevice.id,
-      templateId: 'full_frame', width: 40, height: 60 });
+      templateId: 'full_frame', width: 40, height: 60, einkProcessingEnabled: false });
     setScreenSourceLinks(boundaryScreen.id, [{ slotId: 'image', sourceId: cachedArt.id }]);
     const beforeHour = new Date('2026-12-07T12:59:59Z');
     assert((await resolve(cachedArt, beforeHour, true))?.imageDataUrl);
@@ -1252,8 +1252,16 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
           holdImage = undefined;
         }
       }
-      await generateAcrossBoundary(boundaryScreen.id);
+      generatedPng = blueEvent;
+      try {
+        await generateAcrossBoundary(boundaryScreen.id);
+      } finally {
+        generatedPng = green;
+      }
       assert.equal(requests.mock.callCount(), dispatchesBeforeRender + 1);
+      const frameOutput = path.join(config, 'output', boundaryDevice.id, boundaryScreen.id + '.png');
+      const framePng = PNG.sync.read(await readFile(frameOutput));
+      assert.deepEqual([...framePng.data.subarray(0, 3)], [0, 0, 255], 'Full Frame publishes the newly paid PNG');
 
       const hubRemix = createSource({ name: 'Hub boundary remix', providerId: 'ai_photo_remix', category: 'image',
         config: { ...handoff, connectionId: boundaryConnection.id, imageSourceId: base.id,
