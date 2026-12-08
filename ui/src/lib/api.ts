@@ -1,6 +1,8 @@
 import type { TemplateManifest } from '../../../src/types/pluginManifests';
 import type { CalendarFeedColour } from '../../../src/types/calendarFeedColours';
 
+import type { AiConnection, AiCostCurrency, AiCostDisplay, OpenAiPriceCatalog } from '../../../src/types/aiImages';
+
 const API_BASE = '';
 
 export class ApiError extends Error {
@@ -63,6 +65,32 @@ async function withRequestTimeout<T>(request: (signal: AbortSignal) => Promise<T
     clearTimeout(timer);
     parent?.removeEventListener('abort', cancel);
   }
+}
+
+async function generate(path: string) {
+  const started = await fetchApi<{ jobId?: string }>(path, {
+    method: 'POST', headers: { Prefer: 'respond-async' },
+  });
+  if (!started.jobId) return;
+  const statusPath = '/api/generate/jobs/' + encodeURIComponent(started.jobId);
+  const deadline = performance.now() + 15 * 60_000;
+  while (performance.now() < deadline) {
+    let job: { status: 'pending' | 'complete'; error?: string } | undefined;
+    try {
+      job = await withRequestTimeout(signal => fetchApi<typeof job>(statusPath, { cache: 'no-store', signal }),
+        Math.max(0, Math.min(10_000, deadline - performance.now())));
+    } catch (error) {
+      const transient = (error instanceof DOMException && error.name === 'TimeoutError') || error instanceof TypeError ||
+        (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500));
+      if (!transient) throw error;
+    }
+    if (job?.status === 'complete') {
+      if (job.error) throw new Error(job.error);
+      return;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(2_000, deadline - performance.now()))));
+  }
+  throw new Error('Generation is still running in the background. Check the screen again shortly.');
 }
 
 export const api = {
@@ -160,6 +188,24 @@ export const api = {
   regenerateToken: (id: string) =>
     fetchApi<{ publicToken: string }>(`/api/screens/${id}/regenerate-token`, { method: 'POST' }),
 
+  // AI Generation
+  getAiConnections: (signal?: AbortSignal) => fetchApi<AiConnection[]>('/api/ai-generation/connections', { signal }),
+  getAiCostDisplay: (signal?: AbortSignal) => fetchApi<AiCostDisplay>('/api/ai-generation/cost-display', { signal }),
+  setAiCostCurrency: (currency: AiCostCurrency) => fetchApi<AiCostDisplay>('/api/ai-generation/cost-display', {
+    method: 'PUT', body: JSON.stringify({ currency }),
+  }),
+  getOpenAiPrices: (signal?: AbortSignal) => fetchApi<OpenAiPriceCatalog>('/api/ai-generation/openai/prices', { signal }),
+  getOpenAiModels: (apiKey: string, connectionId?: string, signal?: AbortSignal) =>
+    fetchApi<string[]>('/api/ai-generation/openai/models', {
+      method: 'POST', body: JSON.stringify({ apiKey, connectionId }), signal,
+    }),
+  saveAiConnection: (input: Omit<AiConnection, 'id' | 'requestsThisMonth' | 'estimatedCostUsd' | 'costedRequestsThisMonth'> & { apiKey: string }, id?: string) =>
+    fetchApi<AiConnection>('/api/ai-generation/connections' + (id ? '/' + id : ''), {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(input),
+    }),
+  deleteAiConnection: (id: string) =>
+    fetchApi<{ success: boolean }>('/api/ai-generation/connections/' + id, { method: 'DELETE' }),
+
   // Sources
   browseSmbFolders: (config: Record<string, unknown>, sourceId?: string) =>
     fetchApi<{ folders: string[] }>('/api/sources/smb/folders', {
@@ -185,11 +231,9 @@ export const api = {
     fetchApi<{ success: boolean }>(`/api/sources/${id}`, { method: 'DELETE' }),
 
   // Generation
-  generateDevice: (id: string) =>
-    fetchApi<{ success: boolean }>(`/api/generate/device/${id}`, { method: 'POST' }),
-  generateAll: () => fetchApi<{ success: boolean }>('/api/generate/all', { method: 'POST' }),
-  generateScreen: (id: string) =>
-    fetchApi<{ success: boolean }>(`/api/generate/screen/${id}`, { method: 'POST' }),
+  generateDevice: (id: string) => generate(`/api/generate/device/${id}`),
+  generateAll: () => generate('/api/generate/all'),
+  generateScreen: (id: string) => generate(`/api/generate/screen/${id}`),
 
   // History
   getDeviceHistoryTimeline: (id: string, page: number, signal?: AbortSignal) =>
@@ -260,6 +304,7 @@ export interface Screen {
 }
 
 export interface Source {
+  aiAttempt?: { error: string | null; ready: 0 | 1 | null };
   id: string;
   name: string;
   providerId: string;

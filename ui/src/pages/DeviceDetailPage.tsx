@@ -147,7 +147,15 @@ function DeviceDetail({ id }: { id: string }) {
                 </p> : <div className="grid gap-4 lg:grid-cols-2">
                   {screens.map(screen => (
                     <Card key={screen.id} id={`screen-${screen.id}`} className="scroll-mt-20 space-y-3 p-3 target:ring-2 target:ring-ring">
-                      <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
+                      <div className="relative">
+                        <ScreenImagePreview screen={screen} onLinkChanged={updateScreenLink} />
+                        {(working === screen.id || working === 'all') && (
+                          <div role="status" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 rounded-b-lg border bg-background/95 p-2 text-sm">
+                            <RefreshCw size={15} aria-hidden className="motion-safe:animate-spin" />
+                            Generating image…
+                          </div>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-3 px-1">
                         <div className="min-w-0 flex-1 basis-28">
                           <h3 className="max-w-full text-base font-semibold">

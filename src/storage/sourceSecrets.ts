@@ -19,6 +19,7 @@ type SourceRow = { id: string; provider_id: string; config_json: string };
 
 export class SourceCredentialError extends Error {}
 export class HardwareWifiCredentialError extends Error {}
+export class AiCredentialError extends Error {}
 
 export function secretFields(providerId: string): string[] {
   return getProviderManifest(providerId)?.fields.filter(field => field.type === 'secret').map(field => field.id) ?? [];
@@ -72,7 +73,7 @@ function ensureDatabaseKey(): Buffer {
   return getDb().transaction(() => {
     const existing = readDatabaseKey();
     if (existing) return existing;
-    if (hasEncryptedCredentials(storedSources()) || hasEncryptedHardwareWifiPassword()) {
+    if (hasEncryptedCredentials(storedSources()) || hasEncryptedHardwareWifiPassword() || hasAiCredentials()) {
       throw new Error('Missing credentials key');
     }
     return storeKey(randomBytes(32));
@@ -123,6 +124,34 @@ function decryptCredential(source: SourceConfig, field: string, value: unknown, 
 function encryptCredential(source: SourceConfig, field: string, value: string, key: Buffer): Envelope {
   const version = isSmbPassword(source, field) ? 1 : 2;
   return sealEnvelope(value, key, associatedData(source, field, version), version);
+}
+
+function hasAiCredentials(): boolean {
+  const db = getDb();
+  const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ai_connections'").get();
+  return !!table && !!db.prepare('SELECT 1 FROM ai_connections LIMIT 1').get();
+}
+
+function aiCredentialScope(id: string) {
+  return Buffer.from(JSON.stringify(['ai_connections', id, 'api_key']));
+}
+
+export function sealAiApiKey(id: string, apiKey: string) {
+  try {
+    return sealEnvelope(apiKey, ensureDatabaseKey(), aiCredentialScope(id), 2);
+  } catch {
+    throw new AiCredentialError('Could not save the AI API key. Restore the database with its credentials key and retry.');
+  }
+}
+
+export function openAiApiKey(id: string, value: unknown) {
+  try {
+    const key = readDatabaseKey();
+    if (!key || !isEnvelope(value) || value.version !== 2) throw new Error('Invalid AI credential');
+    return openEnvelope(value, key, aiCredentialScope(id));
+  } catch {
+    throw new AiCredentialError('Could not open the saved AI API key.');
+  }
 }
 
 function hasEncryptedHardwareWifiPassword(): boolean {
@@ -232,7 +261,7 @@ export function upgradeSourceCredentials(): void {
       const fields = secretFields(source.providerId).filter(field =>
         !isSmbPassword(source, field) && typeof source.config[field] === 'string');
       if (!fields.length) continue;
-      if (!key && hasEncryptedHardwareWifiPassword()) {
+      if (!key && (hasEncryptedHardwareWifiPassword() || hasAiCredentials())) {
         console.warn('The database credentials key is missing. Restore it from a backup.');
         return;
       }

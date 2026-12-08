@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Full Frame</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: white; overflow: hidden; }
+    main { display: grid; width: 100%; height: 100%; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+    main.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    main.contain img { object-fit: contain; }
+    img { width: 100%; height: 100%; object-fit: cover; }
+    @media (max-aspect-ratio: 1/1) {
+      main.pair { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main id="photos"></main>
+  <script>
+    const data = window.__INKSTACK_DATA__?.image;
+    const photos = Array.isArray(data?.photos) ? data.photos : data ? [data] : [];
+    const matchScreen = window.__INKSTACK_SETTINGS__?.photoLayout === 'match_screen';
+    const images = photos.map(photo => photo.imageDataUrl).filter(Boolean);
+    if (!matchScreen) images.splice(2);
+    if (!images.length) throw new Error('No displayable image');
+    const frame = document.getElementById('photos');
+    const imageFit = window.__INKSTACK_SETTINGS__?.imageFit ?? 'auto';
+    const screenShape = Math.sign(innerWidth - innerHeight);
+    const matchesScreen = image => image.naturalWidth > 0 && image.naturalHeight > 0 &&
+      Math.sign(image.naturalWidth - image.naturalHeight) === screenShape;
+    function updateLayout(count) {
+      frame.classList.toggle('pair', count === 2);
+      const photo = frame.firstElementChild;
+      const offOrientation = photo?.naturalWidth > 0 && !matchesScreen(photo);
+      const smartFallback = !matchScreen && count === 1 &&
+        (data?.fit === 'contain' || images.length > count || offOrientation);
+      frame.classList.toggle('contain', imageFit === 'fit' || (imageFit === 'auto' && smartFallback));
+    }
+    updateLayout(images.length);
+    window.addEventListener('inkstack:layout-ready', () => {
+      if (matchScreen) {
+        const match = Array.from(frame.querySelectorAll('img')).find(matchesScreen);
+        if (!match) throw new Error('No photos match this screen orientation');
+        frame.replaceChildren(match);
+      }
+      const count = frame.childElementCount;
+      if (!count) throw new Error('No displayable image');
+      updateLayout(count);
+    }, { once: true });
+    for (const source of images) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = source;
+      frame.append(image);
+    }
+  </script>
+</body>
+</html>

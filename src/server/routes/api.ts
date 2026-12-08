@@ -1,6 +1,10 @@
 import cron from 'node-cron';
 import { rateLimit } from 'express-rate-limit';
 import { csrfSynchronisedProtection } from '../../auth/csrf.js';
+import { aiGenerationRouter } from './aiGeneration.js';
+import { imageSourceDependents, validateImageSource } from '../../ai/sourceValidation.js';
+import { hasActiveImageRequest, recentImageAttempt } from '../../ai/imageState.js';
+import { aiArtworkId, aiRemixId } from '../../types/aiImages.js';
 import { hardwareAdminRouter } from './hardware.js';
 import { getHardwareSetupDefaults, setupDefaultsInput, updateHardwareSetupDefaults } from '../../hardware/setupDefaults.js';
 import { z } from 'zod';
@@ -40,6 +44,7 @@ import {
 import { getRunsByDeviceId, getLatestRunByDeviceId, getDeviceRunPage } from '../../db/repos/runsRepo.js';
 import { getDeviceHistoryTimeline } from '../../db/repos/deviceHistoryRepo.js';
 import { getSettings, updateSettings } from '../../db/repos/settingsRepo.js';
+import { enqueueManualJob, getManualJob } from '../../generation/manualJobs.js';
 import { generateDevice, withDeviceQueue } from '../../generation/generateDevice.js';
 import { listSmbFolders, testProviderConnection } from '../../generation/providersRunner.js';
 import type { Run, Source } from '../../types.js';
@@ -83,6 +88,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 
 apiRouter.use(requireAuth, csrfSynchronisedProtection);
 apiRouter.use('/hardware', hardwareAdminRouter);
+apiRouter.use('/ai-generation', aiGenerationRouter);
 
 const cronExpression = z.string().trim().refine(value => cron.validate(value), 'Enter a valid cron schedule');
 const label = z.string().trim().min(1);
@@ -381,8 +387,11 @@ apiRouter.post('/screens/:id/regenerate-token', (req, res) => {
 
 // ============ Sources ============
 
-function publicSource(source: Source): Source {
-  return { ...source, config: redactSourceConfig(source) };
+function publicSource(source: Source) {
+  const aiSource = getProviderPlugin(source.providerId)?.isBuiltIn &&
+    (source.providerId === aiArtworkId || source.providerId === aiRemixId);
+  const attempt = aiSource ? recentImageAttempt(source.id) : undefined;
+  return { ...source, config: redactSourceConfig(source), ...(attempt ? { aiAttempt: attempt } : {}) };
 }
 
 function sourceConfig(config: Record<string, unknown>, existing: Source | null) {
@@ -489,8 +498,10 @@ apiRouter.post('/sources', (req, res) => {
   }
   const resolved = resolveProviderConfig(manifest, input.data.config ?? {});
   if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+  const validated = validateImageSource(manifest.id, resolved.config);
+  if ('error' in validated) return res.status(400).json({ error: validated.error });
   try {
-    res.status(201).json(publicSource(createSource({ ...input.data, config: resolved.config, category: manifest.category })));
+    res.status(201).json(publicSource(createSource({ ...input.data, config: validated.config, category: manifest.category })));
   } catch (error) {
     if (!(error instanceof SourceCredentialError)) throw error;
     res.status(400).json({ error: error.message });
@@ -512,7 +523,9 @@ apiRouter.put('/sources/:id', (req, res) => {
     try {
       const resolved = resolveProviderConfig(manifest, sourceConfig(update.config, existing));
       if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-      update.config = resolved.config;
+      const validated = validateImageSource(manifest.id, resolved.config, existing.id);
+      if ('error' in validated) return res.status(400).json({ error: validated.error });
+      update.config = validated.config;
     } catch (error) {
       return res.status(400).json({ error: error instanceof Error ? error.message : 'Could not read source settings' });
     }
@@ -528,6 +541,12 @@ apiRouter.put('/sources/:id', (req, res) => {
 });
 
 apiRouter.delete('/sources/:id', (req, res) => {
+  if (imageSourceDependents(req.params.id).length) {
+    return res.status(409).json({ error: 'Change or remove the image sources that depend on this source first' });
+  }
+  if (hasActiveImageRequest({ sourceId: req.params.id })) {
+    return res.status(409).json({ error: 'Wait for this source’s AI image request to finish before removing it' });
+  }
   const deleted = deleteSource(req.params.id);
 
   if (!deleted) {
@@ -539,8 +558,46 @@ apiRouter.delete('/sources/:id', (req, res) => {
 
 // ============ Generation ============
 
+function prefersAsyncGeneration(header: string | undefined): boolean {
+  if (!header) return false;
+  let start = 0;
+  let quoted = false;
+  const isAsyncPreference = (end: number) =>
+    header.slice(start, end).split(';', 1)[0].trim().toLowerCase() === 'respond-async';
+  for (let index = 0; index < header.length; index++) {
+    const character = header[index];
+    if (quoted && character === '\\') {
+      index++;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === ',') {
+      if (isAsyncPreference(index)) return true;
+      start = index + 1;
+    }
+  }
+  return !quoted && isAsyncPreference(header.length);
+}
+
+function respondToManualGeneration(req: Request, res: Response, key: string, action: () => Promise<string | undefined>) {
+  if (!prefersAsyncGeneration(req.get('Prefer'))) return false;
+  const jobId = enqueueManualJob(key, action);
+  if (!jobId) res.status(429).json({ error: 'Too many generation jobs are running. Try again shortly.' });
+  else res.set('Preference-Applied', 'respond-async').status(202).json({ jobId });
+  return true;
+}
+
+apiRouter.get<{ id: string }>('/generate/jobs/:id', adminReadLimit, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const job = getManualJob(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Generation status has expired. Check the screen or try again.' });
+  res.json(job);
+});
+
 apiRouter.post('/generate/device/:id', async (req, res) => {
-  const result = await generateDevice(req.params.id);
+  const id = req.params.id;
+  if (respondToManualGeneration(req, res, 'device:' + id, async () =>
+    (await generateDevice(id, undefined, { prepareAi: true })).error)) return;
+  const result = await generateDevice(id);
 
   if (result.success) {
     res.json({ success: true });
@@ -550,6 +607,10 @@ apiRouter.post('/generate/device/:id', async (req, res) => {
 });
 
 apiRouter.post('/generate/all', async (req, res) => {
+  if (respondToManualGeneration(req, res, 'all', async () => {
+    const failures = await generateAllDevices(true);
+    return failures.map(failure => failure.name + ': ' + failure.error).join('; ') || undefined;
+  })) return;
   const failures = await generateAllDevices();
   if (failures.length) {
     return res.status(422).json({
@@ -567,6 +628,8 @@ apiRouter.post('/generate/screen/:id', async (req, res) => {
     return;
   }
 
+  if (respondToManualGeneration(req, res, 'screen:' + screen.id, async () =>
+    (await generateDevice(screen.deviceId, screen.id, { prepareAi: true })).error)) return;
   const result = await generateDevice(screen.deviceId, screen.id);
 
   if (result.success) {

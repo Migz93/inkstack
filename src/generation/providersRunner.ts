@@ -8,9 +8,9 @@ import { openSourceConfig } from '../storage/sourceSecrets.js';
 const providerModules = new Map<string, ProviderModule>();
 
 interface ProviderModule {
-  fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string) => Promise<ProviderData>;
+  fetchData: (config: Record<string, unknown>, instanceName: string, instanceId: string, signal?: AbortSignal) => Promise<ProviderData>;
   selectPhotos?: (config: Record<string, unknown>, instanceName: string, instanceId: string,
-    selection: PhotoSelectionRequest) => Promise<ImageSelectionData>;
+    selection: PhotoSelectionRequest, signal?: AbortSignal) => Promise<ImageSelectionData>;
   listFolders?: (config: Record<string, unknown>) => Promise<string[]>;
   testConnection?: (config: Record<string, unknown>) => Promise<number | null>;
   fetchForecast?: (config: Record<string, unknown>) => Promise<WeatherData>;
@@ -54,9 +54,11 @@ async function loadProviderModule(providerId: string): Promise<ProviderModule | 
 
 export async function fetchProviderData(
   source: Source,
-  { forecast = false, photoSelection }: { forecast?: boolean; photoSelection?: PhotoSelectionRequest } = {},
+  { forecast = false, photoSelection, signal }: { forecast?: boolean; photoSelection?: PhotoSelectionRequest; signal?: AbortSignal } = {},
 ): Promise<ProviderData | null> {
+  signal?.throwIfAborted();
   const module = await loadProviderModule(source.providerId);
+  signal?.throwIfAborted();
   if (!module) {
     return null;
   }
@@ -68,9 +70,9 @@ export async function fetchProviderData(
   if ('error' in resolved) throw new Error(resolved.error);
   if (forecast) return module.fetchForecast ? module.fetchForecast(resolved.config) : null;
   if (photoSelection && module.selectPhotos) {
-    return module.selectPhotos(resolved.config, source.name, source.id, photoSelection);
+    return module.selectPhotos(resolved.config, source.name, source.id, photoSelection, signal);
   }
-  return module.fetchData(resolved.config, source.name, source.id);
+  return module.fetchData(resolved.config, source.name, source.id, signal);
 }
 
 export async function testProviderConnection(providerId: string, config: Record<string, unknown>): Promise<number | null> {

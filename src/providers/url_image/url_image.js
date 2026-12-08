@@ -4,12 +4,13 @@
 const VALID_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
-export async function fetchData(config, instanceName) {
+export async function fetchData(config, instanceName, _instanceId, signal) {
   const { url } = config;
 
+  const deadline = AbortSignal.timeout(30_000);
   const response = await fetch(url, {
     headers: { 'User-Agent': 'InkStack/1.0' },
-    signal: AbortSignal.timeout(30000),
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   });
 
   if (!response.ok) {

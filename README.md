@@ -15,6 +15,8 @@ Build screens from reusable sources, render them on demand or on a schedule, and
 
 - Builds Hub screens with a photo, weather and a clock
 - Combines iCal feeds into rolling or monthly Calendar screens
+- Shows photos or generated artwork in a Full Frame template with Smart layout
+- Mixes original photos, AI remixes and artwork with weighted rotation and calendar overrides
 - Generates PNGs sized and rotated for each display
 - Publishes the latest image at a replaceable URL
 - Pairs supported boards and assigns a screen to each physical output
