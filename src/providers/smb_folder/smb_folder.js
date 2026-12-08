@@ -42,7 +42,8 @@ function normalizeConfig(config) {
   return { server, share, folder, username, password, domain, extensions: [...PHOTO_TYPES.keys()] };
 }
 
-async function withShare(config, operation) {
+async function withShare(config, operation, signal) {
+  signal?.throwIfAborted();
   const settings = normalizeConfig(config);
   const child = spawn('/usr/bin/python3', ['-I', CLIENT], { stdio: ['pipe', 'pipe', 'ignore'] });
   const reader = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -50,8 +51,10 @@ async function withShare(config, operation) {
   const close = () => reader.close();
   child.on('error', close);
   child.stdin.on('error', close);
-  const deadline = setTimeout(() => child.kill('SIGKILL'), 60_000);
+  const cancel = () => child.kill('SIGKILL');
+  const deadline = setTimeout(cancel, 60_000);
   deadline.unref();
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
     child.stdin.write(JSON.stringify(settings) + '\n');
     const request = async (op, path, limit) => {
@@ -71,6 +74,7 @@ async function withShare(config, operation) {
     const location = JSON.stringify([settings.server.toLowerCase(), settings.share, settings.folder]);
     return await operation(request, location);
   } finally {
+    signal?.removeEventListener('abort', cancel);
     clearTimeout(deadline);
     reader.close();
     child.stdin.destroy();
@@ -138,15 +142,15 @@ export async function testConnection(config) {
   });
 }
 
-export async function fetchData(config, instanceName, instanceId) {
+export async function fetchData(config, instanceName, instanceId, signal) {
   return withShare(config, async (request, location) => {
     const paths = await listPhotos(request);
     const selected = nextPhotoPath(paths, config.rotationMode, JSON.stringify([instanceId || instanceName, location]));
     return downloadPhoto(request, selected, instanceName);
-  });
+  }, signal);
 }
 
-export async function selectPhotos(config, instanceName, instanceId, selection) {
+export async function selectPhotos(config, instanceName, instanceId, selection, signal) {
   return withShare(config, async (request, location) => {
     const candidates = await listPhotos(request);
     const instanceKey = instanceId || instanceName;
@@ -163,5 +167,5 @@ export async function selectPhotos(config, instanceName, instanceId, selection) 
       }
     }
     return paths.length === 2 && photos.length === 1 ? { photos, fit: 'contain' } : { photos, fit };
-  });
+  }, signal);
 }

@@ -32,7 +32,7 @@ async function embedImages(data: unknown): Promise<unknown> {
   return { ...image, imageDataUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') };
 }
 
-async function embedHubPhotoSelection(selection: ImageSelectionData) {
+async function embedPhotoSelection(selection: ImageSelectionData) {
   const photos = await Promise.all(selection.photos.map(photo => embedImages(photo).catch(() => undefined)));
   const available = photos.filter(Boolean);
   const fit = selection.photos.length > 1 && available.length === 1 ? 'contain' : selection.fit;
@@ -84,11 +84,14 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     return readFile(path.join(template.path, 'index.html'), 'utf8');
   });
   const isHub = template.isBuiltIn && templateId === 'hub';
+  const isFullFrame = template.isBuiltIn && templateId === 'full_frame';
+  const supportsPhotoSelection = isHub || isFullFrame;
+  const matchFullFrame = isFullFrame && model.templateSettings.photoLayout === 'match_screen';
   const sourceDataBySlot = Object.fromEntries(await Promise.all(
     Object.entries(model.sourceDataBySlot).map(async ([slot, data]) => {
       try {
-        if (isHub && slot === 'image' && data && !Array.isArray(data) && 'photos' in data) {
-          return [slot, await embedHubPhotoSelection(data)];
+        if (supportsPhotoSelection && slot === 'image' && data && !Array.isArray(data) && 'photos' in data) {
+          return [slot, await embedPhotoSelection(data)];
         }
         return [slot, await embedImages(data)];
       } catch (error) {
@@ -129,7 +132,7 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
     await page.goto(url, { waitUntil: template.isBuiltIn ? 'load' : 'networkidle', timeout: 15_000 });
 
     await page.addStyleTag({ content: '* { box-sizing: border-box; } html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-family); }' });
-    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, fontWeight, isHub }) => {
+    const renderedHubSlots = await page.evaluate(async ({ baseFont, fontFamily, fontBase64, fontWeight, isHub, isFullFrame }) => {
       const style = document.documentElement.style;
       if (fontBase64) {
         const font = new FontFace('Inkstack Custom Font', 'url(data:application/octet-stream;base64,' + fontBase64 + ')',
@@ -147,17 +150,22 @@ export async function renderScreen(templateId: string, model: RenderModel): Prom
         try {
           await image.decode();
         } catch (error) {
-          if (!isHub || image.dataset.hubSlot !== 'image') throw error;
+          if (!isFullFrame && (!isHub || image.dataset.hubSlot !== 'image')) throw error;
           image.remove();
         }
       }));
       window.dispatchEvent(new Event('inkstack:layout-ready'));
       return isHub ? Array.from(document.querySelectorAll<HTMLElement>('[data-hub-slot]'), item => item.dataset.hubSlot!) : [];
     }, {
-      baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub,
+      baseFont: model.baseBodyFontPx, fontFamily: model.fontFamily, fontBase64, fontWeight: font?.weight, isHub, isFullFrame,
     });
 
-    if (pageErrors.length) throw new Error('Template failed to render', { cause: pageErrors[0] });
+    if (pageErrors.length) {
+      const cause = pageErrors[0];
+      const noMatch = 'No photos match this screen orientation';
+      const missingMatch = matchFullFrame && (cause.message === noMatch || cause.message === 'No displayable image');
+      throw new Error(missingMatch ? noMatch : 'Template failed to render', { cause });
+    }
     const imageBuffer = await page.screenshot({ type: 'png', animations: 'disabled', timeout: 15_000 });
     return { imageBuffer, renderedHubSlots };
   } finally {

@@ -1,0 +1,8 @@
+{
+  "id": "ai_photo_remix",
+  "name": "AI Photo Remix",
+  "description": "Restyle a photo from another image source",
+  "version": "1.0.0",
+  "category": "image",
+  "fields": []
+}

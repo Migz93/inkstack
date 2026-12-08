@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
-  ChevronUp, Database, FlaskConical, KeyRound, LogOut, Menu, Monitor, Server, Settings, X,
+  ChevronUp, Database, FlaskConical, KeyRound, LogOut, Menu, Monitor, Server, Settings, Sparkles, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, NavLink } from 'react-router-dom';
@@ -21,6 +21,7 @@ interface LayoutProps {
 const navItems = [
   { path: '/devices', label: 'Devices', icon: Monitor },
   { path: '/sources', label: 'Sources', icon: Database },
+  { path: '/ai-generation', label: 'AI Generation', icon: Sparkles },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 

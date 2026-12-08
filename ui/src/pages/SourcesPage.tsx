@@ -1,3 +1,5 @@
+import { AiImageSourceFields, initialImageConfig } from '../components/AiImageSourceFields';
+import { compositeImageProviders } from '../../../src/types/aiImages';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -113,8 +115,9 @@ function SourceFields({ plugin, prefix, config, onChange, isEditing }: {
   );
 }
 
-function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
+function SourceEditor({ source, sources, plugins, onClose, onSaved, restoreFocus }: {
   source?: Source;
+  sources: Source[];
   plugins: ProviderPlugin[];
   onClose: () => void;
   restoreFocus: () => void;
@@ -242,8 +245,10 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                       <select id={providerIdField} value={providerId} required
                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                         onChange={event => {
+                          const selected = plugins.find(item => item.id === event.target.value);
                           setProviderId(event.target.value);
-                          changeConfig({});
+                          changeConfig(selected?.isBuiltIn && compositeImageProviders.includes(selected.id)
+                            ? initialImageConfig(selected.id) : {});
                         }}>
                         <option value="">Choose a provider</option>
                         {plugins.filter(item => item.enabled).map(item => (
@@ -253,8 +258,10 @@ function SourceEditor({ source, plugins, onClose, onSaved, restoreFocus }: {
                     )}
                   </div>
                 </div>
-                {plugin && <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={changeConfig}
-                  isEditing={Boolean(source)} />}
+                {plugin && (plugin.isBuiltIn && compositeImageProviders.includes(plugin.id) ?
+                  <AiImageSourceFields key={plugin.id} providerId={plugin.id} sourceId={source?.id} sources={sources}
+                    prefix={prefix} config={config} onChange={changeConfig} /> :
+                  <SourceFields plugin={plugin} prefix={prefix} config={config} onChange={changeConfig} isEditing={Boolean(source)} />)}
                 {plugin?.connectionTest && (
                   <div className="flex flex-wrap items-center gap-3">
                     <Button type="button" variant="outline" onClick={() => void testConnection()}>
@@ -461,7 +468,7 @@ export function SourcesPage() {
         </Button>
       </header>
 
-      {editor && <SourceEditor source={editor.source} plugins={plugins}
+      {editor && <SourceEditor source={editor.source} sources={sources} plugins={plugins}
         onClose={() => setEditor(null)} onSaved={loadData}
         restoreFocus={() => restoreFocus(editor.trigger)} />}
       {usage && <SourceUsageDialog source={usage.source} onClose={() => setUsage(null)}
@@ -544,6 +551,7 @@ export function SourcesPage() {
                     </button>
                   </h2>
                   <p className="max-w-full break-words text-sm text-muted-foreground">{providerNames.get(source.providerId) ?? source.providerId}</p>
+                  {source.aiAttempt?.error && <p className="max-w-full break-words text-sm text-destructive">Last AI attempt failed: {source.aiAttempt.error}</p>}
                   <p aria-live="polite" className="mt-1 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
                     {source.enabled ? 'Enabled' : 'Disabled'}
                   </p>

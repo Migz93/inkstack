@@ -61,6 +61,30 @@ and Inkstack applies the screen's rotation and e-paper palette settings.
 A device run can publish its successful screens when another screen fails.
 If Chromium disconnects, the next render starts a replacement browser.
 
+### AI image sources
+
+AI Artwork and AI Photo Remix reference a connection. Image Rotation references
+image sources and can use a calendar event to override the weighted choice.
+Settings validation checks source categories and prevents cycles. A source can
+receive a screen's photo selection request as it resolves other sources.
+
+A background scheduler prepares only sources reachable from screens on enabled
+devices with an enabled template. It uses the rotation's period when choosing a
+child and stores AI request attempts, cached PNGs and per-connection usage in
+SQLite. An immediate transaction reserves both the period and a monthly request
+before the API call. Scheduled renders can consume the saved image or an
+original fallback. A manual render reports an error if a required generated
+image is unavailable. Daily selection uses the app time zone. The usage allowance
+uses UTC months.
+
+Successful AI responses also enter an archive independent of the render cache.
+SQLite keeps a PNG until Inkstack can write it durably under
+`/config/ai-images/`. The display cache protects the PNG if the archive
+cannot accept it immediately. The scheduler retries transfers and writes.
+Inkstack blocks deletion of a source or connection while its paid request is
+in progress so the finished image can retain the connection's policy.
+Completed archives retain their last policy after the connection is removed.
+
 ### Scheduling
 
 The scheduler runs enabled devices on the global cron or their per-device

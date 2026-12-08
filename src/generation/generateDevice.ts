@@ -3,6 +3,7 @@ import { getDeviceById } from '../db/repos/devicesRepo.js';
 import { getScreensByDeviceId } from '../db/repos/screensRepo.js';
 import { createRun, completeRun, addRunAsset } from '../db/repos/runsRepo.js';
 import { getHistoryImagePath } from '../storage/paths.js';
+import { prepareManualScreenImages, type ImagePreparationFailure, type ManualPaidImage } from '../ai/imageScheduler.js';
 import { generateScreen } from './generateScreen.js';
 import { saveToHistory, cleanupHistory, type HistoryImage } from '../storage/history.js';
 
@@ -28,15 +29,32 @@ export async function waitForDeviceQueue(): Promise<void> {
 
 interface GenerationOptions {
   onlyEnabled?: boolean;
+  prepareAi?: boolean;
   shouldStart?: (device: Device) => boolean;
+  canPrepare?: () => boolean;
 }
 
-export function generateDevice(deviceId: string, screenId?: string, options: GenerationOptions = {}): Promise<RunResult> {
-  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, options));
+export async function generateDevice(deviceId: string, screenId?: string, options: GenerationOptions = {}): Promise<RunResult> {
+  const preparation = new Map<string, { failures: ImagePreparationFailure[]; paidImages: ManualPaidImage[] }>();
+  const shouldPrepare = () => {
+    const device = getDeviceById(deviceId);
+    return !!device && (!options.onlyEnabled || device.enabled) && (options.canPrepare?.() ?? true);
+  };
+  if (options.prepareAi && shouldPrepare()) {
+    for (const screen of getScreensByDeviceId(deviceId)) {
+      if (!shouldPrepare()) break;
+      if (screenId && screen.id !== screenId) continue;
+      const paidImages: ManualPaidImage[] = [];
+      const failures = await prepareManualScreenImages(screen, new Date(), shouldPrepare, image => paidImages.push(image));
+      if (failures.length || paidImages.length) preparation.set(screen.id, { failures, paidImages });
+    }
+  }
+  return withDeviceQueue(deviceId, () => runGeneration(deviceId, screenId, options, preparation));
 }
 
 async function runGeneration(
-  deviceId: string, screenId: string | undefined, { onlyEnabled, shouldStart }: GenerationOptions,
+  deviceId: string, screenId: string | undefined, { onlyEnabled, prepareAi, shouldStart }: GenerationOptions,
+  preparation: ReadonlyMap<string, { failures: ImagePreparationFailure[]; paidImages: ManualPaidImage[] }>,
 ): Promise<RunResult> {
   const device = getDeviceById(deviceId);
   if (!device) return { success: false, error: 'Device not found' };
@@ -55,7 +73,8 @@ async function runGeneration(
   try {
     for (const screen of screens) {
       try {
-        const result = await generateScreen(device, screen);
+        const prepared = preparation.get(screen.id);
+        const result = await generateScreen(device, screen, new Date(), prepared?.failures, prepareAi, prepared?.paidImages);
         if (result.success && result.imageBuffer) {
           images.set(screen.id, { buffer: result.imageBuffer, flipOutput: screen.flipOutput });
           for (const warning of result.warnings ?? []) warnings.push(screen.name + ': ' + warning);

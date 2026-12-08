@@ -300,3 +300,30 @@ test('Hub lays photo pairs across the short side and fits a single remaining pho
   assert.deepEqual(await photos.boundingBox(), { x: 0, y: 0, width: 480, height: 800 });
   assert.equal(await photos.evaluate(photo => getComputedStyle(photo).objectFit), 'contain');
 });
+
+
+test('Full Frame honors the chosen fit even when the source prefers contain', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const html = await readFile('src/templates/full_frame/full_frame.html', 'utf8');
+  for (const [imageFit, prefersContain, expected] of [
+    ['auto', true, 'contain'], ['fill', true, 'cover'], ['auto', false, 'cover'], ['fit', false, 'contain'],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 480, height: 800 } });
+    const setup = `<script>
+      const canvas = document.createElement('canvas');
+      canvas.width = 40;
+      canvas.height = 60;
+      window.__INKSTACK_DATA__ = { image: { photos: [{ imageDataUrl: canvas.toDataURL() }],
+        fit: ${prefersContain ? "'contain'" : 'undefined'} } };
+      window.__INKSTACK_SETTINGS__ = { imageFit: ${JSON.stringify(imageFit)} };
+    </script>`;
+    await page.setContent(html.replace('</head>', setup + '</head>'));
+    const fit = await page.locator('img').evaluate(async image => {
+      await image.decode();
+      window.dispatchEvent(new Event('inkstack:layout-ready'));
+      return getComputedStyle(image).objectFit;
+    });
+    assert.equal(fit, expected);
+  }
+});

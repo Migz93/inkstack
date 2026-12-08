@@ -10,6 +10,7 @@ export const CONFIG_DIR = process.env.CONFIG_DIR || '/config';
 export const DB_PATH = path.join(CONFIG_DIR, 'inkstack.db');
 export const OUTPUT_DIR = path.join(CONFIG_DIR, 'output');
 export const HISTORY_DIR = path.join(CONFIG_DIR, 'history');
+export const AI_IMAGES_DIR = path.join(CONFIG_DIR, 'ai-images');
 export const FONTS_DIR = path.join(CONFIG_DIR, 'fonts');
 export const BUNDLED_FONTS_DIR = path.join(APP_DIR, 'fonts');
 export const CUSTOM_PROVIDERS_DIR = path.join(CONFIG_DIR, 'providers');

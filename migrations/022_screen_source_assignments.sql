@@ -1,0 +1,1 @@
+CREATE INDEX idx_screen_source_links_source_id ON screen_source_links(source_id);

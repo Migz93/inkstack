@@ -1,4 +1,8 @@
-import type { Device, Screen, RenderModel, ProviderData, PhotoSelectionRequest } from '../types.js';
+import type { ImagePreparationFailure, ManualPaidImage } from '../ai/imageScheduler.js';
+import { isCompositeSource, photoSelection, resolveImageSource, resolvePreparedImage } from '../ai/imageSources.js';
+import { getSettings } from '../db/repos/settingsRepo.js';
+import { resolveAppTimezone } from '../time/timezone.js';
+import type { Device, Screen, RenderModel, ProviderData } from '../types.js';
 import { resolveCalendarFeedColour } from '../types/calendarFeedColours.js';
 import { getScreenSourceLinks } from '../db/repos/screensRepo.js';
 import { getSourceById } from '../db/repos/sourcesRepo.js';
@@ -59,21 +63,19 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
   }
 }
 
-function hubPhotoSelection(screen: Screen): PhotoSelectionRequest {
-  const mode = screen.templateSettings.photoLayout === 'match_screen' ? 'match_screen' : 'smart';
-  const { width, height } = screen;
-  const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
-  return { screenId: screen.id, mode, orientation };
-}
-
-export async function generateScreen(device: Device, screen: Screen): Promise<GenerateScreenResult> {
+export async function generateScreen(device: Device, screen: Screen, now = new Date(),
+  preparationFailures: readonly ImagePreparationFailure[] = [], requirePreparedImages = false,
+  paidImages: readonly ManualPaidImage[] = []): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
   if (!templateManifest) {
     return { success: false, error: `Template not found: ${screen.templateId}` };
   }
 
-  const isBuiltInHub = screen.templateId === 'hub' && getTemplatePlugin(screen.templateId)?.isBuiltIn;
+  const builtIn = getTemplatePlugin(screen.templateId)?.isBuiltIn;
+  const isBuiltInHub = builtIn && screen.templateId === 'hub';
+  const supportsPhotoSelection = builtIn && (isBuiltInHub || screen.templateId === 'full_frame');
+  const screenSelection = photoSelection(screen);
   const links = getScreenSourceLinks(screen.id);
   const hubSources = new Map<string, string>();
   const warnings = new Map<string, string>();
@@ -84,18 +86,46 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
 
     const data: ProviderData[] = [];
     let sourcesFetched = 0;
+    let preparationError: string | undefined;
 
     for (const link of links.filter(link => link.slotId === slot.slotId)) {
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
+      const matchesSelection = (item: ImagePreparationFailure | ManualPaidImage) => item.slotId === slot.slotId &&
+        item.sourceId === source.id && item.sourceUpdatedAt === source.updatedAt && item.templateId === screen.templateId &&
+        item.orientation === screenSelection.orientation && item.mode === screenSelection.mode;
+      const failed = preparationFailures.find(matchesSelection);
+      if (failed) {
+        preparationError ??= failed.message;
+        warnings.set(slot.slotId, failed.message);
+      }
       const forecast = isBuiltInHub && slot.slotId === 'weather' && screen.templateSettings.weatherMode === 'today';
-      const photoSelection = isBuiltInHub && slot.slotId === 'image'
-        ? hubPhotoSelection(screen)
-        : undefined;
+      const composite = slot.category === 'image' && isCompositeSource(source);
+      const selection = slot.slotId === 'image' && supportsPhotoSelection ? screenSelection : undefined;
       if (isBuiltInHub) hubSources.set(slot.slotId, source.name);
       try {
-        const result = await fetchProviderData(source, { forecast, photoSelection });
-        if (result === null) throw new Error('Provider is unavailable');
+        // A required manual remix must be ready even if the screen changed after preparation.
+        let result;
+        if (composite) {
+          const timezone = resolveAppTimezone(getSettings());
+          const paid = paidImages.find(item => matchesSelection(item) && item.timezone === timezone)?.read();
+          const photo = paid || (slot.min > 0 && (requirePreparedImages || failed))
+            ? await resolvePreparedImage(source, screenSelection, now, timezone, { keepFailedOverride: !!failed }) ?? paid
+            : await resolveImageSource(source, screenSelection, now, timezone);
+          result = !selection && photo && 'photos' in photo ? photo.photos[0] : photo;
+        } else {
+          result = await fetchProviderData(source, { forecast, photoSelection: selection });
+        }
+        if (!result) {
+          if (failed) continue;
+          if (composite) {
+            const message = 'No image ready from "' + source.name + '"';
+            if (slot.min > 0) return { success: false, error: message };
+            if (isBuiltInHub) warnings.set(slot.slotId, message);
+            continue;
+          }
+          throw new Error('Provider is unavailable');
+        }
         sourcesFetched++;
         if (slot.category === 'calendar' && Array.isArray(result)) {
           const feedColour = resolveCalendarFeedColour(source.id, source.calendarColour);
@@ -104,6 +134,7 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
           data.push(result);
         }
       } catch (cause) {
+        if (failed) continue;
         const message = forecast ? 'Unable to load today’s forecast from' : 'Unable to load source';
         const error = cause instanceof SourceCredentialError
           ? `Source "${source.name}" could not load. ${cause.message}`
@@ -114,7 +145,7 @@ export async function generateScreen(device: Device, screen: Screen): Promise<Ge
     }
 
     if (sourcesFetched < slot.min) {
-      return { success: false, error: 'Assign an enabled source to "' + (slot.label ?? slot.slotId) + '"' };
+      return { success: false, error: preparationError ?? 'Assign an enabled source to "' + (slot.label ?? slot.slotId) + '"' };
     }
     if (slot.max === 1) {
       if (data.length) sourceDataBySlot[slot.slotId] = data[0];

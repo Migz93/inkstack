@@ -1,0 +1,8 @@
+{
+  "id": "image_rotation",
+  "name": "Image Rotation",
+  "description": "Choose between image sources using weights and an optional calendar override",
+  "version": "1.0.0",
+  "category": "image",
+  "fields": []
+}

@@ -5,7 +5,7 @@
 1. In **Sources**, select **Add Source** and configure the provider. Sources
    can be reused across screens.
 2. In **Devices**, open a device and select **Screens → Add screen**. Choose
-   **Hub** or **Calendar** and set the screen dimensions in pixels.
+   **Hub**, **Calendar** or **Full Frame** and set the screen dimensions in pixels.
 3. Select the screen name on its card to open the editor. In **Content**,
    assign sources to slots
    and adjust the template settings. Use **Display** for typography and image
@@ -13,7 +13,14 @@
 
 Hub accepts an image source, weather and system time. Calendar can combine
 multiple iCal feeds in rolling or monthly views. Calendar feeds can have
-individual colours.
+individual colours. Full Frame displays a single image source without overlays.
+It uses the same Smart and Match screen photo selection as Hub. Smart layout
+can place two photos in separate cells. **Auto** shows the whole photo when
+Smart can only use one off-orientation photo and fills the cells otherwise.
+Choose **Fill** for a centre crop or **Fit** to show the whole photo in each
+cell. If one photo in a Smart pair can't be read, the other uses the whole
+frame. Match screen requires the photo to match the screen's orientation,
+including when the source returns just one image.
 
 ### Calendar readability
 
@@ -85,6 +92,105 @@ Set **Background image → Photo Layout** in the Hub screen editor:
 Single photos and pairs normally use a centred crop to fill their space.
 URL images also use a centred crop. Set **Rotation Mode** when configuring a local folder. The SMB source
 form defaults to random selection.
+
+## AI images
+
+In **AI Generation**, add an OpenAI connection with a project API key, model,
+quality and monthly request limit. All sources on that connection share the
+limit. Inkstack reserves one request before contacting OpenAI, including for a
+request that later fails or is interrupted after sending. Automatic and manual
+generation wait until the next scheduled interval after these failures, since
+retrying could charge for the same image twice. If OpenAI explicitly rejects
+the API key, Inkstack releases the reservation so a corrected key can retry
+the same interval. The count resets at the start of each UTC month. A limit
+of zero pauses new requests. The key is stored with Inkstack's encrypted
+credentials and is never returned by the admin API.
+
+**Keep generated images (days)** controls how long Inkstack keeps original
+AI-generated PNGs in `/config/ai-images/`. The folder is flat, with dated
+filenames. Enter `0`, the default, to keep images forever. A shorter setting
+also applies to older images from the connection at the next daily cleanup.
+Deleting a source keeps the PNGs. Removing a connection leaves its last
+retention setting in effect for the images it created.
+
+Inkstack estimates this month's spend from the text and image input tokens and
+the image output tokens OpenAI returns.
+Requests without token or pricing information still count toward the limit and
+are marked as missing from the estimate. The editor also estimates the output
+cost for the selected model, quality and image shape. Prompts and reference
+photos add input costs.
+
+The editor checks which image models the saved key can see. When adding a
+connection or changing its key, use **Refresh models from OpenAI**. Inkstack
+uses the documented quality options and fetches published token rates from
+[LiteLLM's public price catalog](https://docs.litellm.ai/docs/proxy/model_cost_map)
+up to once a day. The catalog receives no credentials, prompts or images.
+Inkstack can use its last successful refresh or bundled rates if the catalog
+is unavailable. Estimates use standard OpenAI rates. Use **Display currency**
+on **AI Generation** to show costs in US dollars, British pounds or euros.
+Inkstack stores costs in USD and converts display amounts at the latest
+[ECB reference rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+it can retrieve. The same rate applies to the monthly total and per-image
+quotes. If no rate is available, Inkstack shows USD until it can convert it.
+
+In **Sources**, pick one of the image providers below. Assign the finished
+source to a screen on an enabled device to start its schedule.
+
+When you add your first AI connection from the source editor, Inkstack opens
+AI Generation in a new tab and keeps your draft open. Return to the editor
+after saving the connection. Use **Refresh connections** if it has yet to appear.
+
+- **AI Artwork** creates artwork from its enabled prompts. Edit the starter
+  prompts or add your own.
+- **AI Photo Remix** uses one PNG, JPEG or WebP from a selected image source as
+  its reference. OpenAI receives the photo and the selected editing prompt.
+  While the edit is unavailable, Inkstack can use the original source selection.
+  Smart and Match screen layouts choose references independently, so using
+  both layouts can use two requests for the same source and interval.
+- **Image Rotation** chooses among sources according to their relative weights.
+  A daily 80/20 choice between an SMB folder and a remix gives the remix a 20%
+  chance per day. The same interval keeps its choice across restarts. A
+  selected AI source follows the rotation's interval. Choose an hourly
+  interval for more frequent changes.
+
+Image preparation runs independently of scheduled screen rendering. Select
+**Generate** in the admin UI to queue any due AI image for the selected source
+and see **Generating image…** while Inkstack works. The preview updates
+automatically when the image is published. An image already prepared for
+the current interval is reused. If Image Rotation selects an original, the
+manual render uses that choice. If a requested remix fails, Full Frame reports
+the error and keeps its last published image. A remix that becomes ready before
+the render starts can still publish. If the interval changes during a paid
+request and the current interval has no image ready, the manual job can
+publish the image it just prepared when the source and screen settings
+still match. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps
+its previous published PNG. Hub can render its other content when preparation of
+an optional background fails. After a photo preparation error, the scheduler
+waits a minute before retrying the remix. Select **Generate** to retry right
+away. A source card shows the last AI request error, if any.
+
+### Prompt inputs and calendar overrides
+
+In AI Artwork or AI Photo Remix, select a weather or calendar source in
+**Prompt inputs**. Use `{{weather.condition}}`, `{{weather.temperature}}`
+or `{{calendar.title}}` in your prompt to include that value. The calendar
+title is the first event starting that day when no override applies.
+Inkstack sends only the fields used by the selected prompt. If a selected
+value is unavailable, Inkstack substitutes “unavailable”. A background
+weather or calendar lookup waits up to 30 seconds. If it times out, Inkstack
+can still use a recent cached result.
+
+In Image Rotation, select **Add calendar override**, then choose a calendar,
+its exact event title and the image source to show. The first matching rule
+wins when multiple overrides match. For a birthday,
+select a remix source that references a folder of photos of that person.
+Inkstack selects the override on the event's start date in the app's time
+zone. A rotation assigned directly to a screen can prepare its override the
+day before. Scheduled jobs prepare current images before using any remaining
+requests for upcoming overrides. Inkstack compares event titles without case
+differences.
+A prompt containing `{{calendar.title}}` uses the matching event on an override.
+If an override selects another rotation, that rotation keeps one choice for the event.
 
 ## Hub Weather
 

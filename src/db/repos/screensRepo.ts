@@ -81,6 +81,16 @@ export function getScreensByDeviceId(deviceId: string): Screen[] {
   return rows.map(rowToScreen);
 }
 
+export function getEnabledScreenAssignments(sourceId: string): Array<{ screen: Screen; slotId: string }> {
+  const rows = getDb().prepare(`
+    SELECT screens.*, links.slot_id FROM screen_source_links AS links
+    JOIN screens ON screens.id = links.screen_id
+    JOIN devices ON devices.id = screens.device_id
+    WHERE links.source_id = ? AND devices.enabled = 1
+  `).all(sourceId) as Array<ScreenRow & { slot_id: string }>;
+  return rows.map(row => ({ screen: rowToScreen(row), slotId: row.slot_id }));
+}
+
 export function getScreenById(id: string): Screen | null {
   const db = getDb();
   const row = db.prepare('SELECT * FROM screens WHERE id = ?').get(id) as ScreenRow | undefined;
