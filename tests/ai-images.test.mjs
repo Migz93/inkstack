@@ -1233,6 +1233,24 @@ test('AI rotation, edits, context, limits and Full Frame work together without c
       releaseRender.resolve();
       assert.match((await generation).error, /No image ready from "Artwork for the previous hour"/);
       assert.equal(requests.mock.callCount(), dispatchesBeforeRender, 'the earlier cached image cannot publish after the hour changes');
+
+      instant = NativeDate.parse('2026-12-07T13:59:59Z');
+      const requestStarted = Promise.withResolvers();
+      const responseReady = Promise.withResolvers();
+      imageStarted = requestStarted.resolve;
+      holdImage = responseReady.promise;
+      try {
+        const paidGeneration = generateDevice(boundaryDevice.id, boundaryScreen.id, { prepareAi: true });
+        await Promise.race([requestStarted.promise, paidGeneration.then(() => assert.fail('Expected an image request'))]);
+        instant += 2_000;
+        responseReady.resolve();
+        assert.deepEqual(await paidGeneration, { success: true }, 'the job can publish the exact image it just paid for');
+        assert.equal(requests.mock.callCount(), dispatchesBeforeRender + 1);
+      } finally {
+        responseReady.resolve();
+        imageStarted = undefined;
+        holdImage = undefined;
+      }
     } finally {
       globalThis.Date = NativeDate;
       releaseRender.resolve();

@@ -160,8 +160,10 @@ automatically when the image is published. An image already prepared for
 the current interval is reused. If Image Rotation selects an original, the
 manual render uses that choice. If a requested remix fails, Full Frame reports
 the error and keeps its last published image. A remix that becomes ready before
-the render starts can still publish. Board wakes read the last published
-image. If an artwork source has no successful image yet, Full Frame keeps
+the render starts can still publish. If the interval changes during a paid
+request and the current interval has no image ready, the manual job can
+publish the image it just prepared when the source and screen settings
+still match. Board wakes read the last published image. If an artwork source has no successful image yet, Full Frame keeps
 its previous published PNG. Hub can render its other content when preparation of
 an optional background fails. After a photo preparation error, the scheduler
 waits a minute before retrying the remix. Select **Generate** to retry right

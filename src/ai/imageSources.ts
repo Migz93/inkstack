@@ -15,7 +15,8 @@ export type PhotoResult = ImageData | ImageSelectionData;
 
 const imageProviders = { openai: requestOpenAiImage };
 type DispatchGuard = () => string | undefined;
-const preparing = new Map<string, { result: Promise<Buffer>; guards: Set<DispatchGuard> }>();
+type ReadPaidImage = () => ImageData | undefined;
+const preparing = new Map<string, { result: Promise<{ png: Buffer; readPaidImage?: ReadPaidImage }>; guards: Set<DispatchGuard> }>();
 const assignmentConflict = 'The screen or generation job changed during image preparation';
 const scheduleConflict = 'The image schedule changed during preparation. Generate again.';
 const keyOpenError = "Could not open the AI connection’s saved key";
@@ -44,6 +45,7 @@ interface ResolveOptions {
   readinessOnly?: boolean;
   dispatchClock?: () => Date;
   dispatchConflict?: DispatchGuard;
+  onPaidImage?: (read: ReadPaidImage) => void;
 }
 
 export function isCompositeSource(source: Source) {
@@ -351,7 +353,8 @@ async function resolveGenerated(source: Source, config: GeneratedConfig, options
     pending.guards.add(guard);
   }
   try {
-    const png = await pending.result;
+    const { png, readPaidImage } = await pending.result;
+    if (readPaidImage && !options.needsPhoto) options.onPaidImage?.(readPaidImage);
     if (!readinessOnly) return savedPhoto(png, source);
   } catch (error) {
     if (options.manual || options.needsPhoto) throw error;
@@ -363,22 +366,18 @@ function sameSource(left: Source, right: Source) {
     JSON.stringify(left.config) === JSON.stringify(right.config);
 }
 
-function preparationConflict(options: ResolveOptions, referenceSources: Map<string, Source>) {
-  const dependencies = [...options.visited.values(), ...referenceSources.values(), ...options.contextSources.values()];
-  for (const selected of dependencies) {
+function changedDependencies(dependencies: readonly Source[]) {
+  return dependencies.some(selected => {
     const current = getSourceById(selected.id);
-    if (!current?.enabled || !getProviderPlugin(current.providerId)?.enabled || !sameSource(current, selected)) {
-      return 'The image source changed during preparation. Generate again.';
-    }
-  }
-  return options.dispatchConflict?.();
+    return !current?.enabled || !getProviderPlugin(current.providerId)?.enabled || !sameSource(current, selected);
+  });
 }
 
 async function prepareGenerated(source: Source, config: GeneratedConfig, options: ResolveOptions, signal: AbortSignal,
-  key: ImageKey, referenceId?: string): Promise<Buffer> {
+  key: ImageKey, referenceId?: string) {
   signal.throwIfAborted();
   const row = imageState(key);
-  if (row?.png) return row.png;
+  if (row?.png) return { png: row.png };
   if (row?.attempted) {
     throw new ImageRequestError(row.error ?? (row.ready ? 'The cached AI image for this period has expired'
       : 'The AI request for this period was interrupted'));
@@ -403,6 +402,9 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
   const choices = distinct.length ? distinct : candidates;
   const chosen = choices[Math.floor(fraction(source.id + ':' + key.window) * choices.length)];
   const referenceSources = options.referenceSources ?? new Map<string, Source>();
+  const dependencies = () => [...options.visited.values(), ...referenceSources.values(), ...options.contextSources.values()];
+  const preparationConflict = () => changedDependencies(dependencies())
+    ? 'The image source changed during preparation. Generate again.' : options.dispatchConflict?.();
   let upload: Blob | undefined;
   let prompt: string;
   try {
@@ -420,16 +422,23 @@ async function prepareGenerated(source: Source, config: GeneratedConfig, options
     const message = error instanceof ImageRequestError ? error.message
       : error instanceof DOMException && error.name === 'TimeoutError' ? 'Timed out reading a photo for the remix'
         : 'Could not prepare the image or open the AI connection';
-    const conflict = preparationConflict(options, referenceSources);
+    const conflict = preparationConflict();
     if (conflict) throw new ImageRequestError(conflict);
     recordPreparationError(key, message, getAiConnection(connection.id)?.credential_revision);
     throw new ImageRequestError(message);
   }
-  const conflict = preparationConflict(options, referenceSources);
+  const conflict = preparationConflict();
   if (conflict) throw new ImageRequestError(conflict);
   const latestConnection = getAiConnection(connection.id);
   if (!latestConnection) throw new ImageRequestError('The AI connection is unavailable');
-  return dispatchImage(key, chosen.index, latestConnection, prompt, upload, signal);
+  const selectedSources = dependencies();
+  const png = await dispatchImage(key, chosen.index, latestConnection, prompt, upload, signal);
+  const readPaidImage = () => {
+    if (changedDependencies(selectedSources)) return;
+    const saved = imageState(key)?.png;
+    if (saved) return savedPhoto(saved, source);
+  };
+  return { png, readPaidImage };
 }
 
 async function dispatchImage(key: ImageKey, promptIndex: number,
@@ -497,8 +506,9 @@ async function resolvePhoto(source: Source, options: ResolveOptions): Promise<Ph
 export function resolveImageSource(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,
   work?: AbortSignal, manual = false, deferUpcoming?: ResolveOptions['deferUpcoming'],
   canDispatch?: () => boolean,
-  { readinessOnly = false, dispatchClock, dispatchTimezone }: {
+  { readinessOnly = false, dispatchClock, dispatchTimezone, onPaidImage }: {
     readinessOnly?: boolean; dispatchClock?: () => Date; dispatchTimezone?: () => string | undefined;
+    onPaidImage?: (read: ReadPaidImage) => void;
   } = {}) {
   const renderCalendarDeadline = work ? undefined : AbortSignal.timeout(1500);
   const dispatchConflict = () => {
@@ -506,7 +516,7 @@ export function resolveImageSource(source: Source, selection: PhotoSelectionRequ
     if (dispatchTimezone && dispatchTimezone() !== timezone) return scheduleConflict;
   };
   return resolvePhoto(source, { rootId: source.id, selection, now, timezone, visited: new Map(), contextSources: new Map(),
-    work, manual, deferUpcoming, renderCalendarDeadline, dispatchConflict, readinessOnly, dispatchClock });
+    work, manual, deferUpcoming, renderCalendarDeadline, dispatchConflict, readinessOnly, dispatchClock, onPaidImage });
 }
 
 export function resolvePreparedImage(source: Source, selection: PhotoSelectionRequest, now: Date, timezone: string | undefined,

@@ -8,7 +8,7 @@ import { maintainImageArchive } from './imageArchive.js';
 import { pruneImageAttempts } from './imageState.js';
 import { ImageRequestError } from './openaiImages.js';
 import { isCompositeSource, photoSelection, resolveImageSource } from './imageSources.js';
-import type { PhotoSelectionRequest, Screen, Source, TemplateManifest } from '../types.js';
+import type { ImageData, PhotoSelectionRequest, Screen, Source, TemplateManifest } from '../types.js';
 
 const pollInterval = 15_000;
 const concurrentSources = 4;
@@ -21,14 +21,22 @@ let nextCachePruneAt = 0;
 let nextArchivePruneAt = 0;
 const pruneRetryDelay = 60_000;
 
-export interface ImagePreparationFailure {
+interface ImagePreparationTarget {
   slotId: string;
   sourceId: string;
   sourceUpdatedAt: string;
   templateId: string;
   orientation: PhotoSelectionRequest['orientation'];
   mode: PhotoSelectionRequest['mode'];
+}
+
+export interface ImagePreparationFailure extends ImagePreparationTarget {
   message: string;
+}
+
+export interface ManualPaidImage extends ImagePreparationTarget {
+  timezone: string | undefined;
+  read: () => ImageData | undefined;
 }
 
 function imageSlots(screen: Screen) {
@@ -53,7 +61,8 @@ function workerSelection(screen: Screen, sourceId: string) {
   return { ...photoSelection(screen), screenId: 'ai:' + sourceId };
 }
 
-export async function prepareManualScreenImages(screen: Screen, now: Date, shouldPrepare = () => true) {
+export async function prepareManualScreenImages(screen: Screen, now: Date, shouldPrepare = () => true,
+  onPaidImage?: (image: ManualPaidImage) => void) {
   const timezone = getImageTimezone();
   const failures: ImagePreparationFailure[] = [];
   const signal = controller.signal;
@@ -69,14 +78,16 @@ export async function prepareManualScreenImages(screen: Screen, now: Date, shoul
         compositeSources(current).some(active => active.slotId === slotId && active.source.id === source.id);
     };
     if (!canDispatch()) continue;
+    const target = { slotId, sourceId: source.id, sourceUpdatedAt: source.updatedAt,
+      templateId: screen.templateId, orientation: selection.orientation, mode: selection.mode };
     try {
       await resolveImageSource(source, selection, now, timezone, signal, true, undefined, canDispatch,
-        { dispatchClock: () => new Date(), dispatchTimezone: getImageTimezone });
+        { dispatchClock: () => new Date(), dispatchTimezone: getImageTimezone,
+          onPaidImage: read => onPaidImage?.({ ...target, timezone, read }) });
     } catch (error) {
       signal.throwIfAborted();
       if (!canDispatch()) continue;
-      failures.push({ slotId, sourceId: source.id, sourceUpdatedAt: source.updatedAt,
-        templateId: screen.templateId, orientation: selection.orientation, mode: selection.mode,
+      failures.push({ ...target,
         message: error instanceof ImageRequestError ? error.message : 'Could not prepare the AI image' });
     }
   }

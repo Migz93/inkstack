@@ -1,4 +1,4 @@
-import type { ImagePreparationFailure } from '../ai/imageScheduler.js';
+import type { ImagePreparationFailure, ManualPaidImage } from '../ai/imageScheduler.js';
 import { isCompositeSource, photoSelection, resolveImageSource, resolvePreparedImage } from '../ai/imageSources.js';
 import { getSettings } from '../db/repos/settingsRepo.js';
 import { resolveAppTimezone } from '../time/timezone.js';
@@ -64,7 +64,8 @@ function hubSlotIsVisible(slotId: string, settings: Screen['templateSettings']):
 }
 
 export async function generateScreen(device: Device, screen: Screen, now = new Date(),
-  preparationFailures: readonly ImagePreparationFailure[] = [], requirePreparedImages = false): Promise<GenerateScreenResult> {
+  preparationFailures: readonly ImagePreparationFailure[] = [], requirePreparedImages = false,
+  paidImages: readonly ManualPaidImage[] = []): Promise<GenerateScreenResult> {
   // Load template manifest
   const templateManifest = getTemplateManifest(screen.templateId);
   if (!templateManifest) {
@@ -90,9 +91,10 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
     for (const link of links.filter(link => link.slotId === slot.slotId)) {
       const source = getSourceById(link.sourceId);
       if (!source?.enabled) continue;
-      const failed = preparationFailures.find(item => item.slotId === slot.slotId &&
+      const matchesSelection = (item: ImagePreparationFailure | ManualPaidImage) => item.slotId === slot.slotId &&
         item.sourceId === source.id && item.sourceUpdatedAt === source.updatedAt && item.templateId === screen.templateId &&
-        item.orientation === screenSelection.orientation && item.mode === screenSelection.mode);
+        item.orientation === screenSelection.orientation && item.mode === screenSelection.mode;
+      const failed = preparationFailures.find(matchesSelection);
       if (failed) {
         preparationError ??= failed.message;
         warnings.set(slot.slotId, failed.message);
@@ -106,9 +108,12 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
         let result;
         if (composite) {
           const timezone = resolveAppTimezone(getSettings());
-          const photo = slot.min > 0 && (requirePreparedImages || failed)
+          let photo = slot.min > 0 && (requirePreparedImages || failed)
             ? await resolvePreparedImage(source, screenSelection, now, timezone, { keepFailedOverride: !!failed })
             : await resolveImageSource(source, screenSelection, now, timezone);
+          if (!photo) {
+            photo = paidImages.find(item => matchesSelection(item) && item.timezone === timezone)?.read();
+          }
           result = !selection && photo && 'photos' in photo ? photo.photos[0] : photo;
         } else {
           result = await fetchProviderData(source, { forecast, photoSelection: selection });
