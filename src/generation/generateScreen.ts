@@ -108,12 +108,10 @@ export async function generateScreen(device: Device, screen: Screen, now = new D
         let result;
         if (composite) {
           const timezone = resolveAppTimezone(getSettings());
-          let photo = slot.min > 0 && (requirePreparedImages || failed)
-            ? await resolvePreparedImage(source, screenSelection, now, timezone, { keepFailedOverride: !!failed })
+          const paid = paidImages.find(item => matchesSelection(item) && item.timezone === timezone)?.read();
+          const photo = paid || (slot.min > 0 && (requirePreparedImages || failed))
+            ? await resolvePreparedImage(source, screenSelection, now, timezone, { keepFailedOverride: !!failed }) ?? paid
             : await resolveImageSource(source, screenSelection, now, timezone);
-          if (!photo) {
-            photo = paidImages.find(item => matchesSelection(item) && item.timezone === timezone)?.read();
-          }
           result = !selection && photo && 'photos' in photo ? photo.photos[0] : photo;
         } else {
           result = await fetchProviderData(source, { forecast, photoSelection: selection });
